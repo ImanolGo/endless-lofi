@@ -1,6 +1,7 @@
 //! Minimal terminal player. Type a mood name (or its number) and press Enter.
 //!
 //! cargo run --release -p hushbeat-desktop -- focus
+//! cargo run --release -p hushbeat-desktop -- focus --seed 42
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use hushbeat_core::{Engine, Mood};
@@ -11,15 +12,43 @@ enum Command {
     SetMood(Mood),
 }
 
+/// Stereo frames rendered per engine call. The audio callback works through
+/// the host buffer in chunks of this size, so it never has to allocate.
+const CHUNK_FRAMES: usize = 1024;
+
+/// Parse `[mood] [--seed N]` in any order. Without `--seed`, use the clock.
+fn parse_args() -> (Mood, u64) {
+    let mut mood = Mood::Focus;
+    let mut seed = None;
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--seed" {
+            let value = args.next().unwrap_or_default();
+            match value.parse::<u64>() {
+                Ok(s) => seed = Some(s),
+                Err(_) => {
+                    eprintln!("--seed needs a whole number, got '{value}'");
+                    std::process::exit(2);
+                }
+            }
+        } else if let Some(m) = Mood::from_name(&arg) {
+            mood = m;
+        } else {
+            eprintln!("unknown argument '{arg}' (usage: hushbeat [mood] [--seed N])");
+            std::process::exit(2);
+        }
+    }
+    let seed = seed.unwrap_or_else(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(1)
+    });
+    (mood, seed)
+}
+
 fn main() {
-    let start_mood = std::env::args()
-        .nth(1)
-        .and_then(|s| Mood::from_name(&s))
-        .unwrap_or(Mood::Focus);
-    let seed = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(1);
+    let (start_mood, seed) = parse_args();
 
     let host = cpal::default_host();
     let device = host
@@ -34,8 +63,8 @@ fn main() {
 
     let (tx, rx) = mpsc::channel::<Command>();
     let mut engine = Engine::new(sample_rate, seed, start_mood);
-    // Pre-allocated scratch buffer; resized only if the host asks for more.
-    let mut scratch = vec![0.0f32; 8192];
+    // Fixed scratch buffer, allocated once here and never resized.
+    let mut scratch = vec![0.0f32; CHUNK_FRAMES * 2];
 
     let stream = device
         .build_output_stream(
@@ -47,15 +76,19 @@ fn main() {
                         Command::SetMood(m) => engine.set_mood(m),
                     }
                 }
-                let frames = out.len() / channels;
-                if scratch.len() < frames * 2 {
-                    scratch.resize(frames * 2, 0.0);
-                }
-                let stereo = &mut scratch[..frames * 2];
-                engine.render(stereo);
-                for (frame, src) in out.chunks_exact_mut(channels).zip(stereo.chunks_exact(2)) {
-                    for (ch, sample) in frame.iter_mut().enumerate() {
-                        *sample = if ch < 2 { src[ch] } else { 0.0 };
+                // Host buffers can be any size: render in fixed chunks
+                // instead of growing the scratch buffer (no allocation here).
+                for out_chunk in out.chunks_mut(CHUNK_FRAMES * channels) {
+                    let frames = out_chunk.len() / channels;
+                    let stereo = &mut scratch[..frames * 2];
+                    engine.render(stereo);
+                    for (frame, src) in out_chunk
+                        .chunks_exact_mut(channels)
+                        .zip(stereo.chunks_exact(2))
+                    {
+                        for (ch, sample) in frame.iter_mut().enumerate() {
+                            *sample = if ch < 2 { src[ch] } else { 0.0 };
+                        }
                     }
                 }
             },
@@ -66,9 +99,10 @@ fn main() {
     stream.play().expect("failed to start audio stream");
 
     println!(
-        "hushbeat — playing '{}' at {} Hz",
+        "hushbeat — playing '{}' at {} Hz, seed {}",
         start_mood.name(),
-        sample_rate
+        sample_rate,
+        seed
     );
     println!("moods: 1 focus · 2 work · 3 energize · 4 relax · 5 sleep · q quit");
     for line in std::io::stdin().lock().lines() {

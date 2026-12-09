@@ -4,7 +4,7 @@ Thanks for helping! Musicians, sound designers and Rust developers are all welco
 
 ## Ways to help
 
-- **Listen and report.** Run a mood for 20+ minutes. Note the seed and the timestamps of moments that sound great or wrong. Post them in the "Listening feedback" issue.
+- **Listen and report.** Run a mood for 20+ minutes. The player prints its seed when it starts (or pass `--seed N`). Note the seed, the commit and the timestamps of moments that sound great or wrong, and post them in the [Listening feedback](https://github.com/ImanolGo/hushbeat/issues/2) issue.
 - **Compose rules.** Add chord progressions, drum pattern families and melody ideas (`theory.rs`, `engine.rs`).
 - **Design sounds.** Improve synth voices (`synth.rs`) and effects (`fx.rs`).
 - **Contribute assets.** Add CC0 or CC BY samples. Follow [docs/ASSETS.md](docs/ASSETS.md) and record every file in `CREDITS.md`.

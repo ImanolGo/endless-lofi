@@ -21,6 +21,8 @@ hushbeat composes and plays never-ending lo-fi hip hop for focus, work, energy, 
 # Play through your speakers (Linux needs: sudo apt install libasound2-dev)
 cargo run --release -p hushbeat-desktop -- focus
 # then type 1-5 or a mood name + Enter to switch, q to quit
+# The player prints its seed on start; pass --seed N to hear the same music again
+cargo run --release -p hushbeat-desktop -- focus --seed 42
 
 # Or render to a WAV file (no audio device needed)
 cargo run --release --example render_wav -- relax 120 relax.wav

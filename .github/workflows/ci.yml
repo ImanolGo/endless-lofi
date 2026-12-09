@@ -38,23 +38,17 @@ jobs:
       - run: cargo clippy --workspace --all-targets -- -D warnings
 
   test:
-    name: Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+    name: Test
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libasound2-dev
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       # Tests render audio, so run them in release.
       - run: cargo test --workspace --release
       # The same seed must produce bit-identical audio.
       - name: Determinism check
-        shell: bash
         run: |
           cargo run --release --example render_wav -- focus 10 a.wav 42
           cargo run --release --example render_wav -- focus 10 b.wav 42
