@@ -1,0 +1,65 @@
+//! Render hushbeat to a WAV file without any audio device.
+//!
+//! cargo run --release --example render_wav -- focus 120 out.wav [seed]
+
+use hushbeat_core::{Engine, Mood};
+use std::fs::File;
+use std::io::{BufWriter, Write};
+
+fn main() -> std::io::Result<()> {
+    let args: Vec<String> = std::env::args().collect();
+    let mood = args
+        .get(1)
+        .and_then(|s| Mood::from_name(s))
+        .unwrap_or(Mood::Focus);
+    let seconds: u32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(60);
+    let path = args
+        .get(3)
+        .cloned()
+        .unwrap_or_else(|| format!("hushbeat-{}.wav", mood.name()));
+    let seed: u64 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(1);
+
+    let sr = 44_100u32;
+    let mut engine = Engine::new(sr as f32, seed, mood);
+    let frames = sr * seconds;
+    let mut w = BufWriter::new(File::create(&path)?);
+    write_header(&mut w, sr, frames)?;
+
+    let mut buf = vec![0.0f32; 1024 * 2];
+    let mut written = 0;
+    while written < frames {
+        let n = (frames - written).min(1024) as usize;
+        engine.render(&mut buf[..n * 2]);
+        for &s in &buf[..n * 2] {
+            let v = (s.clamp(-1.0, 1.0) * i16::MAX as f32) as i16;
+            w.write_all(&v.to_le_bytes())?;
+        }
+        written += n as u32;
+    }
+    let st = engine.status();
+    eprintln!(
+        "wrote {path}: {seconds}s of {} (last track: {} bpm, key {}, {})",
+        mood.name(),
+        st.bpm,
+        st.key,
+        st.progression
+    );
+    Ok(())
+}
+
+fn write_header(w: &mut impl Write, sr: u32, frames: u32) -> std::io::Result<()> {
+    let data_len = frames * 4;
+    w.write_all(b"RIFF")?;
+    w.write_all(&(36 + data_len).to_le_bytes())?;
+    w.write_all(b"WAVEfmt ")?;
+    w.write_all(&16u32.to_le_bytes())?;
+    w.write_all(&1u16.to_le_bytes())?; // PCM
+    w.write_all(&2u16.to_le_bytes())?; // stereo
+    w.write_all(&sr.to_le_bytes())?;
+    w.write_all(&(sr * 4).to_le_bytes())?;
+    w.write_all(&4u16.to_le_bytes())?;
+    w.write_all(&16u16.to_le_bytes())?;
+    w.write_all(b"data")?;
+    w.write_all(&data_len.to_le_bytes())?;
+    Ok(())
+}

@@ -1,0 +1,12 @@
+[package]
+name = "hushbeat-core"
+description = "Platform-independent engine of hushbeat: composes and renders endless lo-fi music."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# The core intentionally has no dependencies so it builds everywhere
+# (native, Android, wasm32) with zero friction. Add dependencies with care.
+[dependencies]

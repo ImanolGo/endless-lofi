@@ -1,0 +1,128 @@
+//! Moods and the musical parameter ranges they map to.
+//! See `docs/MOODS.md` for the rationale behind the numbers.
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Mood {
+    Focus,
+    Work,
+    Energize,
+    Relax,
+    Sleep,
+}
+
+impl Mood {
+    pub const ALL: [Mood; 5] = [
+        Mood::Focus,
+        Mood::Work,
+        Mood::Energize,
+        Mood::Relax,
+        Mood::Sleep,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Mood::Focus => "focus",
+            Mood::Work => "work",
+            Mood::Energize => "energize",
+            Mood::Relax => "relax",
+            Mood::Sleep => "sleep",
+        }
+    }
+
+    pub fn from_name(s: &str) -> Option<Mood> {
+        Mood::ALL
+            .into_iter()
+            .find(|m| m.name().eq_ignore_ascii_case(s))
+    }
+
+    pub fn params(self) -> MoodParams {
+        match self {
+            Mood::Focus => MoodParams {
+                bpm: (70.0, 85.0),
+                swing: (0.55, 0.60),
+                master_lpf_hz: (6500.0, 9000.0),
+                drums: true,
+                hat_density: 0.8,
+                melody_density: 0.30,
+                bars_per_chord: 1,
+                pad: 0.25,
+                reverb: 0.25,
+                crackle: 0.5,
+                progressions: &[0, 1, 2, 4, 5],
+            },
+            Mood::Work => MoodParams {
+                bpm: (80.0, 92.0),
+                swing: (0.54, 0.60),
+                master_lpf_hz: (8000.0, 11000.0),
+                drums: true,
+                hat_density: 0.9,
+                melody_density: 0.45,
+                bars_per_chord: 1,
+                pad: 0.15,
+                reverb: 0.2,
+                crackle: 0.45,
+                progressions: &[0, 1, 2, 3, 4],
+            },
+            Mood::Energize => MoodParams {
+                bpm: (90.0, 106.0),
+                swing: (0.52, 0.57),
+                master_lpf_hz: (10000.0, 14000.0),
+                drums: true,
+                hat_density: 1.0,
+                melody_density: 0.55,
+                bars_per_chord: 1,
+                pad: 0.0,
+                reverb: 0.15,
+                crackle: 0.35,
+                progressions: &[1, 2, 3, 6],
+            },
+            Mood::Relax => MoodParams {
+                bpm: (65.0, 78.0),
+                swing: (0.57, 0.62),
+                master_lpf_hz: (5000.0, 7500.0),
+                drums: true,
+                hat_density: 0.55,
+                melody_density: 0.22,
+                bars_per_chord: 1,
+                pad: 0.6,
+                reverb: 0.4,
+                crackle: 0.6,
+                progressions: &[0, 4, 5, 7],
+            },
+            Mood::Sleep => MoodParams {
+                bpm: (55.0, 65.0),
+                swing: (0.5, 0.55),
+                master_lpf_hz: (3000.0, 4500.0),
+                drums: false,
+                hat_density: 0.0,
+                melody_density: 0.10,
+                bars_per_chord: 2,
+                pad: 1.0,
+                reverb: 0.55,
+                crackle: 0.4,
+                progressions: &[5, 7],
+            },
+        }
+    }
+}
+
+/// Ranges are `(min, max)`; the conductor samples inside them per track.
+#[derive(Clone, Copy, Debug)]
+pub struct MoodParams {
+    pub bpm: (f32, f32),
+    /// 0.5 = straight 16ths, ~0.6 = lazy swing.
+    pub swing: (f32, f32),
+    pub master_lpf_hz: (f32, f32),
+    pub drums: bool,
+    pub hat_density: f32,
+    pub melody_density: f32,
+    pub bars_per_chord: u32,
+    /// Pad level 0..1.
+    pub pad: f32,
+    /// Reverb send 0..1.
+    pub reverb: f32,
+    /// Vinyl crackle level 0..1.
+    pub crackle: f32,
+    /// Indices into `theory::PROGRESSIONS`.
+    pub progressions: &'static [usize],
+}

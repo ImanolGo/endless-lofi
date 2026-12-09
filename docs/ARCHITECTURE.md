@@ -1,0 +1,83 @@
+# Architecture
+
+## Goals
+
+1. **Endless.** Hours of listening without noticeable repetition.
+2. **Local.** No network at runtime. Small download.
+3. **Cross-platform.** Desktop, Android and web from one Rust core.
+4. **Mood-controllable.** Focus, work, energize, relax and sleep, switchable live.
+5. **Pure Rust.** No JS audio libraries, no C/C++ in the core.
+
+## Key decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Generate audio or notes? | **Notes (symbolic), then render** | On-device neural audio models (Stable Audio Open Small, MusicGen, Magenta RT) need gigabytes of RAM and flagship hardware, and have no long-term coherence. Symbolic generation costs microseconds per bar. |
+| Who composes? | **Rules first, small ML model later (optional)** | Deep symbolic models are known to be weak at long-term structure. Structure stays procedural. ML may later write chords and melodies, if it wins blind tests. |
+| How does it sound good? | **Synth voices + samples + lo-fi FX chain** | Perceived quality comes from timbre, voicing, humanization and mixing far more than from the composer. |
+| Where does variety come from? | **Hierarchical randomness** | Different things change at different timescales (see below). |
+
+## Pipeline
+
+```
+                    UI (desktop / Android / web)
+                         │  set_mood · seed · (later) intensity, timer
+┌────────────────────────▼─────────────────────────────────────────────┐
+│ hushbeat-core                                                        │
+│                                                                      │
+│ CONDUCTOR   mood → parameter ranges · track lifecycle                │
+│             sections A A' B A'' · transitions · no-repeat memory     │
+│      │                                                               │
+│ COMPOSERS   chords (progression library → later ML)                  │
+│             melody (motif rhythm + chord-tone / scale-step rules)    │
+│             bass (roots, fifths) · drums (pattern families + prob.)  │
+│      │                                                               │
+│ PERFORMER   swing · timing/velocity humanize · strum                 │
+│      │                                                               │
+│ RENDERER    voices: FM e-piano, pluck, pad, bass, kick, snare, hat   │
+│             (later: SF2/SFZ sampler)                                 │
+│      │      music bus ─► sidechain duck ─► reverb send               │
+│ FX          saturation ─► wow/flutter ─► master LPF ─► + vinyl ─► soft clip │
+└──────────────────────────┬───────────────────────────────────────────┘
+          cpal (desktop, Android/AAudio)  │  AudioWorklet + WASM (web)
+```
+
+Today, composing happens inside the audio callback, one 16th step at a time. That works because rule-based composition is very cheap. When an ML model arrives, composition moves to a separate thread (native) or Web Worker (web) that runs 8–16 bars ahead and sends timestamped events through a lock-free ring buffer.
+
+## Time structure
+
+| Level | Length | What changes |
+|---|---|---|
+| Note | ms | timing jitter (±3–10 ms), velocity jitter, swing on odd 16ths, strum |
+| Phrase | 4 bars | small melody-rhythm mutation |
+| Section | 8 bars | new melody rhythm; B section drops the kick for 4 bars; fills |
+| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression, lead instrument, kick pattern, wow, reverb, crackle |
+| Transition | last bar | drums and melody drop, filter closes to ~900 Hz, then opens on the new track |
+| Session | hours | (planned) slow style-vector drift and a longer no-repeat memory |
+
+## Platform shells
+
+| Platform | Audio | UI (proposal) | Notes |
+|---|---|---|---|
+| Desktop | `cpal` (WASAPI / CoreAudio / ALSA / PipeWire) | Dioxus or egui | `apps/hushbeat-desktop` is the terminal prototype |
+| Android | `cpal` (AAudio backend) | Dioxus mobile, or Slint | Needs a foreground media service and a media session for background playback. Use large buffers to save battery. |
+| Web | Hand-written AudioWorklet that instantiates the WASM module and pulls 128-frame blocks | Dioxus web / Leptos | Avoids `SharedArrayBuffer`, so it works on static hosts (GitHub Pages). Start audio on a user gesture. |
+
+The core exposes a tiny API (`Engine::new`, `render`, `set_mood`, `status`). Shells must not contain musical logic.
+
+## Real-time rules
+
+- `Engine::render` must never allocate, lock, block or do I/O.
+- Voices are preallocated (`MAX_VOICES`). When full, the oldest voice is stolen.
+- Commands reach the audio thread through non-blocking channels.
+
+## Sound engine plan
+
+| Instrument | Now | Later |
+|---|---|---|
+| Electric piano | 2-op FM + tine transient | Tine bark, tremolo, optional jRhodes3 samples |
+| Lead | FM e-piano or Karplus-Strong pluck | Sampled guitar, muted trumpet-ish FM |
+| Pad | 3 detuned saws, LFO filter | Wavetable, chorus |
+| Bass | Sine + 2nd harmonic | Upright samples, filter envelope |
+| Drums | Synthesized kick, snare, hat | CC0 one-shots (Freesound) mixed with synthesis, sample-rate-reduced |
+| Textures | Synth hiss + crackle | CC0 rain, room tone, tape hiss loops |
