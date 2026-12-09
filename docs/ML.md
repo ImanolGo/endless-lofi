@@ -51,3 +51,5 @@ Raw datasets are never committed. Put them in `training/data/` (gitignored) and 
 
 - Objective: chord n-gram diversity, unique-progression ratio per hour, and the share of melody notes in scale and on chord tones.
 - Subjective: a blind panel compares 30-minute sessions of rules vs ML. Ship only if ML wins clearly.
+
+Sources for everything above: [REFERENCES.md](REFERENCES.md).

@@ -62,3 +62,5 @@ assets/
   drums/<kit>/
   textures/
 ```
+
+Sources for everything above: [REFERENCES.md](REFERENCES.md).

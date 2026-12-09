@@ -2,37 +2,61 @@
 
 **Current phase: Phase 0 (prototype, desktop).**
 
+Sound quality is a track that runs through every phase. The details for each item are in [SOUND.md](SOUND.md), and the sources are in [REFERENCES.md](REFERENCES.md).
+
 ## Phase 0: sound and core (desktop)
+
+**Core:**
 - [x] Workspace, CI, docs
 - [x] Dependency-free core: theory, progressions, voicing
-- [x] Synth voices: FM e-piano, pluck, pad, bass, kick, snare, hat
-- [x] FX: saturation, wow and flutter, master LPF, reverb, vinyl, sidechain
 - [x] Conductor: tracks, sections, transitions, mood switching
 - [x] Desktop terminal player (cpal) and WAV renderer
-- [ ] Listening pass on every mood; tune levels and timbres
-- [ ] Better e-piano (tine bark, tremolo, velocity-dependent brightness)
+
+**Composition:**
 - [ ] Drum pattern library (10+ families, ghost notes, open hats, rimshots)
 - [ ] Melody motifs: repeat and develop a motif instead of only re-rolling notes
 - [ ] Chord voicing variety (drop-2, rootless voicings, inversions with voice leading)
 - [ ] Bass walk-ups and approach notes
-- [ ] Bit/sample-rate reduction stage
+
+**Sound, synth v1 → v2:**
+- [x] Synth voices v1: FM e-piano, pluck, pad, bass, kick, snare, hat
+- [x] FX v1: saturation, wow and flutter, master LPF, reverb, vinyl, sidechain
+- [ ] Fix pluck tuning: all-pass fractional delay (Jaffe & Smith 1983)
+- [ ] FM e-piano v2: 3 operator pairs, velocity → brightness, key scaling, tremolo
+- [ ] polyBLEP oscillators for pads (Välimäki & Huovilainen 2007)
+- [ ] 808-style drum voices: kick click + saturation, tuned snare modes, metallic hats with open/closed choke
+- [ ] Per-track timbre drift (small random offsets on FM index, cutoff, envelopes)
+- [ ] Bit/sample-rate reduction stage ("crunch")
+- [ ] Loudness test with `ebur128` (outside `hushbeat-core`): −16 LUFS integrated, ≤ −1 dBTP
+- [ ] Listening pass on every mood; tune levels and timbres
 
 **Exit criterion:** 30 minutes of any mood that friends would leave on while working.
 
 ## Phase 1: platforms
 - [ ] Web: WASM build, AudioWorklet pull model, UI, static hosting (GitHub Pages)
 - [ ] Android: cpal/AAudio, foreground media service, media session, notification controls
-- [ ] Shared UI crate (Dioxus or Slint, to be decided after a spike)
+- [ ] Shared UI crate (Dioxus or egui; Slint only if its license fits)
 - [ ] Sleep timer with gradual fade
 
-## Phase 2: variety and polish
-- [ ] Sampler (SF2/SF3 via `rustysynth`, or our own SFZ subset)
-- [ ] Sample kits per mood from CC0/CC-BY sources (see `ASSETS.md`)
-- [ ] Ambience layers (rain, room, café), each with a level slider
+## Phase 2: samples, variety and polish
+
+**Samples:**
+- [ ] Asset pipeline (`cargo xtask assets`): manifest → trim/normalize → 32 kHz mono → Ogg Vorbis → SFZ/SF3, and generate the `CREDITS.md` table
+- [ ] Sampler v1: SF2/SF3 via `rustysynth` / `rustysynth_ext`
+- [ ] Sampled acoustic piano kit (VCSL or a trimmed Salamander)
+- [ ] Drum one-shot layers from CC0 sources (Gogodze Phu, Freesound CC0)
+- [ ] Texture library from Freesound CC0: vinyl, tape hiss, rain, room, café
+- [ ] Alternate Rhodes kit: jRhodes3c (NC) as a stopgap
+- [ ] Record a CC0 Rhodes (2 layers, every minor third), then make jRhodes3 optional
+- [ ] Sampler v2: our own SFZ subset in the core (round robins, per-voice drift and filters)
+- [ ] Per-instrument blind A/B: synth v1 vs synth v2 vs sample → pick defaults
+
+**Variety and polish:**
+- [ ] Ambience layers with level sliders
 - [ ] Session-level style drift and a longer no-repeat memory
 - [ ] Repetition metrics logged per session (unique-chord-sequence ratio, kit reuse)
 - [ ] Blind listening panel (10–20 people, 30-minute sessions)
-- [ ] Optional 16 Hz amplitude-modulation "focus boost" (experimental)
+- [ ] Optional 16 Hz amplitude-modulation "focus boost" (experimental; Woods et al. 2024)
 
 ## Phase 3: ML (optional)
 - [ ] Data pipeline (Hooktheory, POP909, Lakh), tokenizer with mood/attribute tokens
