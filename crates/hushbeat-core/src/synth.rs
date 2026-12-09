@@ -18,6 +18,7 @@ const KS_LEN: usize = 1024;
 #[derive(Clone)]
 pub enum Kind {
     /// Two-operator FM electric piano (DX7-style "tine" with a bell transient).
+    /// Ref: Chowning 1973; Dexed (DX7 emulator) for patch ideas.
     EPiano {
         phase_c: f32,
         phase_m: f32,
@@ -32,7 +33,7 @@ pub enum Kind {
         phases: [f32; 3],
         lp: f32,
     },
-    /// Karplus-Strong plucked string (guitar-ish lead).
+    /// Karplus-Strong plucked string (guitar-ish lead). Ref: Karplus & Strong 1983.
     Pluck {
         buf: [f32; KS_LEN],
         len: usize,

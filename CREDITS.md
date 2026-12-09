@@ -9,6 +9,8 @@ hushbeat contributors. MIT OR Apache-2.0.
 - [jacbz/Lofi](https://github.com/jacbz/Lofi): ML-supported lo-fi generator. Its parameterization inspired this project.
 - [Generative.fm](https://generative.fm) by Alex Bainter: procedural generative music on the web.
 - Freeverb (Jezar at Dreampoint): the reverb design in `fx.rs` follows its public-domain structure.
+- Dexed, Surge XT, Vital: open-source synths studied for sound design (no code copied).
+- Full list of papers, techniques, crates and projects: [docs/REFERENCES.md](docs/REFERENCES.md).
 
 ## Assets
 

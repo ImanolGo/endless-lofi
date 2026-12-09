@@ -5,6 +5,7 @@ use crate::rng::Rng;
 use std::f32::consts::{PI, TAU};
 
 /// RBJ biquad low-pass, processed in stereo.
+/// Ref: Audio EQ Cookbook, https://www.w3.org/TR/audio-eq-cookbook/
 pub struct Lowpass {
     b0: f32,
     b1: f32,
@@ -132,7 +133,8 @@ impl Allpass {
     }
 }
 
-/// A small Freeverb-style stereo reverb.
+/// A small Freeverb-style stereo reverb (Jezar's public-domain design).
+/// Ref: https://ccrma.stanford.edu/~jos/pasp/Freeverb.html
 pub struct Reverb {
     combs: [Vec<Comb>; 2],
     allpasses: [Vec<Allpass>; 2],

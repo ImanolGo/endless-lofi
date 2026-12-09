@@ -73,11 +73,6 @@ The core exposes a tiny API (`Engine::new`, `render`, `set_mood`, `status`). She
 
 ## Sound engine plan
 
-| Instrument | Now | Later |
-|---|---|---|
-| Electric piano | 2-op FM + tine transient | Tine bark, tremolo, optional jRhodes3 samples |
-| Lead | FM e-piano or Karplus-Strong pluck | Sampled guitar, muted trumpet-ish FM |
-| Pad | 3 detuned saws, LFO filter | Wavetable, chorus |
-| Bass | Sine + 2nd harmonic | Upright samples, filter envelope |
-| Drums | Synthesized kick, snare, hat | CC0 one-shots (Freesound) mixed with synthesis, sample-rate-reduced |
-| Textures | Synth hiss + crackle | CC0 rain, room tone, tape hiss loops |
+See [SOUND.md](SOUND.md): the hybrid synth/sample strategy for each instrument, synth v2 targets, the sampler, the asset pipeline and how sound changes are judged.
+
+Sources for everything above: [REFERENCES.md](REFERENCES.md).

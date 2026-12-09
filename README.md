@@ -38,7 +38,7 @@ Conductor ──► Composers ──► Performer ──► Renderer ──► F
                 drums)                                   vinyl)
 ```
 
-The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Machine learning is optional and comes later: a small chord and melody model ships only if it beats the rule-based composer in blind listening tests ([docs/ML.md](docs/ML.md)).
+The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the sound and instrument plan is in [docs/SOUND.md](docs/SOUND.md). All sources are collected in [docs/REFERENCES.md](docs/REFERENCES.md). Machine learning is optional and comes later: a small chord and melody model ships only if it beats the rule-based composer in blind listening tests ([docs/ML.md](docs/ML.md)).
 
 ## Repository layout
 

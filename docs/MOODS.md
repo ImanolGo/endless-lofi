@@ -21,7 +21,7 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 ## Evidence (short)
 
 - Souza & Barbosa (2023), *Journal of Cognition*, "Should We Turn off the Music?": lyrical music hurt memory and reading. Instrumental lo-fi hip hop neither hurt nor helped performance.
-- Vasilev et al. (meta-analysis of 65 studies): background sound slightly hurts reading, and music with lyrics is very likely more distracting than instrumental music.
+- Vasilev, Kirkby & Angele (2018, meta-analysis of 65 studies): background sound slightly hurts reading, and music with lyrics is very likely more distracting than instrumental music.
 - Kämpfe et al. (2011, meta-analysis): little overall effect on performance. Tempo influences the pace of activity, and music helps mood.
 - Woods et al. (2024), *Communications Biology*: music with rapid (~16 Hz) amplitude modulation increased attention-network activity, most clearly in people with higher ADHD-symptom scores. The study is industry-affiliated (Brain.fm), so treat it as experimental. It's planned as an optional "focus boost".
 
@@ -31,3 +31,5 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 2. Add a `MoodParams` entry.
 3. Add a row to the table above, with your reasoning.
 4. Render 3 seeds × 2 minutes and listen before opening a PR.
+
+Sources for everything above: [REFERENCES.md](REFERENCES.md).

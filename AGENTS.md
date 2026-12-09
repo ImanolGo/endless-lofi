@@ -4,7 +4,7 @@ Instructions for AI coding agents (and humans) working in this repo.
 
 ## What this project is
 
-hushbeat is an endless, on-device lo-fi music generator in pure Rust. It targets desktop, Android and web (WASM) from one core crate. Read `README.md`, then `docs/ARCHITECTURE.md`, before making non-trivial changes.
+hushbeat is an endless, on-device lo-fi music generator in pure Rust. It targets desktop, Android and web (WASM) from one core crate. Read `README.md`, then `docs/ARCHITECTURE.md`, before making non-trivial changes. Sound and instrument work follows `docs/SOUND.md`. Sources for design decisions are in `docs/REFERENCES.md`. Add to it when you rely on a new paper, dataset or asset source.
 
 ## Commands
 
