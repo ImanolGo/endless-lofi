@@ -33,11 +33,18 @@ pub enum Kind {
         phases: [f32; 3],
         lp: f32,
     },
-    /// Karplus-Strong plucked string (guitar-ish lead). Ref: Karplus & Strong 1983.
+    /// Karplus-Strong plucked string (guitar-ish lead), tuned with a
+    /// fractional-delay all-pass. Refs: Karplus & Strong 1983; Jaffe & Smith 1983.
     Pluck {
         buf: [f32; KS_LEN],
         len: usize,
         idx: usize,
+        /// Previous delay-line output, for the two-point average.
+        avg_prev: f32,
+        /// Tuning all-pass coefficient and state.
+        ap_coef: f32,
+        ap_x1: f32,
+        ap_y1: f32,
         last: f32,
     },
     Kick {
@@ -172,22 +179,45 @@ impl Voice {
                 buf,
                 len,
                 idx,
+                avg_prev,
+                ap_coef,
+                ap_x1,
+                ap_y1,
                 last,
             } => {
                 if *len == 0 {
-                    *len = ((sr / f) as usize).clamp(2, KS_LEN);
-                    for x in buf.iter_mut().take(*len) {
+                    // Loop delay must equal one period P = sr / f samples:
+                    //   N (delay line) + 0.5 (two-point average) + Δ (all-pass).
+                    // Keep Δ in [0.1, 1.1): near 0 the all-pass coefficient
+                    // approaches 1 and the filter rings (Jaffe & Smith 1983).
+                    let p = sr / f;
+                    let n = ((p - 0.6).floor() as usize).clamp(2, KS_LEN);
+                    let delta = (p - 0.5 - n as f32).clamp(0.1, 1.1);
+                    // First-order all-pass with exactly Δ samples of phase
+                    // delay at the fundamental w = 2π f / sr (not just the
+                    // low-frequency approximation (1 - Δ) / (1 + Δ)).
+                    let w = TAU * f / sr;
+                    *ap_coef = ((1.0 - delta) * w / 2.0).sin() / ((1.0 + delta) * w / 2.0).sin();
+                    *len = n;
+                    for x in buf.iter_mut().take(n) {
                         *x = self.noise.bipolar();
                     }
                     // Soften the excitation for a warmer, nylon-ish tone.
-                    for i in 1..*len {
+                    for i in 1..n {
                         buf[i] = 0.5 * (buf[i] + buf[i - 1]);
                     }
                 }
+                // Output of the N-sample delay line.
                 let cur = buf[*idx];
-                let next = buf[(*idx + 1) % *len];
+                // Two-point average: the string's lowpass loss, 0.5 samples delay.
+                let avg = 0.5 * (cur + *avg_prev);
+                *avg_prev = cur;
+                // Fractional-delay tuning all-pass: y = C·x + x[n-1] − C·y[n-1].
+                let ap = *ap_coef * avg + *ap_x1 - *ap_coef * *ap_y1;
+                *ap_x1 = avg;
+                *ap_y1 = ap;
                 let damp = 0.996;
-                buf[*idx] = damp * 0.5 * (cur + next);
+                buf[*idx] = damp * ap;
                 *idx = (*idx + 1) % *len;
                 *last += 0.5 * (cur - *last); // gentle lowpass
                 let rel = if released { (-rel_t / 0.15).exp() } else { 1.0 };
@@ -262,6 +292,10 @@ pub fn pluck() -> Kind {
         buf: [0.0; KS_LEN],
         len: 0,
         idx: 0,
+        avg_prev: 0.0,
+        ap_coef: 0.0,
+        ap_x1: 0.0,
+        ap_y1: 0.0,
         last: 0.0,
     }
 }
@@ -277,4 +311,79 @@ pub fn snare() -> Kind {
 }
 pub fn hat() -> Kind {
     Kind::Hat { hp: 0.0, prev: 0.0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Render a sustained pluck note and return its mono samples.
+    fn render_pluck(freq: f32, sr: f32, seconds: f32) -> Vec<f32> {
+        let n = (sr * seconds) as usize;
+        let mut v = Voice::new(pluck(), Bus::Music, freq, 0.8, 0, n as i64, 0.0, 7);
+        (0..n).map(|_| v.tick(sr)).collect()
+    }
+
+    /// Frequency of the strongest spectral peak within ±60 cents of `target`:
+    /// a Hann-windowed DFT scanned in 1-cent steps, then 0.05-cent steps.
+    fn peak_freq(x: &[f32], sr: f32, target: f32) -> f32 {
+        let n = x.len();
+        let windowed: Vec<f64> = x
+            .iter()
+            .enumerate()
+            .map(|(i, &s)| s as f64 * (0.5 - 0.5 * (TAU as f64 * i as f64 / n as f64).cos()))
+            .collect();
+        let power = |cents: f64| -> f64 {
+            let w = std::f64::consts::TAU * target as f64 * 2f64.powf(cents / 1200.0) / sr as f64;
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, &s) in windowed.iter().enumerate() {
+                let (sin, cos) = (w * i as f64).sin_cos();
+                re += s * cos;
+                im -= s * sin;
+            }
+            re * re + im * im
+        };
+        let scan = |from: f64, to: f64, step: f64| -> f64 {
+            let mut best = (f64::MIN, from);
+            let mut c = from;
+            while c <= to {
+                let p = power(c);
+                if p > best.0 {
+                    best = (p, c);
+                }
+                c += step;
+            }
+            best.1
+        };
+        let coarse = scan(-60.0, 60.0, 1.0);
+        let fine = scan(coarse - 1.0, coarse + 1.0, 0.05);
+        target * 2f32.powf(fine as f32 / 1200.0)
+    }
+
+    fn cents(measured: f32, target: f32) -> f32 {
+        1200.0 * (measured / target).log2()
+    }
+
+    /// The pluck must be in tune across its range at common sample rates.
+    /// Before the tuning all-pass, notes were up to +139 cents sharp (C7, 48 kHz).
+    #[test]
+    fn pluck_is_in_tune() {
+        for sr in [44_100.0f32, 48_000.0] {
+            for midi in [36, 48, 57, 60, 66, 72, 78, 81, 84, 90, 93, 96] {
+                let f = 440.0 * 2f32.powf((midi as f32 - 69.0) / 12.0);
+                let x = render_pluck(f, sr, 0.35);
+                let seg = &x[(sr * 0.05) as usize..];
+                let h1 = cents(peak_freq(seg, sr, f), f);
+                let h2 = cents(peak_freq(seg, sr, 2.0 * f), 2.0 * f);
+                assert!(
+                    h1.abs() < 1.0,
+                    "sr {sr}, midi {midi}: fundamental off by {h1:+.2} cents"
+                );
+                assert!(
+                    h2.abs() < 2.0,
+                    "sr {sr}, midi {midi}: 2nd harmonic off by {h2:+.2} cents"
+                );
+            }
+        }
+    }
 }

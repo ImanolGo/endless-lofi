@@ -12,7 +12,7 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 | Acoustic piano | — | — (hard to synthesize well) | **Yes, primary** | Salamander (trimmed) → CC BY 3.0 · VCSL → CC0 · FreePats small piano → CC0 |
 | Bass | Sine + 2nd harmonic | Subtractive with filter envelope, plus a KS "upright" variant | Optional | Karoryfer Meatbass (upright) / Growlybass → CC0 |
 | Pad | 3 naive saws + LPF | polyBLEP saws, chorus, slow filter/pan LFOs | No | — |
-| Pluck / guitar | Karplus-Strong | Extended KS (fractional tuning, pick position, body filter) | Optional | Karoryfer Emilyguitar → CC0 |
+| Pluck / guitar | Karplus-Strong with tuning all-pass | Extended KS (pick position, body filter) | Optional | Karoryfer Emilyguitar → CC0 |
 | Kick | Sine with pitch envelope | 808-style: pitch env + click + saturation, tunable to key | Layer | Freesound CC0 one-shots, Gogodze Phu → CC0 |
 | Snare / rim | Noise + 185 Hz tone | Two tuned body modes + band-passed noise; rimshot and brush variants | Layer | Gogodze Phu → CC0, Freesound CC0 |
 | Hats | High-passed noise | 808-style 6 square oscillators → band-pass; open/closed with choke | Layer | Gogodze Phu → CC0 |
@@ -26,9 +26,10 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 - Suitcase-style tremolo/auto-pan (3–6 Hz) and a slight detune between pairs for chorus.
 - Study Dexed's patch handling. Reference: Chowning (1973).
 
-**Pluck: fix tuning first (known issue)**
-- The current KS delay length is truncated to a whole number of samples (`(sr / f) as usize`), and the averaging filter adds half a sample. The loop period is therefore off by up to ±0.5 samples, so notes come out sharp *or* flat depending on the pitch, and the error grows with pitch. At 44.1 kHz: C6 −15 cents, F#6 +17, G6 −23, A6 −30, C7 −35.
-- Add a first-order all-pass tuning filter and a pick-position comb, as in Jaffe & Smith (1983).
+**Pluck: tuning (fixed)**
+- v1 averaged two delay-line samples in place, which made the loop N − 0.5 samples long with N rounded down. Every note was sharp, and the error grew with pitch: about +27 cents at C6 (44.1 kHz) and up to +139 cents at C7 (48 kHz).
+- Now the loop is an N-sample delay line, a two-point average (0.5 samples) and a first-order all-pass for the remaining fraction Δ ∈ [0.1, 1.1), as in Jaffe & Smith (1983). The all-pass coefficient gives exactly Δ samples of phase delay at the fundamental. The test `pluck_is_in_tune` checks the fundamental (±1 cent) and 2nd harmonic (±2 cents) from C2 to C7 at 44.1 and 48 kHz.
+- Still to do: a pick-position comb and a body filter.
 
 **Oscillators**
 - Replace naive saws with polyBLEP (Välimäki & Huovilainen 2007) to remove aliasing when filters open on brighter moods.
