@@ -1,6 +1,6 @@
 # Assets and licensing policy
 
-hushbeat is a **non-commercial open-source project**. The code is MIT OR Apache-2.0. Assets (samples, recordings) and trained models are licensed separately, per file.
+endless-lofi is a **non-commercial open-source project**. The code is MIT OR Apache-2.0. Assets (samples, recordings) and trained models are licensed separately, per file.
 
 ## Policy
 
@@ -9,7 +9,7 @@ hushbeat is a **non-commercial open-source project**. The code is MIT OR Apache-
 | CC0 / public domain | ✅ preferred | No restrictions |
 | CC BY 4.0 / 3.0 | ✅ | Credit in `CREDITS.md` and in the app's About screen |
 | CC BY-SA | ✅ in `assets/` only | Modified versions of the asset must stay CC BY-SA |
-| CC BY-NC / BY-NC-SA | ⚠️ allowed, but must be **swappable** | Keeps hushbeat non-commercial. Each NC asset should have a CC0/BY alternative on the roadmap so forks can go fully free |
+| CC BY-NC / BY-NC-SA | ⚠️ allowed, but must be **swappable** | Keeps endless-lofi non-commercial. Each NC asset should have a CC0/BY alternative on the roadmap so forks can go fully free |
 | Freesound "Sampling+" | ❌ | Unclear terms |
 | Commercial sample packs, "royalty-free for productions" | ❌ | Their EULAs forbid redistributing raw samples, which is exactly what an app does |
 | Ripped from songs, YouTube, Spotify | ❌ | Never |

@@ -2,7 +2,7 @@
 
 ## Code
 
-hushbeat contributors. MIT OR Apache-2.0.
+endless-lofi contributors. MIT OR Apache-2.0.
 
 ## Inspiration and references
 

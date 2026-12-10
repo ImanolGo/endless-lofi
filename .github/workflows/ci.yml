@@ -69,4 +69,4 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: ${{ matrix.target }}
-      - run: cargo check -p hushbeat-core --target ${{ matrix.target }}
+      - run: cargo check -p endless-lofi-core --target ${{ matrix.target }}

@@ -1,6 +1,6 @@
 # Moods
 
-These are design heuristics, not clinical claims. Source of truth in code: `crates/hushbeat-core/src/mood.rs`.
+These are design heuristics, not clinical claims. Source of truth in code: `crates/endless-lofi-core/src/mood.rs`.
 
 | Mood | Tempo (BPM) | Swing | Master LPF | Drums | Melody density | Chord rate | Pad | Progressions |
 |---|---|---|---|---|---|---|---|---|

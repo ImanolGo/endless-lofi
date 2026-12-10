@@ -1,11 +1,11 @@
-//! # hushbeat-core
+//! # endless-lofi-core
 //!
 //! Platform-independent engine that composes and renders endless lo-fi music.
 //! Pure Rust, no dependencies, no I/O. Platform shells (desktop, Android, web)
 //! only need to call [`Engine::render`] from their audio callback.
 //!
 //! ```
-//! use hushbeat_core::{Engine, Mood};
+//! use endless_lofi_core::{Engine, Mood};
 //! let mut engine = Engine::new(48_000.0, 1234, Mood::Focus);
 //! let mut buffer = vec![0.0f32; 512 * 2]; // interleaved stereo
 //! engine.render(&mut buffer);

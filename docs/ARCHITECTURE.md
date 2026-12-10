@@ -23,7 +23,7 @@
                     UI (desktop / Android / web)
                          │  set_mood · seed · (later) intensity, timer
 ┌────────────────────────▼─────────────────────────────────────────────┐
-│ hushbeat-core                                                        │
+│ endless-lofi-core                                                    │
 │                                                                      │
 │ CONDUCTOR   mood → parameter ranges · track lifecycle                │
 │             sections A A' B A'' · transitions · no-repeat memory     │
@@ -59,7 +59,7 @@ Today, composing happens inside the audio callback, one 16th step at a time. Tha
 
 | Platform | Audio | UI (proposal) | Notes |
 |---|---|---|---|
-| Desktop | `cpal` (WASAPI / CoreAudio / ALSA / PipeWire) | Dioxus or egui | `apps/hushbeat-desktop` is the terminal prototype |
+| Desktop | `cpal` (WASAPI / CoreAudio / ALSA / PipeWire) | Dioxus or egui | `apps/endless-lofi-desktop` is the terminal prototype |
 | Android | `cpal` (AAudio backend) | Dioxus mobile, or Slint | Needs a foreground media service and a media session for background playback. Use large buffers to save battery. |
 | Web | Hand-written AudioWorklet that instantiates the WASM module and pulls 128-frame blocks | Dioxus web / Leptos | Avoids `SharedArrayBuffer`, so it works on static hosts (GitHub Pages). Start audio on a user gesture. |
 

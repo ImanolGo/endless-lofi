@@ -1,10 +1,10 @@
 //! Minimal terminal player. Type a mood name (or its number) and press Enter.
 //!
-//! cargo run --release -p hushbeat-desktop -- focus
-//! cargo run --release -p hushbeat-desktop -- focus --seed 42
+//! cargo run --release -p endless-lofi-desktop -- focus
+//! cargo run --release -p endless-lofi-desktop -- focus --seed 42
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use hushbeat_core::{Engine, Mood};
+use endless_lofi_core::{Engine, Mood};
 use std::io::BufRead;
 use std::sync::mpsc;
 
@@ -34,7 +34,7 @@ fn parse_args() -> (Mood, u64) {
         } else if let Some(m) = Mood::from_name(&arg) {
             mood = m;
         } else {
-            eprintln!("unknown argument '{arg}' (usage: hushbeat [mood] [--seed N])");
+            eprintln!("unknown argument '{arg}' (usage: endless-lofi [mood] [--seed N])");
             std::process::exit(2);
         }
     }
@@ -99,7 +99,7 @@ fn main() {
     stream.play().expect("failed to start audio stream");
 
     println!(
-        "hushbeat — playing '{}' at {} Hz, seed {}",
+        "endless-lofi — playing '{}' at {} Hz, seed {}",
         start_mood.name(),
         sample_rate,
         seed

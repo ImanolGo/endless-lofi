@@ -28,7 +28,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [ ] 808-style drum voices: kick click + saturation, tuned snare modes, metallic hats with open/closed choke
 - [ ] Per-track timbre drift (small random offsets on FM index, cutoff, envelopes)
 - [ ] Bit/sample-rate reduction stage ("crunch")
-- [ ] Loudness test with `ebur128` (outside `hushbeat-core`): −16 LUFS integrated, ≤ −1 dBTP
+- [ ] Loudness test with `ebur128` (outside `endless-lofi-core`): −16 LUFS integrated, ≤ −1 dBTP
 - [ ] Listening pass on every mood; tune levels and timbres
 
 **Exit criterion:** 30 minutes of any mood that friends would leave on while working.

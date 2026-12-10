@@ -1,0 +1,16 @@
+[package]
+name = "endless-lofi-desktop"
+description = "Minimal terminal player for endless-lofi (desktop: Linux, macOS, Windows)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "endless-lofi"
+path = "src/main.rs"
+
+[dependencies]
+endless-lofi-core = { path = "../../crates/endless-lofi-core" }
+cpal = "0.18"

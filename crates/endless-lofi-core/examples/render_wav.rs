@@ -1,8 +1,8 @@
-//! Render hushbeat to a WAV file without any audio device.
+//! Render endless-lofi to a WAV file without any audio device.
 //!
 //! cargo run --release --example render_wav -- focus 120 out.wav [seed]
 
-use hushbeat_core::{Engine, Mood};
+use endless_lofi_core::{Engine, Mood};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -16,7 +16,7 @@ fn main() -> std::io::Result<()> {
     let path = args
         .get(3)
         .cloned()
-        .unwrap_or_else(|| format!("hushbeat-{}.wav", mood.name()));
+        .unwrap_or_else(|| format!("endless-lofi-{}.wav", mood.name()));
     let seed: u64 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(1);
 
     let sr = 44_100u32;
