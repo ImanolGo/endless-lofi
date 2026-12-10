@@ -41,7 +41,7 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/theory.rs` | Chord qualities, progression library (tagged by mood), scales, chord scales |
 | `src/voicing.rs` | Chord voicings: styles (close, drop 2, rootless, shell, spread), voice leading, registers |
 | `src/harmony.rs` | Harmony plan: the chord in every half bar of a track (section B progression, harmonic rhythm, tritone subs, approach chords) |
-| `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: FM (e-piano, vibraphone, bells), organ, Karplus-Strong plucks, flute, polyBLEP pads, basses, kick, snare, rimshot, closed and open hat, shaker |
+| `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: e-piano (3 FM pairs), FM vibraphone and bells, organ, Karplus-Strong plucks (pick position, body), flute, polyBLEP pads, basses, kick, snare, rimshot, closed and open hat, shaker |
 | `src/fx.rs` | Lowpass, saturation, wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
 | `src/rng.rs` | Deterministic xorshift PRNG |
 | `apps/endless-lofi-desktop` | cpal terminal player; commands sent to the audio thread over `mpsc` |
