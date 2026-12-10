@@ -18,12 +18,13 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Counter-melody layer on the other melodic voice, answering the lead's rests
 - [x] More instruments and several sounds per instrument: vibraphone, bells, organ, muted guitar, harp, flute, string pad, sub and pluck basses; an ensemble per track from per-mood pools
 - [x] Texture layers: rain, tape hiss, room tone (synthesized; CC0 samples later)
-- [ ] Solo sections where the lead gets more space
+- [x] Solo sections where the lead gets more space: 8 bars of runs and motif quotes that build and settle
 - [ ] Bigger progression library (25+, secondary dominants, tritone subs, borrowed chords, 8-bar forms) and varied harmonic rhythm
 
 **Composition:**
 - [ ] Drum pattern library (10+ families, ghost notes, open hats, rimshots)
-- [ ] Melody motifs: repeat and develop a motif instead of only re-rolling notes
+- [x] Melody motifs: one motif per track (and one for section B), developed through phrase forms (sentence, period, call and response, echo, breathing)
+- [x] Call and response: the counter-melody answers the lead in the bars it rests
 - [ ] Chord voicing variety (drop-2, rootless voicings, inversions with voice leading)
 - [ ] Bass walk-ups and approach notes
 

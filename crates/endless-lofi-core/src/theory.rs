@@ -167,6 +167,22 @@ pub fn midi_to_hz(n: f32) -> f32 {
     440.0 * 2f32.powf((n - 69.0) / 12.0)
 }
 
+/// Move `steps` scale steps up (positive) or down from `note`.
+pub fn scale_walk(note: i32, key: i32, scale: &[i32], steps: i32) -> i32 {
+    let dir = steps.signum();
+    let mut n = note;
+    for _ in 0..steps.abs() {
+        n += dir;
+        for _ in 0..12 {
+            if scale.contains(&(n - key).rem_euclid(12)) {
+                break;
+            }
+            n += dir;
+        }
+    }
+    n
+}
+
 /// Snap a MIDI note to the nearest scale tone.
 pub fn snap_to_scale(note: i32, key: i32, scale: &[i32]) -> i32 {
     for d in 0..6 {
@@ -204,6 +220,14 @@ mod tests {
         assert_eq!(next_chord_tone(0, cmaj7, 76, -1, 74, 91), None);
         assert_eq!(next_chord_tone(0, cmaj7, 79, -1, 74, 91), Some(76));
         assert_eq!(next_chord_tone(0, cmaj7, 88, 1, 74, 91), Some(91));
+    }
+
+    #[test]
+    fn scale_walks_count_scale_steps() {
+        assert_eq!(scale_walk(60, 0, MAJOR, 2), 64);
+        assert_eq!(scale_walk(60, 0, MAJOR, -1), 59);
+        assert_eq!(scale_walk(62, 0, DORIAN, 7), 74);
+        assert_eq!(scale_walk(64, 0, MAJOR, 0), 64);
     }
 
     #[test]

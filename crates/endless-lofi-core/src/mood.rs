@@ -53,6 +53,7 @@ impl Mood {
                 progressions: &[0, 1, 2, 4, 5],
                 comping: &[0, 1, 3, 4, 6],
                 counter: 0.5,
+                solo: 0.3,
                 keys: &[
                     Inst::EPiano,
                     Inst::EPiano,
@@ -86,6 +87,7 @@ impl Mood {
                 progressions: &[0, 1, 2, 3, 4],
                 comping: &[1, 2, 3, 5, 7],
                 counter: 0.6,
+                solo: 0.35,
                 keys: &[Inst::EPiano, Inst::Vibes, Inst::Organ, Inst::MutedGuitar],
                 leads: &[
                     Inst::EPiano,
@@ -113,6 +115,7 @@ impl Mood {
                 progressions: &[1, 2, 3, 6],
                 comping: &[1, 2, 5, 7],
                 counter: 0.7,
+                solo: 0.5,
                 keys: &[Inst::EPiano, Inst::Organ, Inst::MutedGuitar],
                 leads: &[
                     Inst::Nylon,
@@ -139,6 +142,7 @@ impl Mood {
                 progressions: &[0, 4, 5, 7],
                 comping: &[0, 3, 4, 6],
                 counter: 0.6,
+                solo: 0.3,
                 keys: &[Inst::EPiano, Inst::EPiano, Inst::Vibes],
                 leads: &[
                     Inst::Flute,
@@ -165,6 +169,7 @@ impl Mood {
                 progressions: &[5, 7],
                 comping: &[0, 4, 6],
                 counter: 0.4,
+                solo: 0.0,
                 keys: &[Inst::EPiano, Inst::Vibes],
                 leads: &[Inst::Vibes, Inst::Flute, Inst::Harp],
                 pads: &[Inst::WarmPad, Inst::StringPad],
@@ -198,6 +203,8 @@ pub struct MoodParams {
     pub comping: &'static [usize],
     /// Chance (0..1) that a track uses a counter-melody layer at all.
     pub counter: f32,
+    /// Chance (0..1) that a track gives the lead a solo section.
+    pub solo: f32,
     /// Instrument pools, one pick per track. Repeats weight the choice.
     /// The counter-melody also comes from `leads`, never the lead itself.
     pub keys: &'static [Inst],

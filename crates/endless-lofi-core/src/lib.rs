@@ -15,6 +15,7 @@
 pub mod arrange;
 pub mod engine;
 pub mod fx;
+pub mod melody;
 pub mod mood;
 pub mod rng;
 pub mod synth;
