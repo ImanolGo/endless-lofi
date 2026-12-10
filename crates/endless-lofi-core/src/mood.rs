@@ -64,6 +64,7 @@ impl Mood {
                 reverb: 0.25,
                 crackle: 0.5,
                 crunch: (0.3, 0.7),
+                level_db: -4.0,
                 reharm: 0.3,
                 walk_ups: 0.5,
                 comping: &[0, 1, 3, 4, 6],
@@ -101,6 +102,7 @@ impl Mood {
                 reverb: 0.2,
                 crackle: 0.45,
                 crunch: (0.2, 0.6),
+                level_db: -4.4,
                 reharm: 0.4,
                 walk_ups: 0.6,
                 comping: &[1, 2, 3, 5, 7],
@@ -132,6 +134,7 @@ impl Mood {
                 reverb: 0.15,
                 crackle: 0.35,
                 crunch: (0.1, 0.5),
+                level_db: -4.6,
                 reharm: 0.35,
                 walk_ups: 0.5,
                 comping: &[1, 2, 5, 7],
@@ -162,6 +165,7 @@ impl Mood {
                 reverb: 0.4,
                 crackle: 0.6,
                 crunch: (0.4, 0.8),
+                level_db: -4.3,
                 reharm: 0.3,
                 walk_ups: 0.4,
                 comping: &[0, 3, 4, 6],
@@ -192,6 +196,7 @@ impl Mood {
                 reverb: 0.55,
                 crackle: 0.4,
                 crunch: (0.0, 0.0),
+                level_db: -7.6,
                 reharm: 0.0,
                 walk_ups: 0.2,
                 comping: &[0, 4, 6],
@@ -229,6 +234,10 @@ pub struct MoodParams {
     pub crackle: f32,
     /// Range of the drum bus crunch (12-bit sampler grit), 0..1, per track.
     pub crunch: (f32, f32),
+    /// Output level (dB), applied after the final soft clipper. Set so
+    /// each mood measures −16 LUFS integrated (sleep −20); see
+    /// `cargo xtask loudness` and the loudness test in `xtask`.
+    pub level_db: f32,
     /// Chance (0..1) per track of each reharmonisation: tritone
     /// substitutes for dominants, and an approach chord into each section.
     /// Progressions come from `theory::PROGRESSIONS`, by their mood tags.

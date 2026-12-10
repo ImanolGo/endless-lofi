@@ -27,6 +27,9 @@ cargo run --release -p endless-lofi-desktop -- focus --seed 42
 
 # Or render to a WAV file (no audio device needed)
 cargo run --release --example render_wav -- relax 120 relax.wav
+
+# Measure every mood's loudness (EBU R 128; target −16 LUFS, sleep −20)
+cargo xtask loudness
 ```
 
 ## How it works

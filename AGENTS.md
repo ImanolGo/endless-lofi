@@ -45,6 +45,7 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/fx.rs` | Lowpass, saturation, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
 | `src/rng.rs` | Deterministic xorshift PRNG |
 | `apps/endless-lofi-desktop` | cpal terminal player; commands sent to the audio thread over `mpsc` |
+| `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`) |
 
 ## Conventions
 

@@ -39,7 +39,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] 808-style drum voices: kick tuned to the key with pitch drop, click and drive; snare with two tuned head modes and snappy noise; hats from the 808's six square oscillators with open/closed choke; a kit varied per track
 - [x] Per-track timbre drift (small random offsets on FM index, cutoff, envelopes)
 - [x] Bit/sample-rate reduction stage ("crunch") on the drum bus, amount per mood
-- [ ] Loudness test with `ebur128` (outside `endless-lofi-core`): −16 LUFS integrated, ≤ −1 dBTP
+- [x] Loudness test with `ebur128` (in `xtask`, outside `endless-lofi-core`): −16 LUFS integrated (sleep −20), ≤ −1 dBTP; `cargo xtask loudness` measures every mood
 - [ ] Listening pass on every mood; tune levels and timbres
 
 **Exit criterion:** 30 minutes of any mood that friends would leave on while working.
