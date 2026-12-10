@@ -799,11 +799,24 @@ mod tests {
 
     /// Render one note of a preset and return its mono samples.
     fn render(inst: Inst, freq: f32, sr: f32, seconds: f32, gate_s: f32) -> Vec<f32> {
+        render_seeded(inst, freq, sr, seconds, gate_s, 7)
+    }
+
+    /// `render` with a given seed for the note's random parts: oscillator
+    /// phases and detune, and the noise that excites plucks.
+    fn render_seeded(
+        inst: Inst,
+        freq: f32,
+        sr: f32,
+        seconds: f32,
+        gate_s: f32,
+        seed: u64,
+    ) -> Vec<f32> {
         let n = (sr * seconds) as usize;
         let patch = inst.preset();
-        let kind = Kind::from_patch(&patch, &mut Rng::new(1));
+        let kind = Kind::from_patch(&patch, &mut Rng::new(seed));
         let gate = (gate_s * sr) as i64;
-        let mut v = Voice::new(kind, Bus::Music, freq, 0.8, 0, gate, 0.0, patch.gain, 7);
+        let mut v = Voice::new(kind, Bus::Music, freq, 0.8, 0, gate, 0.0, patch.gain, seed);
         (0..n).map(|_| v.tick(sr)).collect()
     }
 
@@ -930,7 +943,16 @@ mod tests {
         let sr = 44_100.0;
         let level = |inst: Inst, midi: f32| {
             let f = 440.0 * 2f32.powf((midi - 69.0) / 12.0);
-            rms_db(&render(inst, f, sr, 0.2, 0.5))
+            // Average power over several notes: a single note's start
+            // depends on random phases and noise, by several dB for pads.
+            let power: f32 = (1..=8)
+                .map(|seed| {
+                    let x = render_seeded(inst, f, sr, 0.2, 0.5, seed);
+                    x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32
+                })
+                .sum::<f32>()
+                / 8.0;
+            10.0 * power.log10()
         };
         let groups: [(&[Inst], f32); 3] = [
             (
