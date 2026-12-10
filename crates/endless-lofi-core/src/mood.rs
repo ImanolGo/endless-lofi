@@ -49,6 +49,8 @@ impl Mood {
                 reverb: 0.25,
                 crackle: 0.5,
                 progressions: &[0, 1, 2, 4, 5],
+                comping: &[0, 1, 3, 4, 6],
+                counter: 0.5,
             },
             Mood::Work => MoodParams {
                 bpm: (80.0, 92.0),
@@ -62,6 +64,8 @@ impl Mood {
                 reverb: 0.2,
                 crackle: 0.45,
                 progressions: &[0, 1, 2, 3, 4],
+                comping: &[1, 2, 3, 5, 7],
+                counter: 0.6,
             },
             Mood::Energize => MoodParams {
                 bpm: (90.0, 106.0),
@@ -75,6 +79,8 @@ impl Mood {
                 reverb: 0.15,
                 crackle: 0.35,
                 progressions: &[1, 2, 3, 6],
+                comping: &[1, 2, 5, 7],
+                counter: 0.7,
             },
             Mood::Relax => MoodParams {
                 bpm: (65.0, 78.0),
@@ -88,6 +94,8 @@ impl Mood {
                 reverb: 0.4,
                 crackle: 0.6,
                 progressions: &[0, 4, 5, 7],
+                comping: &[0, 3, 4, 6],
+                counter: 0.6,
             },
             Mood::Sleep => MoodParams {
                 bpm: (55.0, 65.0),
@@ -101,6 +109,8 @@ impl Mood {
                 reverb: 0.55,
                 crackle: 0.4,
                 progressions: &[5, 7],
+                comping: &[0, 4, 6],
+                counter: 0.4,
             },
         }
     }
@@ -125,4 +135,8 @@ pub struct MoodParams {
     pub crackle: f32,
     /// Indices into `theory::PROGRESSIONS`.
     pub progressions: &'static [usize],
+    /// Indices into `arrange::COMPS`: how the keys may accompany.
+    pub comping: &'static [usize],
+    /// Chance (0..1) that a track uses a counter-melody layer at all.
+    pub counter: f32,
 }

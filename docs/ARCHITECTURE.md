@@ -27,9 +27,12 @@
 │                                                                      │
 │ CONDUCTOR   mood → parameter ranges · track lifecycle                │
 │             sections A A' B A'' · transitions · no-repeat memory     │
+│ ARRANGER    layers per 4-bar phrase (template → mood filter)         │
+│             comping style per section                                │
 │      │                                                               │
 │ COMPOSERS   chords (progression library → later ML)                  │
 │             melody (motif rhythm + chord-tone / scale-step rules)    │
+│             counter-melody (chord tones, answers the lead's rests)   │
 │             bass (roots, fifths) · drums (pattern families + prob.)  │
 │      │                                                               │
 │ PERFORMER   swing · timing/velocity humanize · strum                 │
@@ -49,9 +52,9 @@ Today, composing happens inside the audio callback, one 16th step at a time. Tha
 | Level | Length | What changes |
 |---|---|---|
 | Note | ms | timing jitter (±3–10 ms), velocity jitter, swing on odd 16ths, strum |
-| Phrase | 4 bars | small melody-rhythm mutation |
-| Section | 8 bars | new melody rhythm; B section drops the kick for 4 bars; fills |
-| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression, lead instrument, kick pattern, wow, reverb, crackle |
+| Phrase | 4 bars | small melody-rhythm mutation; layers enter or leave (keys, bass, kick, snare, hats, pad, lead, counter-melody) |
+| Section | 8 bars | new melody and counter-melody rhythm; fills; section B may switch comping style |
+| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression, lead instrument, kick pattern, arrangement template, comping style, wow, reverb, crackle |
 | Transition | last bar | drums and melody drop, filter closes to ~900 Hz, then opens on the new track |
 | Session | hours | (planned) slow style-vector drift and a longer no-repeat memory |
 

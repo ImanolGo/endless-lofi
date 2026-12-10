@@ -1,14 +1,16 @@
-//! The engine: conductor (track/section planning), composers (chords, bass,
-//! melody, drums), performer (swing, humanize) and renderer (voices + FX).
+//! The engine: conductor (track/section planning, arrangement), composers
+//! (chords, bass, melody, counter-melody, drums), performer (swing, humanize)
+//! and renderer (voices + FX).
 //!
 //! Everything here is deliberately simple and rule-based. It is the baseline
 //! that any ML model must beat (see docs/ROADMAP.md, Phase 3).
 
+use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
 use crate::fx::{saturate, Lowpass, Reverb, Vinyl, WowFlutter};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
 use crate::synth::{self, Bus, Voice};
-use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
+use crate::theory::{self, midi_to_hz, Progression, Voicing, PROGRESSIONS};
 
 const STEPS_PER_BAR: u32 = 16;
 const BARS_PER_SECTION: u32 = 8;
@@ -40,6 +42,10 @@ pub struct Status {
     pub bpm: f32,
     pub key: &'static str,
     pub progression: &'static str,
+    /// Arrangement template of the current track.
+    pub arrangement: &'static str,
+    /// How the keys are comping right now.
+    pub comping: &'static str,
     pub track: u64,
     pub bar: u32,
     pub section: u32,
@@ -53,6 +59,12 @@ struct Track {
     lpf_hz: f32,
     lead: Lead,
     kick_pattern: usize,
+    /// Index into `arrange::TEMPLATES`.
+    template: usize,
+    /// Active layers for each 4-bar phrase.
+    plan: [Layers; PHRASES],
+    /// Indices into `arrange::COMPS`: for most sections, and for section B.
+    comp: [usize; 2],
 }
 
 pub struct Engine {
@@ -71,6 +83,9 @@ pub struct Engine {
 
     melody_prev: i32,
     melody_rhythm: [bool; 8],
+    counter_prev: i32,
+    counter_dir: i32,
+    counter_rhythm: [bool; 8],
 
     voices: Vec<Voice>,
     voice_seed: u64,
@@ -101,6 +116,9 @@ impl Engine {
                 lpf_hz: 8000.0,
                 lead: Lead::EPiano,
                 kick_pattern: 0,
+                template: 0,
+                plan: [Layers::default(); PHRASES],
+                comp: [0; 2],
             },
             track_count: 0,
             recent_progs: [usize::MAX; 3],
@@ -109,6 +127,9 @@ impl Engine {
             samples_to_step: 0.0,
             melody_prev: 72,
             melody_rhythm: [false; 8],
+            counter_prev: 79,
+            counter_dir: 1,
+            counter_rhythm: [false; 8],
             voices: Vec::with_capacity(MAX_VOICES),
             voice_seed: seed.wrapping_mul(31),
             duck: 0.0,
@@ -141,6 +162,8 @@ impl Engine {
             bpm: self.track.bpm,
             key: KEY_NAMES[self.track.key.rem_euclid(12) as usize],
             progression: self.progression().name,
+            arrangement: TEMPLATES[self.track.template].name,
+            comping: COMPS[self.comp_index()].name,
             track: self.track_count,
             bar: self.bar,
             section: self.bar / BARS_PER_SECTION,
@@ -193,6 +216,15 @@ impl Engine {
             self.track.key + if self.rng.chance(0.5) { 5 } else { 7 }
         };
 
+        let (template, plan) = arrange::plan(&mut self.rng, &p);
+        let comp_a = *self.rng.pick(p.comping);
+        // Section B changes the comping half of the time.
+        let comp_b = if self.rng.chance(0.5) {
+            *self.rng.pick(p.comping)
+        } else {
+            comp_a
+        };
+
         self.track = Track {
             key: key.rem_euclid(12),
             bpm: self.rng.range(p.bpm.0, p.bpm.1).round(),
@@ -205,6 +237,9 @@ impl Engine {
                 Lead::Pluck
             },
             kick_pattern: self.rng.below(KICK_PATTERNS.len()),
+            template,
+            plan,
+            comp: [comp_a, comp_b],
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
@@ -226,6 +261,10 @@ impl Engine {
             // Favor downbeats a little.
             let bias = if slot % 2 == 0 { 1.2 } else { 0.8 };
             self.melody_rhythm[slot] = self.rng.chance((density * bias * 1.6).min(0.9));
+        }
+        for slot in 0..8 {
+            let p = if slot % 2 == 0 { 0.55 } else { 0.35 };
+            self.counter_rhythm[slot] = self.rng.chance(p);
         }
     }
 
@@ -314,15 +353,22 @@ impl Engine {
         };
 
         let is_transition_bar = self.bar == TRACK_BARS - 1;
-        let section = self.bar / BARS_PER_SECTION;
+        let layers = self.layers();
 
         if self.params.drums && !is_transition_bar {
-            self.drums(s, section, swing_delay);
+            self.drums(s, layers, swing_delay);
         }
-        self.bass(s, swing_delay, is_transition_bar);
-        self.chords(s, swing_delay);
+        if layers.has(Layers::BASS) {
+            self.bass(s, layers, swing_delay, is_transition_bar);
+        }
+        self.chords(s, layers, swing_delay);
         if !is_transition_bar {
-            self.melody(s, swing_delay);
+            if layers.has(Layers::LEAD) {
+                self.melody(s, swing_delay);
+            }
+            if layers.has(Layers::COUNTER) {
+                self.counter(s, layers, swing_delay);
+            }
         }
 
         self.step += 1;
@@ -350,6 +396,18 @@ impl Engine {
             let i = self.rng.below(8);
             self.melody_rhythm[i] = !self.melody_rhythm[i];
         }
+    }
+
+    /// Layers playing in the current 4-bar phrase.
+    fn layers(&self) -> Layers {
+        let phrase = (self.bar / arrange::BARS_PER_PHRASE) as usize;
+        self.track.plan[phrase.min(PHRASES - 1)]
+    }
+
+    /// Comping style for the current section (section B may differ).
+    fn comp_index(&self) -> usize {
+        let section_b = self.bar / BARS_PER_SECTION == 2;
+        self.track.comp[usize::from(section_b)]
     }
 
     fn current_chord(&self) -> theory::Chord {
@@ -395,15 +453,22 @@ impl Engine {
         ));
     }
 
-    fn drums(&mut self, s: u32, section: u32, swing: f64) {
+    fn drums(&mut self, s: u32, layers: Layers, swing: f64) {
         let p = self.params;
-        // Section B drops the kick for the first half: a classic breakdown.
-        let kick_on = !(section == 2 && self.bar % BARS_PER_SECTION < 4);
-        if kick_on && KICK_PATTERNS[self.track.kick_pattern].contains(&s) {
+        if layers.has(Layers::KICK) && KICK_PATTERNS[self.track.kick_pattern].contains(&s) {
             let (d, v) = self.humanize(swing, if s == 0 { 0.95 } else { 0.8 }, 4.0);
             self.spawn(synth::kick(), Bus::Drums, 0.0, v, d, 0.5, 0.0);
             self.duck = 1.0;
         }
+        if layers.has(Layers::SNARE) {
+            self.snare(s, swing);
+        }
+        if layers.has(Layers::HATS) {
+            self.hats(s, p.hat_density, swing);
+        }
+    }
+
+    fn snare(&mut self, s: u32, swing: f64) {
         if s == 4 || s == 12 {
             let (d, v) = self.humanize(swing, 0.55, 8.0);
             self.spawn(synth::snare(), Bus::Drums, 0.0, v, d, 0.3, 0.05);
@@ -416,11 +481,10 @@ impl Engine {
             let (d, v) = self.humanize(swing, 0.4, 6.0);
             self.spawn(synth::snare(), Bus::Drums, 0.0, v, d, 0.3, 0.05);
         }
-        let hat_p = if s % 2 == 0 {
-            p.hat_density
-        } else {
-            p.hat_density * 0.25
-        };
+    }
+
+    fn hats(&mut self, s: u32, density: f32, swing: f64) {
+        let hat_p = if s % 2 == 0 { density } else { density * 0.25 };
         if self.rng.chance(hat_p) {
             let accent = if s % 4 == 0 { 0.32 } else { 0.2 };
             let (d, v) = self.humanize(swing, accent, 6.0);
@@ -428,7 +492,7 @@ impl Engine {
         }
     }
 
-    fn bass(&mut self, s: u32, swing: f64, transition: bool) {
+    fn bass(&mut self, s: u32, layers: Layers, swing: f64, transition: bool) {
         let chord = self.current_chord();
         let root = theory::bass_note(self.track.key, chord) as f32;
         let beat = 60.0 / self.track.bpm;
@@ -437,7 +501,7 @@ impl Engine {
             let (d, v) = self.humanize(swing, 0.75, 5.0);
             let gate = if transition { beat * 3.5 } else { beat * 1.6 };
             self.spawn(synth::bass(), Bus::Music, root, v, d, gate, 0.0);
-        } else if s == 10 && !transition && self.params.drums && self.rng.chance(0.55) {
+        } else if s == 10 && !transition && layers.has(Layers::KICK) && self.rng.chance(0.55) {
             let note = if self.rng.chance(0.6) {
                 root
             } else {
@@ -448,45 +512,126 @@ impl Engine {
         }
     }
 
-    fn chords(&mut self, s: u32, swing: f64) {
+    fn chords(&mut self, s: u32, layers: Layers, swing: f64) {
         let bpc = self.params.bars_per_chord;
-        let new_chord = s == 0 && self.bar % bpc == 0;
-        let restab = s == 10 && self.params.drums && self.rng.chance(0.3);
-        if !new_chord && !restab {
+        let chord_start = s == 0 && self.bar % bpc == 0;
+        let chord = self.current_chord();
+        let bar_s = 4.0 * 60.0 / self.track.bpm;
+        let step_s = bar_s / STEPS_PER_BAR as f32;
+
+        if chord_start && layers.has(Layers::PAD) && self.params.pad > 0.0 {
+            let pad_gate = bar_s * bpc as f32;
+            let voicing = theory::voice(self.track.key, chord, 55);
+            for &n in voicing.notes() {
+                let kind = synth::pad(&mut self.rng);
+                let vel = 0.1 * self.params.pad;
+                self.spawn(kind, Bus::Music, n as f32, vel, 0, pad_gate, 0.0);
+            }
+        }
+        if !layers.has(Layers::KEYS) {
             return;
         }
-        let chord = self.current_chord();
-        let notes = theory::voice(self.track.key, chord, 62);
-        let bar_s = 4.0 * 60.0 / self.track.bpm;
-        let gate = if new_chord {
-            bar_s * bpc as f32 * 0.92
-        } else {
-            bar_s * 0.35
-        };
-        let base_vel = if new_chord { 0.32 } else { 0.22 };
-        // Strum: each note slightly later than the last.
-        let strum_ms = self.rng.range(4.0, 14.0);
-        for (i, &n) in notes.iter().enumerate() {
-            let strum = (i as f32 * strum_ms * 0.001 * self.sr) as f64;
-            let (d, v) = self.humanize(swing + strum, base_vel, 3.0);
-            let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.5;
-            self.spawn(synth::epiano(), Bus::Music, n as f32, v, d, gate, pan);
-        }
-        if new_chord && self.params.pad > 0.0 {
-            let pad_gate = bar_s * bpc as f32;
-            for &n in &theory::voice(self.track.key, chord, 55) {
-                let kind = synth::pad(&mut self.rng);
+
+        let voicing = theory::voice(self.track.key, chord, 62);
+        match COMPS[self.comp_index()].comp {
+            Comp::Hold => {
+                if chord_start {
+                    let gate = bar_s * bpc as f32 * 0.92;
+                    self.strum(voicing, Pick::All, 0.32, gate, swing);
+                } else if s == 10 && layers.has(Layers::KICK) && self.rng.chance(0.3) {
+                    self.strum(voicing, Pick::All, 0.22, bar_s * 0.35, swing);
+                }
+            }
+            Comp::Rhythm(hits) => {
+                for hit in hits.iter().filter(|h| h.step == s) {
+                    self.strum(voicing, hit.pick, hit.vel, hit.len * step_s, swing);
+                }
+            }
+            Comp::Arp { every, updown } => {
+                if s % every != 0 {
+                    return;
+                }
+                let notes = voicing.notes();
+                // Restart the pattern on every chord change.
+                let pos = ((self.bar % bpc) * STEPS_PER_BAR + s) / every;
+                let i = arrange::arp_index(pos, notes.len(), updown);
+                let accent = if s % 8 == 0 { 0.27 } else { 0.22 };
+                let (d, v) = self.humanize(swing, accent, 4.0);
+                let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.6;
+                let gate = every as f32 * step_s * 1.8;
                 self.spawn(
-                    kind,
+                    synth::epiano(),
                     Bus::Music,
-                    n as f32,
-                    0.1 * self.params.pad,
-                    0,
-                    pad_gate,
-                    0.0,
+                    notes[i] as f32,
+                    v,
+                    d,
+                    gate,
+                    pan,
                 );
             }
         }
+    }
+
+    /// Play some notes of a voicing as a quick strum, low to high.
+    fn strum(&mut self, voicing: Voicing, pick: Pick, vel: f32, gate: f32, swing: f64) {
+        let notes = match pick {
+            Pick::All => voicing.notes(),
+            Pick::Bottom => &voicing.notes()[..1],
+            Pick::Upper => &voicing.notes()[1..],
+        };
+        let strum_ms = self.rng.range(4.0, 14.0);
+        for (i, &n) in notes.iter().enumerate() {
+            let strum = (i as f32 * strum_ms * 0.001 * self.sr) as f64;
+            let (d, v) = self.humanize(swing + strum, vel, 3.0);
+            let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.5;
+            self.spawn(synth::epiano(), Bus::Music, n as f32, v, d, gate, pan);
+        }
+    }
+
+    /// A quieter, higher line on the other melodic voice. When the lead
+    /// plays, it only answers in the lead's rests (call and response).
+    fn counter(&mut self, s: u32, layers: Layers, swing: f64) {
+        let slot = (s / 2) as usize;
+        if s % 2 != 0 || !self.counter_rhythm[slot] {
+            return;
+        }
+        if layers.has(Layers::LEAD) && self.melody_rhythm[slot] {
+            return;
+        }
+        let key = self.track.key;
+        let chord = self.current_chord();
+        let (lo, hi) = (74, 91);
+        let note = match theory::next_chord_tone(
+            key,
+            chord,
+            self.counter_prev,
+            self.counter_dir,
+            lo,
+            hi,
+        ) {
+            Some(n) => n,
+            None => {
+                // Reached the edge of the range: turn around.
+                self.counter_dir = -self.counter_dir;
+                theory::next_chord_tone(key, chord, self.counter_prev, self.counter_dir, lo, hi)
+                    .unwrap_or(self.counter_prev)
+            }
+        };
+        // Now and then turn around early, so the line doesn't just run scales.
+        if self.rng.chance(0.2) {
+            self.counter_dir = -self.counter_dir;
+        }
+        self.counter_prev = note;
+
+        let step_s = 15.0 / self.track.bpm;
+        let gate = step_s * *self.rng.pick(&[2.0, 3.0, 4.0]);
+        let (d, v) = self.humanize(swing, 0.24, 10.0);
+        // The counter-line uses the voice the lead doesn't.
+        let kind = match self.track.lead {
+            Lead::EPiano => synth::pluck(),
+            Lead::Pluck => synth::epiano(),
+        };
+        self.spawn(kind, Bus::Music, note as f32, v, d, gate, -0.3);
     }
 
     fn melody(&mut self, s: u32, swing: f64) {
