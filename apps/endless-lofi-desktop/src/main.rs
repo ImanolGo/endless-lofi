@@ -1,15 +1,83 @@
 //! Minimal terminal player. Type a mood name (or its number) and press Enter.
+//! Background textures work like sliders: `rain 0.8`, `rain +`, `hiss off`,
+//! `room auto`, and `t` to show them.
 //!
 //! cargo run --release -p endless-lofi-desktop -- focus
 //! cargo run --release -p endless-lofi-desktop -- focus --seed 42
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+use endless_lofi_core::fx::{Ambience, Texture};
 use endless_lofi_core::{Engine, Mood};
 use std::io::BufRead;
 use std::sync::mpsc;
 
 enum Command {
     SetMood(Mood),
+    SetTexture(Texture, Option<f32>),
+}
+
+/// One slider step, and where `+` / `-` start from while the mood decides.
+const TEXTURE_STEP: f32 = 0.1;
+const TEXTURE_DEFAULT: f32 = 0.8;
+
+/// Parse a texture command such as `rain 0.8`, `hiss +`, `room off` or
+/// `rain auto` against the current settings. `None` if the input doesn't
+/// start with a texture name; `Some(Err)` for a bad value.
+fn parse_texture(
+    input: &str,
+    current: &[Option<f32>; 3],
+) -> Option<Result<(Texture, Option<f32>), String>> {
+    let mut words = input.split_whitespace();
+    let texture = Texture::from_name(words.next()?)?;
+    let now = current[texture as usize];
+    let level = match words.next() {
+        None => {
+            return Some(Err(format!(
+                "{}: give a level 0–{}, +, -, off or auto",
+                texture.name(),
+                Ambience::MAX_LEVEL
+            )))
+        }
+        Some("auto") => None,
+        Some("off") => Some(0.0),
+        Some("on") => Some(now.unwrap_or(TEXTURE_DEFAULT).max(TEXTURE_STEP)),
+        Some("+") => Some(now.unwrap_or(TEXTURE_DEFAULT) + TEXTURE_STEP),
+        Some("-") => Some(now.unwrap_or(TEXTURE_DEFAULT) - TEXTURE_STEP),
+        Some(v) => match v.parse::<f32>() {
+            Ok(l) if l.is_finite() => Some(l),
+            _ => {
+                return Some(Err(format!(
+                    "'{v}' isn't a level (0–{}, +, -, off, auto)",
+                    Ambience::MAX_LEVEL
+                )))
+            }
+        },
+    };
+    let level = level.map(|l| (l.clamp(0.0, Ambience::MAX_LEVEL) * 10.0).round() / 10.0);
+    Some(Ok((texture, level)))
+}
+
+/// One line per texture: a bar of 0.1 steps, or "auto".
+fn texture_bars(current: &[Option<f32>; 3]) -> String {
+    let cells = (Ambience::MAX_LEVEL / TEXTURE_STEP).round() as usize;
+    Texture::ALL
+        .iter()
+        .map(|&t| {
+            let name = t.name();
+            match current[t as usize] {
+                None => format!("  {name:<10} {} auto", "·".repeat(cells)),
+                Some(l) => {
+                    let on = ((l / TEXTURE_STEP).round() as usize).min(cells);
+                    format!(
+                        "  {name:<10} {}{} {l:.1}",
+                        "▮".repeat(on),
+                        "▯".repeat(cells - on)
+                    )
+                }
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Stereo frames rendered per engine call. The audio callback works through
@@ -74,6 +142,7 @@ fn main() {
                 while let Ok(cmd) = rx.try_recv() {
                     match cmd {
                         Command::SetMood(m) => engine.set_mood(m),
+                        Command::SetTexture(t, level) => engine.set_texture(t, level),
                     }
                 }
                 // Host buffers can be any size: render in fixed chunks
@@ -105,11 +174,32 @@ fn main() {
         seed
     );
     println!("moods: 1 focus · 2 work · 3 energize · 4 relax · 5 sleep · q quit");
+    println!("textures: rain|hiss|room <0–1.5 | + | - | off | auto> · t to show");
+    // The UI's copy of the texture settings (the engine lives on the audio
+    // thread).
+    let mut textures: [Option<f32>; 3] = [None; 3];
     for line in std::io::stdin().lock().lines() {
         let line = line.unwrap_or_default();
         let input = line.trim();
         if input == "q" {
             break;
+        }
+        if input == "t" {
+            println!("{}", texture_bars(&textures));
+            continue;
+        }
+        match parse_texture(input, &textures) {
+            Some(Ok((t, level))) => {
+                textures[t as usize] = level;
+                let _ = tx.send(Command::SetTexture(t, level));
+                println!("{}", texture_bars(&textures));
+                continue;
+            }
+            Some(Err(e)) => {
+                println!("{e}");
+                continue;
+            }
+            None => {}
         }
         let mood = input
             .parse::<usize>()
@@ -123,5 +213,54 @@ fn main() {
             }
             None => println!("unknown mood '{input}'"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn texture_commands() {
+        let auto = [None; 3];
+        let ok = |input: &str, current: &[Option<f32>; 3]| {
+            parse_texture(input, current).unwrap().unwrap()
+        };
+        assert_eq!(ok("rain 0.8", &auto), (Texture::Rain, Some(0.8)));
+        assert_eq!(ok("hiss off", &auto), (Texture::TapeHiss, Some(0.0)));
+        assert_eq!(ok("room auto", &auto), (Texture::Room, None));
+        // + and - step from the current level, or from the default.
+        assert_eq!(ok("rain +", &auto), (Texture::Rain, Some(0.9)));
+        assert_eq!(
+            ok("rain -", &[Some(0.3), None, None]),
+            (Texture::Rain, Some(0.2))
+        );
+        assert_eq!(
+            ok("rain on", &[Some(0.0), None, None]),
+            (Texture::Rain, Some(0.1))
+        );
+        // Clamped to the range.
+        assert_eq!(
+            ok("rain 7", &auto),
+            (Texture::Rain, Some(Ambience::MAX_LEVEL))
+        );
+        assert_eq!(
+            ok("rain -", &[Some(0.0), None, None]),
+            (Texture::Rain, Some(0.0))
+        );
+        // Not a texture: left to the mood parser. Bad values: an error.
+        assert!(parse_texture("focus", &auto).is_none());
+        assert!(parse_texture("rain lots", &auto).unwrap().is_err());
+        assert!(parse_texture("rain", &auto).unwrap().is_err());
+    }
+
+    #[test]
+    fn bars_show_levels_and_auto() {
+        let bars = texture_bars(&[Some(0.5), None, Some(0.0)]);
+        let lines: Vec<&str> = bars.lines().collect();
+        assert_eq!(lines.len(), 3);
+        assert!(lines[0].contains("▮▮▮▮▮▯") && lines[0].ends_with("0.5"));
+        assert!(lines[1].ends_with("auto"));
+        assert!(lines[2].ends_with("0.0") && !lines[2].contains('▮'));
     }
 }

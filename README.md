@@ -21,6 +21,7 @@ endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, ener
 # Play through your speakers (Linux needs: sudo apt install libasound2-dev)
 cargo run --release -p endless-lofi-desktop -- focus
 # then type 1-5 or a mood name + Enter to switch, q to quit
+# Background textures work like sliders: rain 0.8 · hiss + · room off · rain auto · t to show
 # The player prints its seed on start; pass --seed N to hear the same music again
 cargo run --release -p endless-lofi-desktop -- focus --seed 42
 

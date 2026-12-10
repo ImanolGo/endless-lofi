@@ -56,6 +56,8 @@ Each track also picks an ensemble from the mood's instrument pools (`keys`, `lea
 
 Background textures are rolled per track. A texture that was playing carries on into the next track 70% of the time; otherwise it plays with the chance below. Textures fade in and out over about 4 s, and the music is identical with or without them. Rain sits around −30 dBFS, room tone around −40 and tape hiss around −44, against music at about −14.
 
+Listeners can override any texture with `Engine::set_texture` (0 = off, up to 1.5; the mood picks 0.6–1.1), or hand it back to the mood. The mood keeps rolling its choices on its own random stream underneath, so after an override it picks exactly what it would have.
+
 | Mood | Rain | Tape hiss | Room tone |
 |---|---|---|---|
 | focus | 35% | 60% | 50% |
