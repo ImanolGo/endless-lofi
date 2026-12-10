@@ -15,9 +15,9 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 | Bass | Round (sine + 2nd harmonic), sub (near-pure sine), pluck (polyBLEP saw through a closing filter) | KS "upright" variant | Optional | Karoryfer Meatbass (upright) / Growlybass → CC0 |
 | Pad | 3 polyBLEP saws + LPF with slow LFO: warm pad, brighter string pad | chorus, pan LFOs | No | — |
 | Pluck / guitar | Karplus-Strong with tuning all-pass, pick-position comb and two body resonators: nylon, muted guitar, harp | Dispersion for stiffer strings | Optional | Karoryfer Emilyguitar → CC0 |
-| Kick | Sine with pitch envelope | 808-style: pitch env + click + saturation, tunable to key | Layer | Freesound CC0 one-shots, Gogodze Phu → CC0 |
-| Snare / rim | Noise + 185 Hz tone | Two tuned body modes + band-passed noise; rimshot and brush variants | Layer | Gogodze Phu → CC0, Freesound CC0 |
-| Hats | High-passed noise | 808-style 6 square oscillators → band-pass; open/closed with choke | Layer | Gogodze Phu → CC0 |
+| Kick | 808-style: sine with a fast pitch drop to the key's root or fifth (44–62 Hz), click, drive | — | Layer | Freesound CC0 one-shots, Gogodze Phu → CC0 |
+| Snare / rim | 808-style snare: two tuned head modes + band-passed snappy noise. Rimshot: click + two wooden tones | Brush variant | Layer | Gogodze Phu → CC0, Freesound CC0 |
+| Hats | 808-style: six square oscillators (205–800 Hz) blended with noise, high-passed; open hat choked by the closed one. Shaker: band-passed noise | — | Layer | Gogodze Phu → CC0 |
 | Textures | Vinyl hiss + crackle; synthesized rain (band-passed noise, gusts, droplets), tape hiss, room tone, chosen per track and faded over ~4 s | Crackle with dust-density control | **Yes** | Freesound CC0: vinyl, tape, rain, room tone |
 
 ## Synth work (v2)
@@ -41,9 +41,13 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 **Oscillators (done)**
 - Pads and the pluck bass use polyBLEP saws (Välimäki & Huovilainen 2007), which removes the aliasing of naive saws when filters open on brighter moods.
 
-**Drums**
-- Model kick, snare and hats on TR-808-style circuits (pitch-enveloped sine, tuned body modes, metallic square-wave hats). See the DAFx 808 emulation paper.
-- Add optional per-kit "crunch": sample-rate and bit reduction.
+**Drums (808-style, done)**
+- Kick, snare and hats follow the TR-808's circuits in spirit (Werner, Abel & Smith, DAFx 2014): a sine whose pitch falls fast to its note, two tuned snare head modes with band-passed noise, and hats built from the 808's six square oscillators at 205.3, 304.4, 369.6, 522.7, 540 and 800 Hz.
+- Each track rolls a kit (`DrumKit::roll`): kick pitch on the key's root or fifth between F1 and B1, pitch sweep, decay, click and drive; snare head tuning and snappy level; hat tuning, metal against noise, and decay times. The kit has its own random stream, so a seed's music doesn't change with it.
+- Levels of the default kit match the noise drums it replaced (100 ms RMS of each voice).
+
+**Crunch (done)**
+- The drum bus goes through a sampler-style crunch (`fx::Crunch`): sample-and-hold at 18–30 kHz, with its aliasing, and 10–12.5 bits, mixed in per track. The amount comes from the mood: focus 0.3–0.7, work 0.2–0.6, energize 0.1–0.5, relax 0.4–0.8.
 
 **Per-track timbre drift (done)**
 - Each track rolls small random offsets for FM index, filter cutoff, envelope times and detune within safe ranges (`Inst::patch`). Only timbre varies, never pitch. This is cheap variety that samples can't give.

@@ -36,9 +36,9 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Pluck pick-position comb and body filter
 - [x] FM e-piano v2: 3 operator pairs, velocity → brightness, key scaling, tremolo, bark
 - [x] polyBLEP oscillators for pads (Välimäki & Huovilainen 2007)
-- [ ] 808-style drum voices: kick click + saturation, tuned snare modes, metallic hats with open/closed choke
+- [x] 808-style drum voices: kick tuned to the key with pitch drop, click and drive; snare with two tuned head modes and snappy noise; hats from the 808's six square oscillators with open/closed choke; a kit varied per track
 - [x] Per-track timbre drift (small random offsets on FM index, cutoff, envelopes)
-- [ ] Bit/sample-rate reduction stage ("crunch")
+- [x] Bit/sample-rate reduction stage ("crunch") on the drum bus, amount per mood
 - [ ] Loudness test with `ebur128` (outside `endless-lofi-core`): −16 LUFS integrated, ≤ −1 dBTP
 - [ ] Listening pass on every mood; tune levels and timbres
 
