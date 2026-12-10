@@ -93,6 +93,7 @@ Licenses checked on crates.io.
 | crcbl_audio | AudioWorklet pull model without SharedArrayBuffer | see docs | https://docs.rs/crcbl-audio/latest/crcbl_audio/ |
 | lewton | Pure-Rust Ogg Vorbis decoder (sample loading) | MIT OR Apache-2.0 | https://github.com/RustAudio/lewton |
 | ebur128 | EBU R128 loudness measurement (`xtask`: loudness test and `cargo xtask loudness`; later the asset pipeline) | MIT | https://github.com/sdroege/ebur128 |
+| rustfft | FFT for the spectra in `cargo xtask audit` | MIT OR Apache-2.0 | https://github.com/ejmahler/RustFFT |
 | hound | WAV read/write (asset pipeline, tests) | Apache-2.0 | https://github.com/ruuda/hound |
 | symphonia | Multi-format decoder (alternative to lewton) | **MPL-2.0** | https://github.com/pdeljanov/Symphonia |
 | tract | ONNX inference, pure Rust, WASM-capable | MIT OR Apache-2.0 | https://github.com/sonos/tract |

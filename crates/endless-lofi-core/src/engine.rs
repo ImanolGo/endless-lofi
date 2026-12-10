@@ -104,6 +104,13 @@ struct Track {
     solo: Option<u32>,
 }
 
+/// The buses of one frame before the master stage (see [`Engine::render_stems`]).
+#[derive(Clone, Copy)]
+struct Stems {
+    music: [f32; 2],
+    drums: [f32; 2],
+}
+
 pub struct Engine {
     sr: f32,
     rng: Rng,
@@ -284,9 +291,35 @@ impl Engine {
     /// Real-time safe: no allocation, no locks, no I/O.
     pub fn render(&mut self, out: &mut [f32]) {
         for frame in out.chunks_exact_mut(2) {
-            let [l, r] = self.next_frame();
+            let ([l, r], _) = self.next_frame();
             frame[0] = l;
             frame[1] = r;
+        }
+    }
+
+    /// Like [`render`](Self::render), and also write the music and drum
+    /// buses into `music` and `drums` (interleaved stereo, the same length
+    /// as `out`). `out` is exactly what `render` would have produced.
+    ///
+    /// The stems are taps before the master stage: the music bus after the
+    /// sidechain duck plus its reverb return, and the drum bus after the
+    /// crunch at its mix gain. They are what is summed before saturation,
+    /// so they do not add up to `out`. Their ratio is what `cargo xtask
+    /// audit` reports as the drum-to-music level. Textures are in neither.
+    pub fn render_stems(&mut self, out: &mut [f32], music: &mut [f32], drums: &mut [f32]) {
+        assert!(
+            music.len() == out.len() && drums.len() == out.len(),
+            "stem buffers must match the output length"
+        );
+        let frames = out
+            .chunks_exact_mut(2)
+            .zip(music.chunks_exact_mut(2))
+            .zip(drums.chunks_exact_mut(2));
+        for ((o, m), d) in frames {
+            let (mix, stems) = self.next_frame();
+            o.copy_from_slice(&mix);
+            m.copy_from_slice(&stems.music);
+            d.copy_from_slice(&stems.drums);
         }
     }
 
@@ -553,7 +586,8 @@ impl Engine {
         }
     }
 
-    fn next_frame(&mut self) -> [f32; 2] {
+    /// One output frame, and the bus taps for [`render_stems`](Self::render_stems).
+    fn next_frame(&mut self) -> ([f32; 2], Stems) {
         self.samples_to_step -= 1.0;
         if self.samples_to_step <= 0.0 {
             self.on_step();
@@ -593,9 +627,13 @@ impl Engine {
         // Reverb send on the music bus.
         let rev = self.reverb.process(music);
         let send = self.params.reverb;
+        let stems = Stems {
+            music: [music[0] + rev[0] * send, music[1] + rev[1] * send],
+            drums: [drums[0] * 0.9, drums[1] * 0.9],
+        };
         let mut mix = [
-            music[0] + rev[0] * send + drums[0] * 0.9,
-            music[1] + rev[1] * send + drums[1] * 0.9,
+            stems.music[0] + stems.drums[0],
+            stems.music[1] + stems.drums[1],
         ];
 
         // Tape: saturation -> wow/flutter -> master low-pass.
@@ -612,10 +650,11 @@ impl Engine {
         // sound. It glides over ~2 s when the mood changes.
         let target = db_to_gain(self.params.level_db);
         self.out_gain += (target - self.out_gain) / (2.0 * self.sr);
-        [
+        let out = [
             ((mix[0] + vin[0] + amb[0]) * master).tanh() * self.out_gain,
             ((mix[1] + vin[1] + amb[1]) * master).tanh() * self.out_gain,
-        ]
+        ];
+        (out, stems)
     }
 
     fn update_filter(&mut self) {
@@ -1197,6 +1236,28 @@ mod tests {
         a.render(&mut ba);
         b.render(&mut bb);
         assert_eq!(ba, bb);
+    }
+
+    #[test]
+    fn stems_leave_the_output_unchanged() {
+        // Long enough for the keys to enter; a low rate keeps it quick.
+        let sr = 11_025.0;
+        let mut a = Engine::new(sr, 3, Mood::Focus);
+        let mut b = Engine::new(sr, 3, Mood::Focus);
+        let n = 11_025 * 2 * 30;
+        let mut plain = vec![0.0; n];
+        let (mut out, mut music, mut drums) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        a.render(&mut plain);
+        b.render_stems(&mut out, &mut music, &mut drums);
+        assert_eq!(plain, out);
+        let energy = |x: &[f32]| x.iter().map(|s| s * s).sum::<f32>();
+        assert!(energy(&music) > 0.0, "music stem is silent");
+        assert!(energy(&drums) > 0.0, "drum stem is silent");
+
+        // Sleep has no drums.
+        let mut s = Engine::new(sr, 3, Mood::Sleep);
+        s.render_stems(&mut out, &mut music, &mut drums);
+        assert_eq!(energy(&drums), 0.0);
     }
 
     #[test]
