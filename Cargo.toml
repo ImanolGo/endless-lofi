@@ -1,13 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/hushbeat-core", "apps/hushbeat-desktop"]
-default-members = ["crates/hushbeat-core"]
+members = ["crates/endless-lofi-core", "apps/endless-lofi-desktop"]
+default-members = ["crates/endless-lofi-core"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/ImanolGo/hushbeat"
+repository = "https://github.com/ImanolGo/endless-lofi"
 rust-version = "1.80"
 
 [profile.release]

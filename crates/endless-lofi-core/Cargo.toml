@@ -1,6 +1,6 @@
 [package]
-name = "hushbeat-core"
-description = "Platform-independent engine of hushbeat: composes and renders endless lo-fi music."
+name = "endless-lofi-core"
+description = "Platform-independent engine of endless-lofi: composes and renders endless lo-fi music."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

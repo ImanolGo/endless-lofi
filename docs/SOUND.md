@@ -43,13 +43,13 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 ## Sampler
 
-**Crate boundary (AGENTS.md hard rule 2):** `hushbeat-core` stays dependency-free and has no threads or I/O. File reading, decoding (`lewton`) and SoundFont parsing (`rustysynth`) live in the apps or in a separate crate such as `hushbeat-assets`. The core only receives already-decoded `f32` sample buffers, handed over before playback, and plays them back without allocating. Adding any of these dependencies still needs the discussion the rule asks for.
+**Crate boundary (AGENTS.md hard rule 2):** `endless-lofi-core` stays dependency-free and has no threads or I/O. File reading, decoding (`lewton`) and SoundFont parsing (`rustysynth`) live in the apps or in a separate crate such as `endless-lofi-assets`. The core only receives already-decoded `f32` sample buffers, handed over before playback, and plays them back without allocating. Adding any of these dependencies still needs the discussion the rule asks for.
 
 1. **Phase 2a: SF2/SF3 via `rustysynth`/`rustysynth_ext`** (MIT, pure Rust). Fastest route. SF3 stores Ogg Vorbis, so assets stay small.
-2. **Phase 2b: our own SFZ-subset sampler.** Playback (voices, round robins, envelopes) lives in `hushbeat-core`; SFZ parsing and file loading live outside it, once we need lo-fi tricks such as per-voice pitch drift, random round robins and per-voice filters.
+2. **Phase 2b: our own SFZ-subset sampler.** Playback (voices, round robins, envelopes) lives in `endless-lofi-core`; SFZ parsing and file loading live outside it, once we need lo-fi tricks such as per-voice pitch drift, random round robins and per-voice filters.
    - Opcodes to support: `sample`, `lokey`/`hikey`, `pitch_keycenter`, `lovel`/`hivel`, `seq_length`/`seq_position` or `lorand`/`hirand`, `loop_mode`/`loop_start`/`loop_end`, `ampeg_attack`/`ampeg_release`, `tune`, `volume`, `pan`.
    - Format reference: sfzformat.com.
-3. **Decoding:** `lewton` (pure-Rust Ogg Vorbis, MIT/Apache). Decode at load time on a non-audio thread in the app, never in the callback and never inside `hushbeat-core`. `symphonia` is an alternative but is MPL-2.0.
+3. **Decoding:** `lewton` (pure-Rust Ogg Vorbis, MIT/Apache). Decode at load time on a non-audio thread in the app, never in the callback and never inside `endless-lofi-core`. `symphonia` is an alternative but is MPL-2.0.
 
 ## Asset pipeline
 
@@ -70,7 +70,7 @@ Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 
 
 ## Mixing and loudness
 
-- Target **−16 LUFS integrated** for background listening, measured with `ebur128` (pure Rust, MIT) in a test that lives outside `hushbeat-core` (for example in the xtask), so the core keeps zero dependencies, with a true-peak ceiling of −1 dBTP.
+- Target **−16 LUFS integrated** for background listening, measured with `ebur128` (pure Rust, MIT) in a test that lives outside `endless-lofi-core` (for example in the xtask), so the core keeps zero dependencies, with a true-peak ceiling of −1 dBTP.
 - Each mood also gets a loudness offset (sleep −4 LU) and a gentle master compressor before the soft clipper.
 
 ## How we judge sound

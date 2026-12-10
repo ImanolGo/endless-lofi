@@ -2,9 +2,9 @@
 
 ## Name
 
-**hushbeat**: quiet ("hush") beats for focus and rest. It's short, typeable and works as a crate prefix (`hushbeat-core`).
+**endless-lofi**: says exactly what it does, endless lo-fi music. It works as a crate prefix (`endless-lofi-core`, Rust module `endless_lofi_core`).
 
-Alternatives considered: `lofield`, `tapehiss`, `driftbeat`, `mellowgen`, `endless-lofi`.
+The project started as `hushbeat` (quiet beats for focus and rest) and was renamed in December 2026. Other names considered: `lofield`, `tapehiss`, `driftbeat`, `mellowgen`.
 
 > Before publishing, check that the name is free on GitHub, crates.io, the Play Store and as a domain.
 
@@ -29,9 +29,9 @@ Alternatives considered: `lofield`, `tapehiss`, `driftbeat`, `mellowgen`, `endle
 
 ```bash
 git add .
-git commit -m "feat: initial hushbeat prototype (core engine, desktop player, docs)"
-git remote add origin git@github.com:ImanolGo/hushbeat.git
+git commit -m "feat: initial prototype (core engine, desktop player, docs)"
+git remote add origin git@github.com:ImanolGo/endless-lofi.git
 git push -u origin main
 ```
 
-`Cargo.toml` already points at `ImanolGo/hushbeat`.
+`Cargo.toml` already points at `ImanolGo/endless-lofi`.
