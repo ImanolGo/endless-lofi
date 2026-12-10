@@ -5,8 +5,14 @@ pub struct Rng(u64);
 
 impl Rng {
     pub fn new(seed: u64) -> Self {
-        // Avoid the all-zero state.
-        Self(seed ^ 0x9E37_79B9_7F4A_7C15 | 1)
+        // SplitMix64 finalizer, so neighbouring seeds get unrelated states.
+        // (Forcing the low bit on used to make seeds 2n and 2n+1 identical.)
+        let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^= z >> 31;
+        // xorshift must not start from zero.
+        Self(if z == 0 { 0x2545_F491_4F6C_DD1D } else { z })
     }
 
     pub fn next_u64(&mut self) -> u64 {
@@ -48,5 +54,18 @@ impl Rng {
 
     pub fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {
         &items[self.below(items.len())]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_seed_has_its_own_stream() {
+        let mut firsts: Vec<u64> = (0..1000).map(|s| Rng::new(s).next_u64()).collect();
+        firsts.sort_unstable();
+        firsts.dedup();
+        assert_eq!(firsts.len(), 1000);
     }
 }
