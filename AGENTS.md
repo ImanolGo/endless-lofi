@@ -37,7 +37,8 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/drums.rs` | Drum grooves as step strings per instrument (accents, ghost notes, maybe-hits), tagged by mood; section-end fills |
 | `src/arrange.rs` | Arrangement: layers per 4-bar phrase (templates adapted to the mood), comping styles for the keys |
 | `src/mood.rs` | `Mood` enum and the per-mood parameter ranges (keep in sync with `docs/MOODS.md`) |
-| `src/theory.rs` | Chord qualities, progression library (tagged by mood), voicing, scales, chord scales |
+| `src/theory.rs` | Chord qualities, progression library (tagged by mood), scales, chord scales |
+| `src/voicing.rs` | Chord voicings: styles (close, drop 2, rootless, shell, spread), voice leading, registers |
 | `src/harmony.rs` | Harmony plan: the chord in every half bar of a track (section B progression, harmonic rhythm, tritone subs, approach chords) |
 | `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: FM (e-piano, vibraphone, bells), organ, Karplus-Strong plucks, flute, polyBLEP pads, basses, kick, snare, rimshot, closed and open hat, shaker |
 | `src/fx.rs` | Lowpass, saturation, wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |

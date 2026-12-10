@@ -47,8 +47,8 @@ fn main() -> std::io::Result<()> {
                 ""
             };
             eprintln!(
-                "  {at} track {}: {}{rate}, {} bpm, key {}, {}, drums: {}",
-                st.track, st.progression, st.bpm, st.key, st.arrangement, st.drums
+                "  {at} track {}: {}{rate}, {} bpm, key {}, {}, drums: {}, voicing: {}",
+                st.track, st.progression, st.bpm, st.key, st.arrangement, st.drums, st.voicing
             );
         } else if st.progression != seen_prog {
             seen_prog = st.progression;

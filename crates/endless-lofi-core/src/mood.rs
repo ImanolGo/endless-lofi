@@ -3,6 +3,7 @@
 
 use crate::synth::Inst;
 use crate::theory;
+use crate::voicing::Style;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mood {
@@ -64,6 +65,7 @@ impl Mood {
                 crackle: 0.5,
                 reharm: 0.3,
                 comping: &[0, 1, 3, 4, 6],
+                voicings: &[Style::Rootless, Style::Drop2, Style::Close, Style::Shell],
                 counter: 0.5,
                 solo: 0.3,
                 keys: &[
@@ -98,6 +100,7 @@ impl Mood {
                 crackle: 0.45,
                 reharm: 0.4,
                 comping: &[1, 2, 3, 5, 7],
+                voicings: &[Style::Rootless, Style::Drop2, Style::Close],
                 counter: 0.6,
                 solo: 0.35,
                 keys: &[Inst::EPiano, Inst::Vibes, Inst::Organ, Inst::MutedGuitar],
@@ -126,6 +129,7 @@ impl Mood {
                 crackle: 0.35,
                 reharm: 0.35,
                 comping: &[1, 2, 5, 7],
+                voicings: &[Style::Close, Style::Drop2, Style::Shell],
                 counter: 0.7,
                 solo: 0.5,
                 keys: &[Inst::EPiano, Inst::Organ, Inst::MutedGuitar],
@@ -153,6 +157,7 @@ impl Mood {
                 crackle: 0.6,
                 reharm: 0.3,
                 comping: &[0, 3, 4, 6],
+                voicings: &[Style::Spread, Style::Rootless, Style::Drop2],
                 counter: 0.6,
                 solo: 0.3,
                 keys: &[Inst::EPiano, Inst::EPiano, Inst::Vibes],
@@ -180,6 +185,7 @@ impl Mood {
                 crackle: 0.4,
                 reharm: 0.0,
                 comping: &[0, 4, 6],
+                voicings: &[Style::Spread, Style::Close],
                 counter: 0.4,
                 solo: 0.0,
                 keys: &[Inst::EPiano, Inst::Vibes],
@@ -217,6 +223,8 @@ pub struct MoodParams {
     pub reharm: f32,
     /// Indices into `arrange::COMPS`: how the keys may accompany.
     pub comping: &'static [usize],
+    /// How the keys voice chords, one pick per track (pads always spread).
+    pub voicings: &'static [Style],
     /// Chance (0..1) that a track uses a counter-melody layer at all.
     pub counter: f32,
     /// Chance (0..1) that a track gives the lead a solo section.

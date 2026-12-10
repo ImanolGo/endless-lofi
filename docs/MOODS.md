@@ -12,6 +12,16 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 
 Progressions come from the library in `theory.rs` (29, each tagged with the moods that may use it): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, and 8-bar forms. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length. Section B switches to a contrasting progression half of the time. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before sections A', B and A'' becomes the dominant of the chord that starts them.
 
+The keys voice chords in one style per track, and every chord takes the inversion and octave that moves least from the one before (voice leading). Pads always use the open spread voicing. Rootless voicings fall back to drop 2 while the bass is out.
+
+| Mood | Keys voicing styles |
+|---|---|
+| focus | rootless, drop 2, close, shell |
+| work | rootless, drop 2, close |
+| energize | close, drop 2, shell |
+| relax | spread, rootless, drop 2 |
+| sleep | spread, close |
+
 Drums come from the groove library in `drums.rs`. Each track picks a groove tagged for its mood, and section B switches to another 40% of the time. Half of the section ends get a snare fill. Calmer moods thin the hats and shaker (relax plays about 75% of them).
 
 | Mood | Grooves |

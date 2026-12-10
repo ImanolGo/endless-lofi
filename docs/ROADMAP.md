@@ -26,7 +26,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Drum pattern library: 12 grooves tagged by mood (boom bap, lazy, push, half-time, rim shuffle, four on the floor, 16th hats, sparse, broken, ride, bossa, shaker groove) with accents, ghost notes and maybe-hits, open hats choked by the closed hat, rimshots, shaker, five section-end fills, and a second groove in section B
 - [x] Melody motifs: one motif per track (and one for section B), developed through phrase forms (sentence, period, call and response, echo, breathing)
 - [x] Call and response: the counter-melody answers the lead in the bars it rests
-- [ ] Chord voicing variety (drop-2, rootless voicings, inversions with voice leading)
+- [x] Chord voicing variety: close, drop 2, rootless, shell and spread voicings per track, inversions and octaves chosen by voice leading, no muddy low intervals; pads always spread
 - [ ] Bass walk-ups and approach notes
 
 **Sound, synth v1 → v2:**

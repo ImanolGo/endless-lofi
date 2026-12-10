@@ -399,46 +399,6 @@ pub fn chord_scale(chord: Chord, scale: &[i32]) -> Scale {
     out
 }
 
-/// Most notes a voicing can hold (the largest chord quality has 5).
-pub const MAX_VOICING: usize = 6;
-
-/// A chord voicing: sorted MIDI notes in a fixed-size buffer, so voicing a
-/// chord on the audio thread never allocates.
-#[derive(Clone, Copy, Debug)]
-pub struct Voicing {
-    notes: [i32; MAX_VOICING],
-    len: usize,
-}
-
-impl Voicing {
-    pub fn notes(&self) -> &[i32] {
-        &self.notes[..self.len]
-    }
-}
-
-/// Voice a chord around `center` (MIDI note), keeping all notes within an
-/// octave-ish window so consecutive chords voice-lead smoothly.
-pub fn voice(key: i32, chord: Chord, center: i32) -> Voicing {
-    let lo = center - 6;
-    let mut v = Voicing {
-        notes: [0; MAX_VOICING],
-        len: 0,
-    };
-    for &iv in chord.quality.intervals() {
-        let pc = (key + chord.root + iv).rem_euclid(12);
-        let mut n = lo + (pc - lo).rem_euclid(12);
-        if n > center + 7 {
-            n -= 12;
-        }
-        if v.len < MAX_VOICING && !v.notes().contains(&n) {
-            v.notes[v.len] = n;
-            v.len += 1;
-        }
-    }
-    v.notes[..v.len].sort_unstable();
-    v
-}
-
 /// Bass note for a chord: the root in octave 2 (MIDI 36..47).
 pub fn bass_note(key: i32, chord: Chord) -> i32 {
     36 + (key + chord.root).rem_euclid(12)
@@ -506,20 +466,6 @@ pub fn snap_to_scale(note: i32, key: i32, scale: &[i32]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn voicing_stays_in_window() {
-        for p in PROGRESSIONS {
-            for &(ch, _) in p.chords {
-                for key in 0..12 {
-                    let v = voice(key, ch, 62);
-                    let v = v.notes();
-                    assert!(!v.is_empty());
-                    assert!(v.iter().all(|&n| (55..=70).contains(&n)), "{v:?}");
-                }
-            }
-        }
-    }
 
     #[test]
     fn chord_tone_lines_move_and_stop_at_the_edge() {
