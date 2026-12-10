@@ -55,6 +55,43 @@ pub struct PluckPatch {
     /// Hard length limit (seconds) and release time.
     pub max_s: f32,
     pub release_s: f32,
+    /// Where the string is plucked, as a fraction of its length from the
+    /// bridge (0 = no pick-position filter). Harmonics with a node there
+    /// are cancelled: near the bridge is bright and thin, the middle hollow.
+    pub pick: f32,
+    /// Body resonance: two resonant band-passes (Hz) mixed in at `body`.
+    pub body: f32,
+    pub body_hz: [f32; 2],
+}
+
+/// Electric piano (tine piano) as three FM operator pairs: a body pair at
+/// 1:1, a tine pair whose high modulator gives the metallic attack, and a
+/// slightly detuned pair for warmth. Harder notes are brighter and bark a
+/// little; higher notes are darker and shorter (key scaling).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RhodesPatch {
+    /// Body pair index at full velocity (scaled by velocity squared),
+    /// its decay per second and the index it settles to.
+    pub body_index: f32,
+    pub body_decay: f32,
+    pub body_floor: f32,
+    /// Tine pair: modulator ratio, index at full velocity, decay per second
+    /// and level.
+    pub tine_ratio: f32,
+    pub tine_index: f32,
+    pub tine_decay: f32,
+    pub tine_level: f32,
+    /// Third pair: detune (cents) and level.
+    pub detune_cents: f32,
+    pub detune_level: f32,
+    /// Amplitude decay time at middle C (seconds) and release time.
+    pub decay_s: f32,
+    pub release_s: f32,
+    /// Amplitude tremolo (the suitcase piano's).
+    pub trem_hz: f32,
+    pub trem_depth: f32,
+    /// Asymmetric drive at full velocity: the "bark" of a hard-hit tine.
+    pub bark: f32,
 }
 
 /// Detuned polyBLEP saws through a slowly moving one-pole low-pass.
@@ -114,6 +151,7 @@ pub struct FlutePatch {
 #[derive(Clone, Copy, Debug)]
 pub enum Sound {
     Fm(FmPatch),
+    Rhodes(RhodesPatch),
     Pluck(PluckPatch),
     Pad(PadPatch),
     Bass(BassPatch),
@@ -196,6 +234,25 @@ impl Inst {
             tone: 0.5,
             max_s: 4.0,
             release_s: 0.15,
+            pick: 0.18,
+            body: 0.6,
+            body_hz: [105.0, 215.0],
+        };
+        const RHODES: RhodesPatch = RhodesPatch {
+            body_index: 1.6,
+            body_decay: 2.5,
+            body_floor: 0.25,
+            tine_ratio: 14.0,
+            tine_index: 1.2,
+            tine_decay: 18.0,
+            tine_level: 0.35,
+            detune_cents: 7.0,
+            detune_level: 0.3,
+            decay_s: 2.4,
+            release_s: 0.25,
+            trem_hz: 4.2,
+            trem_depth: 0.12,
+            bark: 0.35,
         };
         const ROUND: BassPatch = BassPatch {
             h2: 0.25,
@@ -212,7 +269,7 @@ impl Inst {
         // pad, round bass. See the `presets_are_balanced` test. The plucks
         // need large gains because a Karplus-Strong burst is quiet.
         let (sound, gain) = match self {
-            Inst::EPiano => (Sound::Fm(EP), 1.0),
+            Inst::EPiano => (Sound::Rhodes(RHODES), 1.57),
             Inst::Vibes => (
                 // Vibraphone bars ring at partials 1 : 4 (: 10); the motor
                 // adds a ~5 Hz tremolo.
@@ -260,7 +317,7 @@ impl Inst {
                 }),
                 0.65,
             ),
-            Inst::Nylon => (Sound::Pluck(NYLON), 4.8),
+            Inst::Nylon => (Sound::Pluck(NYLON), 2.85),
             Inst::MutedGuitar => (
                 Sound::Pluck(PluckPatch {
                     damp: 0.975,
@@ -268,8 +325,11 @@ impl Inst {
                     tone: 0.3,
                     max_s: 1.0,
                     release_s: 0.05,
+                    pick: 0.12,
+                    body: 0.4,
+                    body_hz: [110.0, 230.0],
                 }),
-                8.9,
+                5.8,
             ),
             Inst::Harp => (
                 Sound::Pluck(PluckPatch {
@@ -278,8 +338,12 @@ impl Inst {
                     tone: 0.7,
                     max_s: 5.0,
                     release_s: 0.4,
+                    // Plucked near the middle: rounder, a little hollow.
+                    pick: 0.45,
+                    body: 0.25,
+                    body_hz: [180.0, 360.0],
                 }),
-                4.0,
+                2.7,
             ),
             Inst::Flute => (
                 Sound::Flute(FlutePatch {
@@ -356,6 +420,18 @@ impl Inst {
                 f.decay_s *= r(0.8, 1.25);
                 f.trem_depth *= r(0.7, 1.3);
             }
+            // Four draws, like the FM patch it replaced, so a seed's
+            // music stays the same.
+            Sound::Rhodes(e) => {
+                e.body_index *= r(0.8, 1.2);
+                let t = r(0.7, 1.3);
+                e.tine_level *= t;
+                e.bark *= t;
+                e.decay_s *= r(0.8, 1.25);
+                let w = r(0.5, 1.5);
+                e.trem_depth *= w;
+                e.detune_cents *= w.sqrt();
+            }
             Sound::Pluck(k) => {
                 // Scale the loss, not the gain, so damp stays below 1.
                 k.damp = 1.0 - (1.0 - k.damp) * r(0.7, 1.4);
@@ -396,6 +472,11 @@ pub enum Kind {
         phase_m: f32,
         phase_t: f32,
     },
+    Rhodes {
+        p: RhodesPatch,
+        /// Carrier and modulator phases of the three pairs.
+        phases: [f32; 6],
+    },
     Bass {
         p: BassPatch,
         phase: f32,
@@ -419,6 +500,9 @@ pub enum Kind {
         ap_x1: f32,
         ap_y1: f32,
         last: f32,
+        /// Body resonators: (low, band) state and frequency coefficient.
+        body: [[f32; 2]; 2],
+        body_f: [f32; 2],
     },
     Organ {
         p: OrganPatch,
@@ -482,6 +566,10 @@ impl Kind {
                 phases: [rng.f32(), rng.f32(), rng.f32()],
                 lp: 0.0,
             },
+            Sound::Rhodes(p) => Kind::Rhodes {
+                p,
+                phases: [0.0; 6],
+            },
             Sound::Pluck(p) => Kind::Pluck {
                 p,
                 buf: [0.0; KS_LEN],
@@ -492,6 +580,8 @@ impl Kind {
                 ap_x1: 0.0,
                 ap_y1: 0.0,
                 last: 0.0,
+                body: [[0.0; 2]; 2],
+                body_f: [0.0; 2],
             },
             Sound::Organ(p) => Kind::Organ {
                 p,
@@ -635,6 +725,38 @@ impl Voice {
                 }
                 (c + tine) * attack * decay * trem * rel * vel
             }
+            Kind::Rhodes { p, phases } => {
+                // Key scaling around middle C: higher notes darker, shorter.
+                let ks = (261.6 / f).clamp(0.25, 4.0);
+                let bright = ks.powf(0.4).min(1.5);
+                let v2 = vel * vel;
+                let body_i = (p.body_index * (0.3 + 0.7 * v2) * (-ts * p.body_decay).exp()
+                    + p.body_floor)
+                    * bright;
+                let tine_i = p.tine_index * vel * (-ts * p.tine_decay).exp() * bright;
+                let det = 2f32.powf(p.detune_cents / 1200.0);
+                let s1 = (phases[0] * TAU + body_i * (phases[1] * TAU).sin()).sin();
+                let s2 = (phases[2] * TAU + tine_i * (phases[3] * TAU).sin()).sin();
+                let s3 = (phases[4] * TAU + 0.5 * body_i * (phases[5] * TAU).sin()).sin();
+                let ratios = [1.0, 1.0, 1.0, p.tine_ratio, det, det];
+                for (ph, r) in phases.iter_mut().zip(ratios) {
+                    *ph = (*ph + f * r / sr).fract();
+                }
+                let tine_env = (-ts * p.tine_decay * 0.4).exp();
+                let mut x = (s1 + p.tine_level * tine_env * s2 + p.detune_level * s3)
+                    / (1.0 + p.tine_level + p.detune_level);
+                // Bark: a touch of even-harmonic drive on hard notes.
+                let drive = p.bark * v2;
+                x = (x + drive * x * x) / (1.0 + drive);
+                let attack = (ts / 0.002).min(1.0);
+                let decay = (-ts / (p.decay_s * ks.powf(0.5).clamp(0.35, 1.6))).exp();
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                let rel = release(p.release_s);
+                if released && rel < 1e-4 || decay < 1e-4 {
+                    self.done = true;
+                }
+                x * attack * decay * trem * rel * vel
+            }
             Kind::Bass { p, phase, lp } => {
                 let dt = f / sr;
                 let body = (*phase * TAU).sin() + p.h2 * (*phase * 2.0 * TAU).sin();
@@ -678,6 +800,8 @@ impl Voice {
                 ap_x1,
                 ap_y1,
                 last,
+                body,
+                body_f,
             } => {
                 if *len == 0 {
                     // Loop delay must equal one period P = sr / f samples:
@@ -702,6 +826,18 @@ impl Voice {
                             buf[i] = 0.5 * (buf[i] + buf[i - 1]);
                         }
                     }
+                    // Pick position: a comb on the excitation, x[i] - x[i - d],
+                    // cancels the harmonics with a node at the pick point
+                    // (Jaffe & Smith 1983). Backwards, so it works in place.
+                    if p.pick > 0.0 {
+                        let d = ((p.pick * n as f32).round() as usize).clamp(1, n - 1);
+                        for i in (d..n).rev() {
+                            buf[i] -= buf[i - d];
+                        }
+                    }
+                    for (bf, hz) in body_f.iter_mut().zip(p.body_hz) {
+                        *bf = 2.0 * (std::f32::consts::PI * hz / sr).sin();
+                    }
                 }
                 // Output of the N-sample delay line.
                 let cur = buf[*idx];
@@ -715,11 +851,20 @@ impl Voice {
                 buf[*idx] = p.damp * ap;
                 *idx = (*idx + 1) % *len;
                 *last += p.tone * (cur - *last); // output tone control
+                                                 // Body: two resonant band-passes (state-variable, Q ≈ 3).
+                let mut res = 0.0;
+                for ((st, &bf), w) in body.iter_mut().zip(body_f.iter()).zip([0.6, 0.4]) {
+                    let hp = *last - st[0] - 0.33 * st[1];
+                    st[1] += bf * hp;
+                    st[0] += bf * st[1];
+                    res += w * st[1];
+                }
+                let out = *last + p.body * res;
                 let rel = release(p.release_s);
                 if ts > p.max_s || (released && rel < 1e-4) {
                     self.done = true;
                 }
-                *last * rel * vel
+                out * rel * vel
             }
             Kind::Organ { p, phases } => {
                 let mut s = 0.0;
@@ -1107,5 +1252,84 @@ mod tests {
             v.tick(sr);
         }
         assert!(v.is_done());
+    }
+
+    /// Render `seconds` of one note of `sound` at `freq` and velocity `vel`.
+    fn render_sound(sound: Sound, freq: f32, vel: f32, seconds: f32) -> Vec<f32> {
+        let sr = 44_100.0;
+        let patch = Patch { sound, gain: 1.0 };
+        let kind = Kind::from_patch(&patch, &mut Rng::new(1));
+        let mut v = Voice::new(kind, Bus::Music, freq, vel, 0, 88_200, 0.0, 1.0, 5);
+        (0..(seconds * sr) as usize).map(|_| v.tick(sr)).collect()
+    }
+
+    /// Magnitude of the component at `freq` (Hann-windowed DFT bin).
+    fn magnitude(x: &[f32], freq: f32) -> f64 {
+        let n = x.len();
+        let w = std::f64::consts::TAU * freq as f64 / 44_100.0;
+        let (mut re, mut im) = (0.0, 0.0);
+        for (i, &s) in x.iter().enumerate() {
+            let win = 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / n as f64).cos();
+            let (sin, cos) = (w * i as f64).sin_cos();
+            re += s as f64 * win * cos;
+            im -= s as f64 * win * sin;
+        }
+        (re * re + im * im).sqrt()
+    }
+
+    fn rhodes() -> RhodesPatch {
+        match Inst::EPiano.preset().sound {
+            Sound::Rhodes(p) => p,
+            _ => unreachable!("the e-piano is a Rhodes patch"),
+        }
+    }
+
+    #[test]
+    fn epiano_is_brighter_when_played_harder() {
+        // Upper harmonics (3rd to 8th) against the fundamental, first 100 ms.
+        let brightness = |vel: f32| {
+            let x = render_sound(Sound::Rhodes(rhodes()), 220.0, vel, 0.1);
+            let upper: f64 = (3..=8).map(|h| magnitude(&x, 220.0 * h as f32)).sum();
+            upper / magnitude(&x, 220.0)
+        };
+        let (soft, hard) = (brightness(0.3), brightness(1.0));
+        assert!(hard > soft * 1.5, "soft {soft:.3}, hard {hard:.3}");
+    }
+
+    #[test]
+    fn epiano_high_notes_fade_sooner() {
+        // Level after a second against the first 100 ms.
+        let sustain = |freq: f32| {
+            let x = render_sound(Sound::Rhodes(rhodes()), freq, 0.7, 1.2);
+            let rms = |s: &[f32]| (s.iter().map(|v| v * v).sum::<f32>() / s.len() as f32).sqrt();
+            rms(&x[44_100..]) / rms(&x[..4_410])
+        };
+        let (mid, high) = (sustain(261.6), sustain(1046.5));
+        assert!(high < mid * 0.8, "C4 {mid:.3}, C6 {high:.3}");
+    }
+
+    #[test]
+    fn pick_position_cancels_harmonics_with_a_node_there() {
+        // Plucked at the middle, the even harmonics vanish from the
+        // excitation; plucked near the bridge, they stay.
+        let h2_over_h1 = |pick: f32| {
+            let p = PluckPatch {
+                damp: 0.996,
+                smooth: 0,
+                tone: 0.9,
+                max_s: 2.0,
+                release_s: 0.1,
+                pick,
+                body: 0.0,
+                body_hz: [100.0, 200.0],
+            };
+            let x = render_sound(Sound::Pluck(p), 196.0, 0.8, 0.5);
+            magnitude(&x, 392.0) / magnitude(&x, 196.0)
+        };
+        let (middle, bridge) = (h2_over_h1(0.5), h2_over_h1(0.15));
+        assert!(
+            middle < bridge * 0.3,
+            "middle {middle:.3}, bridge {bridge:.3}"
+        );
     }
 }

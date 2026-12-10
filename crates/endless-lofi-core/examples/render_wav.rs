@@ -57,6 +57,10 @@ fn main() -> std::io::Result<()> {
                 st.voicing,
                 st.bass
             );
+            let [keys, lead, counter, pad, bass] = st.instruments;
+            eprintln!(
+                "         keys {keys} · lead {lead} · counter {counter} · pad {pad} · bass {bass}"
+            );
         } else if st.progression != seen_prog {
             seen_prog = st.progression;
             eprintln!("  {at}   progression: {}", st.progression);

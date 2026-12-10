@@ -33,8 +33,8 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Synth voices v1: FM e-piano, pluck, pad, bass, kick, snare, hat
 - [x] FX v1: saturation, wow and flutter, master LPF, reverb, vinyl, sidechain
 - [x] Fix pluck tuning: all-pass fractional delay (Jaffe & Smith 1983)
-- [ ] Pluck pick-position comb and body filter
-- [ ] FM e-piano v2: 3 operator pairs, velocity → brightness, key scaling, tremolo
+- [x] Pluck pick-position comb and body filter
+- [x] FM e-piano v2: 3 operator pairs, velocity → brightness, key scaling, tremolo, bark
 - [x] polyBLEP oscillators for pads (Välimäki & Huovilainen 2007)
 - [ ] 808-style drum voices: kick click + saturation, tuned snare modes, metallic hats with open/closed choke
 - [x] Per-track timbre drift (small random offsets on FM index, cutoff, envelopes)
