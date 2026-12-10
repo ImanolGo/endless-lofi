@@ -70,6 +70,7 @@ impl Mood {
                 ],
                 pads: &[Inst::WarmPad, Inst::StringPad],
                 basses: &[Inst::RoundBass, Inst::SubBass, Inst::PluckBass],
+                textures: [0.35, 0.6, 0.5],
             },
             Mood::Work => MoodParams {
                 bpm: (80.0, 92.0),
@@ -96,6 +97,7 @@ impl Mood {
                 ],
                 pads: &[Inst::WarmPad, Inst::StringPad],
                 basses: &[Inst::RoundBass, Inst::PluckBass, Inst::SubBass],
+                textures: [0.2, 0.5, 0.4],
             },
             Mood::Energize => MoodParams {
                 bpm: (90.0, 106.0),
@@ -121,6 +123,7 @@ impl Mood {
                 ],
                 pads: &[Inst::WarmPad],
                 basses: &[Inst::PluckBass, Inst::RoundBass],
+                textures: [0.1, 0.4, 0.2],
             },
             Mood::Relax => MoodParams {
                 bpm: (65.0, 78.0),
@@ -146,6 +149,7 @@ impl Mood {
                 ],
                 pads: &[Inst::WarmPad, Inst::StringPad],
                 basses: &[Inst::SubBass, Inst::RoundBass],
+                textures: [0.6, 0.5, 0.6],
             },
             Mood::Sleep => MoodParams {
                 bpm: (55.0, 65.0),
@@ -165,6 +169,7 @@ impl Mood {
                 leads: &[Inst::Vibes, Inst::Flute, Inst::Harp],
                 pads: &[Inst::WarmPad, Inst::StringPad],
                 basses: &[Inst::SubBass],
+                textures: [0.7, 0.3, 0.7],
             },
         }
     }
@@ -199,4 +204,7 @@ pub struct MoodParams {
     pub leads: &'static [Inst],
     pub pads: &'static [Inst],
     pub basses: &'static [Inst],
+    /// Chance (0..1) per track of each background texture, in
+    /// `fx::Texture` order: rain, tape hiss, room tone.
+    pub textures: [f32; 3],
 }

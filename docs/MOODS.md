@@ -20,6 +20,16 @@ Each track also picks an ensemble from the mood's instrument pools (`keys`, `lea
 | relax | e-piano (×2), vibraphone | flute, vibraphone, nylon, e-piano, harp | warm, string | sub, round |
 | sleep | e-piano, vibraphone | vibraphone, flute, harp (no bells) | warm, string | sub |
 
+Background textures are rolled per track. A texture that was playing carries on into the next track 70% of the time; otherwise it plays with the chance below. Textures fade in and out over about 4 s, and the music is identical with or without them. Rain sits around −30 dBFS, room tone around −40 and tape hiss around −44, against music at about −14.
+
+| Mood | Rain | Tape hiss | Room tone |
+|---|---|---|---|
+| focus | 35% | 60% | 50% |
+| work | 20% | 50% | 40% |
+| energize | 10% | 40% | 20% |
+| relax | 60% | 50% | 60% |
+| sleep | 70% | 30% | 70% |
+
 Muted guitar can't hold a chord for a bar, so a track that uses it for keys always gets a rhythmic comping style.
 
 Every track also picks an arrangement template (`arrange.rs`) that decides which layers play in each 4-bar phrase. The mood filters it: no drums in sleep, no pad in energize, and the pad stays on throughout sleep.
@@ -42,7 +52,7 @@ Every track also picks an arrangement template (`arrange.rs`) that decides which
 ## Adding a mood
 
 1. Add the variant to `Mood` and `Mood::ALL`, and add its `name()`.
-2. Add a `MoodParams` entry, including its comping styles, counter-melody chance and instrument pools.
+2. Add a `MoodParams` entry, including its comping styles, counter-melody chance, instrument pools and texture chances.
 3. Add a row to the table above, with your reasoning.
 4. Render 3 seeds × 2 minutes and listen before opening a PR.
 

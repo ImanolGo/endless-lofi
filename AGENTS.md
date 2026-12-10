@@ -37,7 +37,7 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/mood.rs` | `Mood` enum and the per-mood parameter ranges (keep in sync with `docs/MOODS.md`) |
 | `src/theory.rs` | Chord qualities, progression library, voicing, scales |
 | `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: FM (e-piano, vibraphone, bells), organ, Karplus-Strong plucks, flute, polyBLEP pads, basses, kick, snare, hat |
-| `src/fx.rs` | Lowpass, saturation, wow and flutter, reverb, vinyl |
+| `src/fx.rs` | Lowpass, saturation, wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
 | `src/rng.rs` | Deterministic xorshift PRNG |
 | `apps/endless-lofi-desktop` | cpal terminal player; commands sent to the audio thread over `mpsc` |
 
