@@ -18,7 +18,7 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 | Kick | Sine with pitch envelope | 808-style: pitch env + click + saturation, tunable to key | Layer | Freesound CC0 one-shots, Gogodze Phu → CC0 |
 | Snare / rim | Noise + 185 Hz tone | Two tuned body modes + band-passed noise; rimshot and brush variants | Layer | Gogodze Phu → CC0, Freesound CC0 |
 | Hats | High-passed noise | 808-style 6 square oscillators → band-pass; open/closed with choke | Layer | Gogodze Phu → CC0 |
-| Textures | Synth hiss + crackle | Crackle with dust-density control, tape hiss | **Yes** | Freesound CC0: vinyl, tape, rain, room tone |
+| Textures | Vinyl hiss + crackle; synthesized rain (band-passed noise, gusts, droplets), tape hiss, room tone, chosen per track and faded over ~4 s | Crackle with dust-density control | **Yes** | Freesound CC0: vinyl, tape, rain, room tone |
 
 ## Synth work (v2)
 

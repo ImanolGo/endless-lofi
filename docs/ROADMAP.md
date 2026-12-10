@@ -17,7 +17,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Comping styles for the keys: held, charleston, push, broken, half notes, 8th/quarter arpeggios, off-beat stabs
 - [x] Counter-melody layer on the other melodic voice, answering the lead's rests
 - [x] More instruments and several sounds per instrument: vibraphone, bells, organ, muted guitar, harp, flute, string pad, sub and pluck basses; an ensemble per track from per-mood pools
-- [ ] Texture layers: rain, tape hiss, room tone (synthesized first, CC0 samples later)
+- [x] Texture layers: rain, tape hiss, room tone (synthesized; CC0 samples later)
 - [ ] Solo sections where the lead gets more space
 - [ ] Bigger progression library (25+, secondary dominants, tritone subs, borrowed chords, 8-bar forms) and varied harmonic rhythm
 
@@ -62,7 +62,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [ ] Per-instrument blind A/B: synth v1 vs synth v2 vs sample → pick defaults
 
 **Variety and polish:**
-- [ ] Ambience layers with level sliders
+- [ ] Level sliders for the ambience layers (the engine already fades each texture to a target level)
 - [ ] Session-level style drift and a longer no-repeat memory
 - [ ] Repetition metrics logged per session (unique-chord-sequence ratio, kit reuse)
 - [ ] Blind listening panel (10–20 people, 30-minute sessions)

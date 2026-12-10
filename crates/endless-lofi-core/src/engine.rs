@@ -6,7 +6,7 @@
 //! that any ML model must beat (see docs/ROADMAP.md, Phase 3).
 
 use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
-use crate::fx::{saturate, Lowpass, Reverb, Vinyl, WowFlutter};
+use crate::fx::{saturate, Ambience, Lowpass, Reverb, Texture, Vinyl, WowFlutter};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
 use crate::synth::{self, Bus, Inst, Kind, Patch, Voice};
@@ -53,6 +53,9 @@ pub struct Status {
     pub comping: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
     pub instruments: [&'static str; ROLES],
+    /// Target level of each background texture (0 = off), in
+    /// `fx::Texture::ALL` order: rain, tape hiss, room tone.
+    pub textures: [f32; 3],
     pub track: u64,
     pub bar: u32,
     pub section: u32,
@@ -105,6 +108,7 @@ pub struct Engine {
     wow: WowFlutter,
     reverb: Reverb,
     vinyl: Vinyl,
+    ambience: Ambience,
     frame: u64,
 }
 
@@ -148,6 +152,7 @@ impl Engine {
             wow: WowFlutter::new(sample_rate),
             reverb: Reverb::new(sample_rate),
             vinyl: Vinyl::new(seed ^ 0xABCD),
+            ambience: Ambience::new(seed ^ 0x7E87_0001),
             frame: 0,
         };
         e.track.key = e.rng.below(12) as i32;
@@ -175,6 +180,7 @@ impl Engine {
             arrangement: TEMPLATES[self.track.template].name,
             comping: COMPS[self.comp_index()].name,
             instruments: self.track.inst.map(Inst::name),
+            textures: Texture::ALL.map(|t| self.ambience.target(t)),
             track: self.track_count,
             bar: self.bar,
             section: self.bar / BARS_PER_SECTION,
@@ -281,6 +287,7 @@ impl Engine {
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
         self.reverb.feedback = self.rng.range(0.78, 0.86);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
+        self.ambience.new_track(p.textures);
         self.track_count += 1;
         self.bar = 0;
         self.new_section_rhythm();
@@ -370,11 +377,14 @@ impl Engine {
         mix = self.wow.process(self.sr, mix);
         mix = self.lpf.process(mix);
 
+        // Vinyl and textures sit after the master filter, so they carry on
+        // through the filter sweep of a track transition.
         let vin = self.vinyl.process(self.sr);
+        let amb = self.ambience.process(self.sr);
         let master = 0.7;
         [
-            ((mix[0] + vin[0]) * master).tanh(),
-            ((mix[1] + vin[1]) * master).tanh(),
+            ((mix[0] + vin[0] + amb[0]) * master).tanh(),
+            ((mix[1] + vin[1] + amb[1]) * master).tanh(),
         ]
     }
 

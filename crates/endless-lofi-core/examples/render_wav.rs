@@ -2,6 +2,7 @@
 //!
 //! cargo run --release --example render_wav -- focus 120 out.wav [seed]
 
+use endless_lofi_core::fx::Texture;
 use endless_lofi_core::{Engine, Mood};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -48,6 +49,20 @@ fn main() -> std::io::Result<()> {
     );
     let [keys, lead, counter, pad, bass] = st.instruments;
     eprintln!("  keys {keys} · lead {lead} · counter {counter} · pad {pad} · bass {bass}");
+    let textures: Vec<String> = Texture::ALL
+        .iter()
+        .zip(st.textures)
+        .filter(|(_, level)| *level > 0.0)
+        .map(|(t, level)| format!("{} {level:.2}", t.name()))
+        .collect();
+    eprintln!(
+        "  textures: {}",
+        if textures.is_empty() {
+            "none".into()
+        } else {
+            textures.join(", ")
+        }
+    );
     Ok(())
 }
 
