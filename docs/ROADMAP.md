@@ -64,7 +64,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [ ] Per-instrument blind A/B: synth v1 vs synth v2 vs sample → pick defaults
 
 **Variety and polish:**
-- [ ] Level sliders for the ambience layers (the engine already fades each texture to a target level)
+- [x] Level sliders for the ambience layers: `Engine::set_texture` pins a level or hands it back to the mood; the desktop player takes `rain 0.8`, `hiss +`, `room off`, `rain auto` (GUI sliders come with the web and Android apps)
 - [ ] Session-level style drift and a longer no-repeat memory
 - [ ] Repetition metrics logged per session (unique-chord-sequence ratio, kit reuse)
 - [ ] Blind listening panel (10–20 people, 30-minute sessions)

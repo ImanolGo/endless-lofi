@@ -292,6 +292,17 @@ impl Texture {
             Texture::Room => "room tone",
         }
     }
+
+    /// Parse a texture name: "rain", "hiss" / "tape" / "tape hiss",
+    /// "room" / "room tone" (any case).
+    pub fn from_name(s: &str) -> Option<Texture> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "rain" => Some(Texture::Rain),
+            "hiss" | "tape" | "tape hiss" => Some(Texture::TapeHiss),
+            "room" | "room tone" => Some(Texture::Room),
+            _ => None,
+        }
+    }
 }
 
 /// One rain droplet: a short, high, decaying sine "plink".
@@ -307,10 +318,16 @@ struct Drop {
 /// toward its target level over a few seconds, so textures never switch on
 /// or off abruptly. Everything is preallocated; `process` never allocates.
 pub struct Ambience {
+    /// Noise for the sounds themselves.
     rng: Rng,
-    /// Current and target level per `Texture` (0..~1.2).
+    /// The per-track choices, on their own stream so that what the user
+    /// turns on or off never changes what the mood picks next.
+    choice_rng: Rng,
+    /// Current level per `Texture` (0..1.5), fading toward the target.
     gain: [f32; 3],
-    target: [f32; 3],
+    /// What the mood picked for this track, and the user's override.
+    auto: [f32; 3],
+    user: [Option<f32>; 3],
     // Rain bed: band-passed stereo noise with slow gusts.
     rain_lp: [f32; 2],
     rain_hp: [f32; 2],
@@ -336,8 +353,10 @@ impl Ambience {
     pub fn new(seed: u64) -> Self {
         Self {
             rng: Rng::new(seed),
+            choice_rng: Rng::new(seed ^ 0xC401_CE00),
             gain: [0.0; 3],
-            target: [0.0; 3],
+            auto: [0.0; 3],
+            user: [None; 3],
             rain_lp: [0.0; 2],
             rain_hp: [0.0; 2],
             gust: 0.8,
@@ -352,9 +371,18 @@ impl Ambience {
         }
     }
 
-    /// Set the level a texture fades toward (0 = off).
-    pub fn set_target(&mut self, t: Texture, level: f32) {
-        self.target[t as usize] = level.max(0.0);
+    /// Highest level a texture can be set to. The mood picks 0.6–1.1.
+    pub const MAX_LEVEL: f32 = 1.5;
+
+    /// Pin a texture at `Some(level)` (0 = off, up to `MAX_LEVEL`), or
+    /// give it back to the mood with `None`. It fades there over ~4 s.
+    pub fn set_user(&mut self, t: Texture, level: Option<f32>) {
+        self.user[t as usize] = level.map(|l| l.clamp(0.0, Self::MAX_LEVEL));
+    }
+
+    /// The user's override for a texture, if any.
+    pub fn user(&self, t: Texture) -> Option<f32> {
+        self.user[t as usize]
     }
 
     /// Choose this track's textures from per-texture `chances`. A texture
@@ -363,20 +391,22 @@ impl Ambience {
     /// music is the same with or without textures.
     pub fn new_track(&mut self, chances: [f32; 3]) {
         for t in Texture::ALL {
-            let current = self.target(t);
-            let level = if current > 0.0 && self.rng.chance(0.7) {
+            let i = t as usize;
+            let current = self.auto[i];
+            let rng = &mut self.choice_rng;
+            self.auto[i] = if current > 0.0 && rng.chance(0.7) {
                 current
-            } else if self.rng.chance(chances[t as usize]) {
-                self.rng.range(0.6, 1.1)
+            } else if rng.chance(chances[i]) {
+                rng.range(0.6, 1.1)
             } else {
                 0.0
             };
-            self.set_target(t, level);
         }
     }
 
+    /// The level a texture is fading toward: the user's, else the mood's.
     pub fn target(&self, t: Texture) -> f32 {
-        self.target[t as usize]
+        self.user[t as usize].unwrap_or(self.auto[t as usize])
     }
 
     // Per-channel filter state lives in parallel arrays, indexed by channel.
@@ -384,8 +414,9 @@ impl Ambience {
     pub fn process(&mut self, sr: f32) -> [f32; 2] {
         // ~4 s fade time constant toward the targets.
         let k = 1.0 - (-1.0 / (4.0 * sr)).exp();
-        for i in 0..3 {
-            self.gain[i] += k * (self.target[i] - self.gain[i]);
+        for t in Texture::ALL {
+            let target = self.target(t);
+            self.gain[t as usize] += k * (target - self.gain[t as usize]);
         }
         let mut out = [0.0f32; 2];
 
@@ -468,7 +499,7 @@ mod tests {
     /// Render `secs` of one texture at full level after it has faded in.
     fn render(t: Texture, sr: f32, secs: f32) -> Vec<f32> {
         let mut a = Ambience::new(5);
-        a.set_target(t, 1.0);
+        a.set_user(t, Some(1.0));
         a.gain[t as usize] = 1.0;
         (0..(sr * secs) as usize)
             .flat_map(|_| a.process(sr))
@@ -497,7 +528,7 @@ mod tests {
     fn textures_fade() {
         let sr = 44_100.0;
         let mut a = Ambience::new(1);
-        a.set_target(Texture::Rain, 1.0);
+        a.set_user(Texture::Rain, Some(1.0));
         let win = (sr * 0.5) as usize;
         let mut levels = vec![];
         for _ in 0..20 {
@@ -508,7 +539,7 @@ mod tests {
         for w in levels.windows(2).skip(2) {
             assert!(w[1] - w[0] < 3.0, "{levels:?}");
         }
-        a.set_target(Texture::Rain, 0.0);
+        a.set_user(Texture::Rain, Some(0.0));
         for _ in 0..(sr as usize * 40) {
             a.process(sr);
         }
@@ -534,5 +565,17 @@ mod tests {
         // Off: untouched.
         let mut off = Crunch::new();
         assert_eq!(off.process(sr, [0.123, -0.4]), [0.123, -0.4]);
+    }
+
+    #[test]
+    fn texture_names_parse() {
+        assert_eq!(Texture::from_name("Rain"), Some(Texture::Rain));
+        assert_eq!(Texture::from_name("hiss"), Some(Texture::TapeHiss));
+        assert_eq!(Texture::from_name("tape hiss"), Some(Texture::TapeHiss));
+        assert_eq!(Texture::from_name("room"), Some(Texture::Room));
+        assert_eq!(Texture::from_name("thunder"), None);
+        for t in Texture::ALL {
+            assert_eq!(Texture::from_name(t.name()), Some(t));
+        }
     }
 }

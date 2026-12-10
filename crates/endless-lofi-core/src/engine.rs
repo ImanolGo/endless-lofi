@@ -218,6 +218,19 @@ impl Engine {
         e
     }
 
+    /// Set a background texture's level: `Some(level)` pins it (0 = off,
+    /// up to `Ambience::MAX_LEVEL`; the mood picks 0.6–1.1), `None` hands it
+    /// back to the mood. The level fades over about 4 s. The music is the
+    /// same either way, and so are the mood's later texture choices.
+    pub fn set_texture(&mut self, texture: Texture, level: Option<f32>) {
+        self.ambience.set_user(texture, level);
+    }
+
+    /// The user's setting for a texture: `None` when the mood decides.
+    pub fn texture(&self, texture: Texture) -> Option<f32> {
+        self.ambience.user(texture)
+    }
+
     pub fn mood(&self) -> Mood {
         self.mood
     }
@@ -1128,6 +1141,40 @@ mod tests {
             assert!(peak > 0.01, "{mood:?} is silent");
             assert!(peak <= 1.0);
         }
+    }
+
+    #[test]
+    fn texture_overrides_stick_and_hand_back_to_the_mood() {
+        // A low sample rate keeps this quick; the control logic is the same.
+        let sr = 4_000.0;
+        let mut a = Engine::new(sr, 9, Mood::Relax);
+        let mut b = Engine::new(sr, 9, Mood::Relax);
+        a.set_texture(Texture::Rain, Some(0.0));
+        a.set_texture(Texture::Room, Some(1.4));
+        let mut buf = vec![0.0f32; 4096];
+        // Play through a few tracks: the pinned levels hold.
+        let mut tracks = a.status().track;
+        while a.status().track < tracks + 2 {
+            a.render(&mut buf);
+            b.render(&mut buf);
+            let st = a.status();
+            assert_eq!(st.textures[Texture::Rain as usize], 0.0);
+            assert_eq!(st.textures[Texture::Room as usize], 1.4);
+        }
+        // Handing back to the mood: the same picks as an engine that was
+        // never touched.
+        a.set_texture(Texture::Rain, None);
+        a.set_texture(Texture::Room, None);
+        assert_eq!(a.texture(Texture::Rain), None);
+        tracks = a.status().track;
+        while a.status().track < tracks + 2 {
+            a.render(&mut buf);
+            b.render(&mut buf);
+        }
+        assert_eq!(a.status().textures, b.status().textures);
+        // Out-of-range levels are clamped.
+        a.set_texture(Texture::TapeHiss, Some(9.0));
+        assert_eq!(a.texture(Texture::TapeHiss), Some(Ambience::MAX_LEVEL));
     }
 
     #[test]
