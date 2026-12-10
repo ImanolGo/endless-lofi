@@ -2,6 +2,7 @@
 //! See `docs/MOODS.md` for the rationale behind the numbers.
 
 use crate::synth::Inst;
+use crate::theory;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mood {
@@ -31,6 +32,17 @@ impl Mood {
         }
     }
 
+    /// This mood's tag in `theory::Progression::moods`.
+    pub fn bit(self) -> u8 {
+        match self {
+            Mood::Focus => theory::FOCUS,
+            Mood::Work => theory::WORK,
+            Mood::Energize => theory::ENERGIZE,
+            Mood::Relax => theory::RELAX,
+            Mood::Sleep => theory::SLEEP,
+        }
+    }
+
     pub fn from_name(s: &str) -> Option<Mood> {
         Mood::ALL
             .into_iter()
@@ -46,11 +58,11 @@ impl Mood {
                 drums: true,
                 hat_density: 0.8,
                 melody_density: 0.30,
-                bars_per_chord: 1,
+                harmonic_rhythm: &[1, 1, 2],
                 pad: 0.25,
                 reverb: 0.25,
                 crackle: 0.5,
-                progressions: &[0, 1, 2, 4, 5],
+                reharm: 0.3,
                 comping: &[0, 1, 3, 4, 6],
                 counter: 0.5,
                 solo: 0.3,
@@ -80,11 +92,11 @@ impl Mood {
                 drums: true,
                 hat_density: 0.9,
                 melody_density: 0.45,
-                bars_per_chord: 1,
+                harmonic_rhythm: &[1],
                 pad: 0.15,
                 reverb: 0.2,
                 crackle: 0.45,
-                progressions: &[0, 1, 2, 3, 4],
+                reharm: 0.4,
                 comping: &[1, 2, 3, 5, 7],
                 counter: 0.6,
                 solo: 0.35,
@@ -108,11 +120,11 @@ impl Mood {
                 drums: true,
                 hat_density: 1.0,
                 melody_density: 0.55,
-                bars_per_chord: 1,
+                harmonic_rhythm: &[1],
                 pad: 0.0,
                 reverb: 0.15,
                 crackle: 0.35,
-                progressions: &[1, 2, 3, 6],
+                reharm: 0.35,
                 comping: &[1, 2, 5, 7],
                 counter: 0.7,
                 solo: 0.5,
@@ -135,11 +147,11 @@ impl Mood {
                 drums: true,
                 hat_density: 0.55,
                 melody_density: 0.22,
-                bars_per_chord: 1,
+                harmonic_rhythm: &[1, 2],
                 pad: 0.6,
                 reverb: 0.4,
                 crackle: 0.6,
-                progressions: &[0, 4, 5, 7],
+                reharm: 0.3,
                 comping: &[0, 3, 4, 6],
                 counter: 0.6,
                 solo: 0.3,
@@ -162,11 +174,11 @@ impl Mood {
                 drums: false,
                 hat_density: 0.0,
                 melody_density: 0.10,
-                bars_per_chord: 2,
+                harmonic_rhythm: &[2],
                 pad: 1.0,
                 reverb: 0.55,
                 crackle: 0.4,
-                progressions: &[5, 7],
+                reharm: 0.0,
                 comping: &[0, 4, 6],
                 counter: 0.4,
                 solo: 0.0,
@@ -190,15 +202,19 @@ pub struct MoodParams {
     pub drums: bool,
     pub hat_density: f32,
     pub melody_density: f32,
-    pub bars_per_chord: u32,
+    /// How long each written chord lasts, picked per track: 1 = as
+    /// written in the progression, 2 = twice as long.
+    pub harmonic_rhythm: &'static [u32],
     /// Pad level 0..1.
     pub pad: f32,
     /// Reverb send 0..1.
     pub reverb: f32,
     /// Vinyl crackle level 0..1.
     pub crackle: f32,
-    /// Indices into `theory::PROGRESSIONS`.
-    pub progressions: &'static [usize],
+    /// Chance (0..1) per track of each reharmonisation: tritone
+    /// substitutes for dominants, and an approach chord into each section.
+    /// Progressions come from `theory::PROGRESSIONS`, by their mood tags.
+    pub reharm: f32,
     /// Indices into `arrange::COMPS`: how the keys may accompany.
     pub comping: &'static [usize],
     /// Chance (0..1) that a track uses a counter-melody layer at all.

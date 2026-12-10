@@ -30,7 +30,8 @@
 │ ARRANGER    layers per 4-bar phrase (template → mood filter)         │
 │             comping style per section                                │
 │      │                                                               │
-│ COMPOSERS   chords (progression library → later ML)                  │
+│ COMPOSERS   harmony per half bar: progression library, section B,    │
+│             harmonic rhythm, tritone subs, approach chords (→ ML)    │
 │             melody (motifs developed through phrase forms; solos)    │
 │             counter-melody (answers the lead, or plays chord tones)  │
 │             bass (roots, fifths) · drums (pattern families + prob.)  │
@@ -57,7 +58,7 @@ Today, composing happens inside the audio callback, one 16th step at a time. Tha
 | Bar | 1 bar | the lead plays the motif, a variation of it (sequence, inversion, fragment, new tail, displacement, ornaments, cadence) or rests while the counter-melody answers |
 | Phrase | 4 bars | phrase form of the melody; layers enter or leave (keys, bass, kick, snare, hats, pad, lead, counter-melody) |
 | Section | 8 bars | section B gets its own motif; new counter-melody rhythm; a solo section in some tracks; fills; section B may switch comping style |
-| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression, textures (rain, tape hiss, room tone; usually carried over, faded over ~4 s), ensemble (keys, lead, counter, pad, bass) with per-track timbre variation, melody motif, kick pattern, arrangement template, comping style, wow, reverb, crackle |
+| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression (and one for section B), harmonic rhythm, reharmonisation, textures (rain, tape hiss, room tone; usually carried over, faded over ~4 s), ensemble (keys, lead, counter, pad, bass) with per-track timbre variation, melody motif, kick pattern, arrangement template, comping style, wow, reverb, crackle |
 | Transition | last bar | drums and melody drop, filter closes to ~900 Hz, then opens on the new track |
 | Session | hours | (planned) slow style-vector drift and a longer no-repeat memory |
 

@@ -4,11 +4,13 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 
 | Mood | Tempo (BPM) | Swing | Master LPF | Drums | Melody density | Chord rate | Pad | Progressions | Comping | Counter-melody | Solo |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| focus | 70–85 | 0.55–0.60 | 6.5–9 kHz | yes | low (0.30) | 1 bar | light | ii-V-I-vi, I-vi-ii-V, IV-iii-ii-I, IV-ivm-iii-vi, dorian vamp | held, charleston, broken, half notes, quarter arp | 50% of tracks | 30% of tracks |
-| work | 80–92 | 0.54–0.60 | 8–11 kHz | yes | medium (0.45) | 1 bar | very light | major-key family | charleston, push, broken, 8th arp, off-beat stabs | 60% | 35% |
-| energize | 90–106 | 0.52–0.57 | 10–14 kHz | busier hats | higher (0.55) | 1 bar | none | brighter + i-bVII-bVI-V | charleston, push, 8th arp, off-beat stabs | 70% | 50% |
-| relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | 1 bar | strong | lush major, dorian, lydian | held, broken, half notes, quarter arp | 60% | 30% |
-| sleep | 55–65 | 0.50–0.55 | 3–4.5 kHz | none | very low (0.10) | 2 bars | full, always on | dorian vamp, lydian float | held, half notes, quarter arp | 40% | never |
+| focus | 70–85 | 0.55–0.60 | 6.5–9 kHz | yes | low (0.30) | as written (⅔), slow (⅓) | light | 19 of 29 | held, charleston, broken, half notes, quarter arp | 50% of tracks | 30% of tracks |
+| work | 80–92 | 0.54–0.60 | 8–11 kHz | yes | medium (0.45) | as written | very light | 17 of 29 | charleston, push, broken, 8th arp, off-beat stabs | 60% | 35% |
+| energize | 90–106 | 0.52–0.57 | 10–14 kHz | busier hats | higher (0.55) | as written | none | 13 of 29 | charleston, push, 8th arp, off-beat stabs | 70% | 50% |
+| relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% | 30% |
+| sleep | 55–65 | 0.50–0.55 | 3–4.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% | never |
+
+Progressions come from the library in `theory.rs` (29, each tagged with the moods that may use it): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, and 8-bar forms. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length. Section B switches to a contrasting progression half of the time. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before sections A', B and A'' becomes the dominant of the chord that starts them.
 
 Melody density sets how many notes the track's motif has (about density × 13 per bar: 1–2 in sleep, 6–7 in energize). On its own the lead rests in some bars more often in calm moods; with a counter-melody playing, two thirds of phrases use a form with rests, so the counter can answer. A solo takes over section B or the last section: the counter steps aside and the lead plays for 8 bars.
 

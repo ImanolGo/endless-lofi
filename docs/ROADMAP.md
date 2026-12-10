@@ -19,7 +19,8 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] More instruments and several sounds per instrument: vibraphone, bells, organ, muted guitar, harp, flute, string pad, sub and pluck basses; an ensemble per track from per-mood pools
 - [x] Texture layers: rain, tape hiss, room tone (synthesized; CC0 samples later)
 - [x] Solo sections where the lead gets more space: 8 bars of runs and motif quotes that build and settle
-- [ ] Bigger progression library (25+, secondary dominants, tritone subs, borrowed chords, 8-bar forms) and varied harmonic rhythm
+- [x] Bigger progression library (29: secondary dominants, tritone subs, borrowed chords, passing diminished, 8-bar forms) tagged by mood, with half-bar and two-bar chords, a slow harmonic rhythm per track, a contrasting progression in section B, and per-track reharmonisation (tritone subs, approach chords)
+- [x] Melodies follow altered chords (chord scales)
 
 **Composition:**
 - [ ] Drum pattern library (10+ families, ghost notes, open hats, rimshots)
