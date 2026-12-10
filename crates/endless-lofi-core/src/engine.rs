@@ -9,7 +9,7 @@ use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
 use crate::fx::{saturate, Lowpass, Reverb, Vinyl, WowFlutter};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
-use crate::synth::{self, Bus, Voice};
+use crate::synth::{self, Bus, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, Voicing, PROGRESSIONS};
 
 const STEPS_PER_BAR: u32 = 16;
@@ -29,11 +29,16 @@ const KEY_NAMES: [&str; 12] = [
     "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B",
 ];
 
+/// The parts of the ensemble that play pitched notes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Lead {
-    EPiano,
-    Pluck,
+enum Role {
+    Keys = 0,
+    Lead = 1,
+    Counter = 2,
+    Pad = 3,
+    Bass = 4,
 }
+const ROLES: usize = 5;
 
 /// Snapshot of what the engine is playing, for UIs.
 #[derive(Clone, Debug)]
@@ -46,6 +51,8 @@ pub struct Status {
     pub arrangement: &'static str,
     /// How the keys are comping right now.
     pub comping: &'static str,
+    /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
+    pub instruments: [&'static str; ROLES],
     pub track: u64,
     pub bar: u32,
     pub section: u32,
@@ -57,7 +64,9 @@ struct Track {
     swing: f32,
     prog: usize,
     lpf_hz: f32,
-    lead: Lead,
+    /// Instrument per `Role`, and this track's varied patch of each.
+    inst: [Inst; ROLES],
+    patch: [Patch; ROLES],
     kick_pattern: usize,
     /// Index into `arrange::TEMPLATES`.
     template: usize,
@@ -114,7 +123,8 @@ impl Engine {
                 swing: 0.56,
                 prog: 0,
                 lpf_hz: 8000.0,
-                lead: Lead::EPiano,
+                inst: [Inst::EPiano; ROLES],
+                patch: [Inst::EPiano.preset(); ROLES],
                 kick_pattern: 0,
                 template: 0,
                 plan: [Layers::default(); PHRASES],
@@ -164,6 +174,7 @@ impl Engine {
             progression: self.progression().name,
             arrangement: TEMPLATES[self.track.template].name,
             comping: COMPS[self.comp_index()].name,
+            instruments: self.track.inst.map(Inst::name),
             track: self.track_count,
             bar: self.bar,
             section: self.bar / BARS_PER_SECTION,
@@ -217,10 +228,38 @@ impl Engine {
         };
 
         let (template, plan) = arrange::plan(&mut self.rng, &p);
-        let comp_a = *self.rng.pick(p.comping);
+
+        // Ensemble: one instrument per role, and a counter-melody voice
+        // that differs from the lead.
+        let keys = *self.rng.pick(p.keys);
+        let lead = *self.rng.pick(p.leads);
+        let mut counter = *self.rng.pick(p.leads);
+        for _ in 0..8 {
+            if counter != lead {
+                break;
+            }
+            counter = *self.rng.pick(p.leads);
+        }
+        if counter == lead {
+            counter = if lead == Inst::EPiano {
+                Inst::Nylon
+            } else {
+                Inst::EPiano
+            };
+        }
+        let inst = [
+            keys,
+            lead,
+            counter,
+            *self.rng.pick(p.pads),
+            *self.rng.pick(p.basses),
+        ];
+        let patch = inst.map(|i| i.patch(&mut self.rng));
+
+        let comp_a = self.pick_comp(keys);
         // Section B changes the comping half of the time.
         let comp_b = if self.rng.chance(0.5) {
-            *self.rng.pick(p.comping)
+            self.pick_comp(keys)
         } else {
             comp_a
         };
@@ -231,11 +270,8 @@ impl Engine {
             swing: self.rng.range(p.swing.0, p.swing.1),
             prog,
             lpf_hz: self.rng.range(p.master_lpf_hz.0, p.master_lpf_hz.1),
-            lead: if self.rng.chance(0.6) {
-                Lead::EPiano
-            } else {
-                Lead::Pluck
-            },
+            inst,
+            patch,
             kick_pattern: self.rng.below(KICK_PATTERNS.len()),
             template,
             plan,
@@ -248,6 +284,25 @@ impl Engine {
         self.track_count += 1;
         self.bar = 0;
         self.new_section_rhythm();
+    }
+
+    /// A comping style from the mood's list. Short-lived instruments (muted
+    /// guitar) can't hold a chord for a bar, so they get a rhythmic style.
+    fn pick_comp(&mut self, keys: Inst) -> usize {
+        let list = self.params.comping;
+        let mut c = *self.rng.pick(list);
+        if !keys.sustains() {
+            for _ in 0..8 {
+                if !matches!(COMPS[c].comp, Comp::Hold) {
+                    break;
+                }
+                c = *self.rng.pick(list);
+            }
+            if matches!(COMPS[c].comp, Comp::Hold) {
+                c = arrange::FALLBACK_RHYTHM;
+            }
+        }
+        c
     }
 
     fn new_section_rhythm(&mut self) {
@@ -424,11 +479,24 @@ impl Engine {
         (d, v)
     }
 
+    /// Play a note on the track's instrument for `role`.
+    fn play(&mut self, role: Role, note: f32, vel: f32, delay: i64, gate_s: f32, pan: f32) {
+        let patch = self.track.patch[role as usize];
+        let kind = Kind::from_patch(&patch, &mut self.rng);
+        self.spawn(kind, Bus::Music, patch.gain, note, vel, delay, gate_s, pan);
+    }
+
+    /// Play a drum hit.
+    fn hit(&mut self, kind: Kind, vel: f32, delay: i64, gate_s: f32, pan: f32) {
+        self.spawn(kind, Bus::Drums, 1.0, 0.0, vel, delay, gate_s, pan);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn spawn(
         &mut self,
-        kind: synth::Kind,
+        kind: Kind,
         bus: Bus,
+        gain: f32,
         note: f32,
         vel: f32,
         delay: i64,
@@ -449,6 +517,7 @@ impl Engine {
             delay,
             gate,
             pan,
+            gain,
             self.voice_seed,
         ));
     }
@@ -457,7 +526,7 @@ impl Engine {
         let p = self.params;
         if layers.has(Layers::KICK) && KICK_PATTERNS[self.track.kick_pattern].contains(&s) {
             let (d, v) = self.humanize(swing, if s == 0 { 0.95 } else { 0.8 }, 4.0);
-            self.spawn(synth::kick(), Bus::Drums, 0.0, v, d, 0.5, 0.0);
+            self.hit(synth::kick(), v, d, 0.5, 0.0);
             self.duck = 1.0;
         }
         if layers.has(Layers::SNARE) {
@@ -471,15 +540,15 @@ impl Engine {
     fn snare(&mut self, s: u32, swing: f64) {
         if s == 4 || s == 12 {
             let (d, v) = self.humanize(swing, 0.55, 8.0);
-            self.spawn(synth::snare(), Bus::Drums, 0.0, v, d, 0.3, 0.05);
+            self.hit(synth::snare(), v, d, 0.3, 0.05);
         } else if (s == 7 || s == 15) && self.rng.chance(0.15) {
             let (d, v) = self.humanize(swing, 0.15, 8.0);
-            self.spawn(synth::snare(), Bus::Drums, 0.0, v, d, 0.3, 0.05);
+            self.hit(synth::snare(), v, d, 0.3, 0.05);
         }
         // Fill at the end of each section.
         if self.bar % BARS_PER_SECTION == BARS_PER_SECTION - 1 && s == 14 && self.rng.chance(0.5) {
             let (d, v) = self.humanize(swing, 0.4, 6.0);
-            self.spawn(synth::snare(), Bus::Drums, 0.0, v, d, 0.3, 0.05);
+            self.hit(synth::snare(), v, d, 0.3, 0.05);
         }
     }
 
@@ -488,7 +557,7 @@ impl Engine {
         if self.rng.chance(hat_p) {
             let accent = if s % 4 == 0 { 0.32 } else { 0.2 };
             let (d, v) = self.humanize(swing, accent, 6.0);
-            self.spawn(synth::hat(), Bus::Drums, 0.0, v, d, 0.1, -0.25);
+            self.hit(synth::hat(), v, d, 0.1, -0.25);
         }
     }
 
@@ -500,7 +569,7 @@ impl Engine {
         if s == 0 && bar_start {
             let (d, v) = self.humanize(swing, 0.75, 5.0);
             let gate = if transition { beat * 3.5 } else { beat * 1.6 };
-            self.spawn(synth::bass(), Bus::Music, root, v, d, gate, 0.0);
+            self.play(Role::Bass, root, v, d, gate, 0.0);
         } else if s == 10 && !transition && layers.has(Layers::KICK) && self.rng.chance(0.55) {
             let note = if self.rng.chance(0.6) {
                 root
@@ -508,7 +577,7 @@ impl Engine {
                 root + 7.0
             };
             let (d, v) = self.humanize(swing, 0.6, 5.0);
-            self.spawn(synth::bass(), Bus::Music, note, v, d, beat * 1.2, 0.0);
+            self.play(Role::Bass, note, v, d, beat * 1.2, 0.0);
         }
     }
 
@@ -523,9 +592,8 @@ impl Engine {
             let pad_gate = bar_s * bpc as f32;
             let voicing = theory::voice(self.track.key, chord, 55);
             for &n in voicing.notes() {
-                let kind = synth::pad(&mut self.rng);
                 let vel = 0.1 * self.params.pad;
-                self.spawn(kind, Bus::Music, n as f32, vel, 0, pad_gate, 0.0);
+                self.play(Role::Pad, n as f32, vel, 0, pad_gate, 0.0);
             }
         }
         if !layers.has(Layers::KEYS) {
@@ -559,15 +627,7 @@ impl Engine {
                 let (d, v) = self.humanize(swing, accent, 4.0);
                 let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.6;
                 let gate = every as f32 * step_s * 1.8;
-                self.spawn(
-                    synth::epiano(),
-                    Bus::Music,
-                    notes[i] as f32,
-                    v,
-                    d,
-                    gate,
-                    pan,
-                );
+                self.play(Role::Keys, notes[i] as f32, v, d, gate, pan);
             }
         }
     }
@@ -584,7 +644,7 @@ impl Engine {
             let strum = (i as f32 * strum_ms * 0.001 * self.sr) as f64;
             let (d, v) = self.humanize(swing + strum, vel, 3.0);
             let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.5;
-            self.spawn(synth::epiano(), Bus::Music, n as f32, v, d, gate, pan);
+            self.play(Role::Keys, n as f32, v, d, gate, pan);
         }
     }
 
@@ -626,12 +686,7 @@ impl Engine {
         let step_s = 15.0 / self.track.bpm;
         let gate = step_s * *self.rng.pick(&[2.0, 3.0, 4.0]);
         let (d, v) = self.humanize(swing, 0.24, 10.0);
-        // The counter-line uses the voice the lead doesn't.
-        let kind = match self.track.lead {
-            Lead::EPiano => synth::pluck(),
-            Lead::Pluck => synth::epiano(),
-        };
-        self.spawn(kind, Bus::Music, note as f32, v, d, gate, -0.3);
+        self.play(Role::Counter, note as f32, v, d, gate, -0.3);
     }
 
     fn melody(&mut self, s: u32, swing: f64) {
@@ -675,11 +730,7 @@ impl Engine {
         let step_s = 15.0 / self.track.bpm;
         let gate = step_s * *self.rng.pick(&[1.5, 2.0, 3.0, 4.0]);
         let (d, v) = self.humanize(swing, 0.38, 10.0);
-        let kind = match self.track.lead {
-            Lead::EPiano => synth::epiano(),
-            Lead::Pluck => synth::pluck(),
-        };
-        self.spawn(kind, Bus::Music, note as f32, v, d, gate, 0.15);
+        self.play(Role::Lead, note as f32, v, d, gate, 0.15);
     }
 }
 

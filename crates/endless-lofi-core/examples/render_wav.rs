@@ -46,6 +46,8 @@ fn main() -> std::io::Result<()> {
         st.arrangement,
         st.comping
     );
+    let [keys, lead, counter, pad, bass] = st.instruments;
+    eprintln!("  keys {keys} · lead {lead} · counter {counter} · pad {pad} · bass {bass}");
     Ok(())
 }
 
