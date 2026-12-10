@@ -13,7 +13,8 @@ use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
 use crate::synth::{self, Bus, Inst, Kind, Patch, Voice};
-use crate::theory::{self, midi_to_hz, Progression, Voicing, PROGRESSIONS};
+use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
+use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
 
 const STEPS_PER_BAR: u32 = 16;
 const BARS_PER_SECTION: u32 = 8;
@@ -53,6 +54,8 @@ pub struct Status {
     pub comping: &'static str,
     /// Drum pattern right now.
     pub drums: &'static str,
+    /// How the keys voice chords in this track.
+    pub voicing: &'static str,
     /// Phrase form of the melody right now, or "solo".
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
@@ -83,6 +86,8 @@ struct Track {
     plan: [Layers; PHRASES],
     /// Indices into `arrange::COMPS`: for most sections, and for section B.
     comp: [usize; 2],
+    /// How the keys voice chords.
+    voicing: Style,
     /// Section where the lead takes a solo, if any.
     solo: Option<u32>,
 }
@@ -109,6 +114,9 @@ pub struct Engine {
     lead_anchor: i32,
     /// The motif as the lead last played it, for the counter to answer.
     last_call: Motif,
+    /// The last chord voicings of the keys and the pad, to lead from.
+    keys_voicing: Voicing,
+    pad_voicing: Voicing,
     /// Index into `drums::FILLS` when this bar ends a section with a fill.
     fill: Option<usize>,
     /// This bar's notes for the lead, and for the counter when it answers.
@@ -152,6 +160,7 @@ impl Engine {
                 template: 0,
                 plan: [Layers::default(); PHRASES],
                 comp: [0; 2],
+                voicing: Style::Close,
                 solo: None,
             },
             track_count: 0,
@@ -163,6 +172,8 @@ impl Engine {
             form: 0,
             lead_anchor: 74,
             last_call: Motif::EMPTY,
+            keys_voicing: Voicing::EMPTY,
+            pad_voicing: Voicing::EMPTY,
             fill: None,
             lead_line: Line::EMPTY,
             answer_line: Line::EMPTY,
@@ -206,6 +217,7 @@ impl Engine {
             arrangement: TEMPLATES[self.track.template].name,
             comping: COMPS[self.comp_index()].name,
             drums: PATTERNS[self.groove()].name,
+            voicing: self.track.voicing.name(),
             melody: if self.in_solo() {
                 "solo"
             } else {
@@ -328,6 +340,7 @@ impl Engine {
             drums_a
         };
 
+        let voicing = *self.rng.pick(p.voicings);
         let comp_a = self.pick_comp(keys);
         // Section B changes the comping half of the time.
         let comp_b = if self.rng.chance(0.5) {
@@ -348,6 +361,7 @@ impl Engine {
             template,
             plan,
             comp: [comp_a, comp_b],
+            voicing,
             solo,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
@@ -802,7 +816,14 @@ impl Engine {
 
         if chord_start && layers.has(Layers::PAD) && self.params.pad > 0.0 {
             let pad_gate = chord_s;
-            let voicing = theory::voice(self.track.key, chord, 55);
+            let voicing = voicing::voice(
+                self.track.key,
+                chord,
+                Style::Spread,
+                &self.pad_voicing,
+                PAD_REGISTER,
+            );
+            self.pad_voicing = voicing;
             for &n in voicing.notes() {
                 let vel = 0.1 * self.params.pad;
                 self.play(Role::Pad, n as f32, vel, 0, pad_gate, 0.0);
@@ -812,7 +833,14 @@ impl Engine {
             return;
         }
 
-        let voicing = theory::voice(self.track.key, chord, 62);
+        // Rootless voicings need the bass to play the root.
+        let style = match self.track.voicing {
+            Style::Rootless if !layers.has(Layers::BASS) => Style::Drop2,
+            s => s,
+        };
+        let register = style.keys_register();
+        let voicing = voicing::voice(self.track.key, chord, style, &self.keys_voicing, register);
+        self.keys_voicing = voicing;
         match COMPS[self.comp_index()].comp {
             Comp::Hold => {
                 if chord_start {
