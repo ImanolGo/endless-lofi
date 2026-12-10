@@ -1,6 +1,6 @@
 # Plan: make it sound good, then ship it
 
-Written 2026-12-10 from a review of the code, measurements of the 30-minute renders, and web research. It is addressed to an agent (or person) who will implement it one PR at a time. Read `AGENTS.md` first; this plan proposes changing three of its rules (see [Decisions](#decisions-for-the-owner)).
+Written 2026-12-10 from a review of the code, measurements of the 30-minute renders, and web research. It is addressed to an agent (or person) who will implement it one PR at a time. Read `AGENTS.md` first. Its rules 1 and 2 were relaxed on 2026-12-10 to allow what this plan needs (see [Decisions](#decisions-for-the-owner)).
 
 ## 1. Diagnosis
 
@@ -68,7 +68,7 @@ Every PR here changes the sound, so each one follows rule 6 and the listening wo
 
 - Add `Engine::render_stems` (or a debug flag) that returns the music and drum buses separately, and `cargo xtask audit [seconds] [seed]` in `xtask` (dependencies are allowed there).
 - Print per mood: drum-to-music RMS ratio from the stems, crest factor, envelope p95/p50, level spread over 3 s windows, side/mid below 200 Hz, 99% roll-off, LUFS.
-- Port `tools/analysis/repeat.py` (mel-spectrogram correlation at lags of 4 to 40 s) or keep it as a documented Python tool; the owner decides whether Python dev tools are acceptable.
+- Port `tools/analysis/repeat.py` (mel-spectrogram correlation at lags of 4 to 40 s) or keep it as a Python tool in `tools/analysis/`.
 - No sound change. Record today's numbers in the PR as the baseline.
 
 ### S1. Mix and dynamics
@@ -200,13 +200,17 @@ PRs 6 and 7 do not change the sound, so they can proceed while a sound PR waits 
 
 ## Decisions for the owner
 
-The plan assumes "yes" to each; say so if not.
+Decided on 2026-12-10, and now in `AGENTS.md`:
 
-1. **Rule 1 (pure Rust):** allow the AudioWorklet script on web and a Kotlin shell on Android.
-2. **Rule 2 (core has no assets):** allow a sampler in the core and a new assets crate, with a default kit embedded in the binary.
-3. **Asset licences:** CC0 and public domain by default; CC BY allowed with credit; nothing non-commercial or share-alike in the default build.
-4. **UI:** Dioxus for web and desktop. The alternative is a small TypeScript UI shared through Tauri: faster to build and smaller, but it breaks rule 1 further.
-5. **ML:** replace `docs/ML.md` with the table-based approach of section 3.
+1. **Rule 1 (pure Rust):** the AudioWorklet script on web and a Kotlin shell on Android are allowed.
+2. **Rule 2 (core has no assets):** a sampler in the core and a new assets crate with an embedded default kit are allowed.
+3. **Python** is allowed for development tools in `tools/`.
+
+Still assumed; say so if not:
+
+4. **Asset licences:** CC0 and public domain by default; CC BY allowed with credit; nothing non-commercial or share-alike in the default build.
+5. **UI:** Dioxus for web and desktop. The alternative is a small TypeScript UI shared through Tauri: faster to build and smaller, but it goes beyond what rule 1 allows.
+6. **ML:** replace `docs/ML.md` with the table-based approach of section 3. A melody-model experiment is deferred until after the loop-first composer (S4).
 
 ## Sources
 
