@@ -38,11 +38,13 @@ fn main() -> std::io::Result<()> {
     }
     let st = engine.status();
     eprintln!(
-        "wrote {path}: {seconds}s of {} (last track: {} bpm, key {}, {})",
+        "wrote {path}: {seconds}s of {} (last track: {} bpm, key {}, {}, {}, {})",
         mood.name(),
         st.bpm,
         st.key,
-        st.progression
+        st.progression,
+        st.arrangement,
+        st.comping
     );
     Ok(())
 }

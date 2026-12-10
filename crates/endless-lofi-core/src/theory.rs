@@ -91,31 +91,76 @@ pub const PROGRESSIONS: &[Progression] = &[
     },
 ];
 
+/// Most notes a voicing can hold (the largest chord quality has 5).
+pub const MAX_VOICING: usize = 6;
+
+/// A chord voicing: sorted MIDI notes in a fixed-size buffer, so voicing a
+/// chord on the audio thread never allocates.
+#[derive(Clone, Copy, Debug)]
+pub struct Voicing {
+    notes: [i32; MAX_VOICING],
+    len: usize,
+}
+
+impl Voicing {
+    pub fn notes(&self) -> &[i32] {
+        &self.notes[..self.len]
+    }
+}
+
 /// Voice a chord around `center` (MIDI note), keeping all notes within an
 /// octave-ish window so consecutive chords voice-lead smoothly.
-pub fn voice(key: i32, chord: Chord, center: i32) -> Vec<i32> {
+pub fn voice(key: i32, chord: Chord, center: i32) -> Voicing {
     let lo = center - 6;
-    let mut notes: Vec<i32> = chord
-        .quality
-        .intervals()
-        .iter()
-        .map(|&iv| {
-            let pc = (key + chord.root + iv).rem_euclid(12);
-            let mut n = lo + (pc - lo).rem_euclid(12);
-            if n > center + 7 {
-                n -= 12;
-            }
-            n
-        })
-        .collect();
-    notes.sort_unstable();
-    notes.dedup();
-    notes
+    let mut v = Voicing {
+        notes: [0; MAX_VOICING],
+        len: 0,
+    };
+    for &iv in chord.quality.intervals() {
+        let pc = (key + chord.root + iv).rem_euclid(12);
+        let mut n = lo + (pc - lo).rem_euclid(12);
+        if n > center + 7 {
+            n -= 12;
+        }
+        if v.len < MAX_VOICING && !v.notes().contains(&n) {
+            v.notes[v.len] = n;
+            v.len += 1;
+        }
+    }
+    v.notes[..v.len].sort_unstable();
+    v
 }
 
 /// Bass note for a chord: the root in octave 2 (MIDI 36..47).
 pub fn bass_note(key: i32, chord: Chord) -> i32 {
     36 + (key + chord.root).rem_euclid(12)
+}
+
+/// The nearest chord tone strictly above (`dir` > 0) or below (`dir` < 0)
+/// `prev`, within `lo..=hi`. `None` if the line has run out of range.
+pub fn next_chord_tone(
+    key: i32,
+    chord: Chord,
+    prev: i32,
+    dir: i32,
+    lo: i32,
+    hi: i32,
+) -> Option<i32> {
+    let mut best = None;
+    let mut best_d = i32::MAX;
+    for &iv in chord.quality.intervals() {
+        let pc = (key + chord.root + iv).rem_euclid(12);
+        let mut n = lo + (pc - lo).rem_euclid(12);
+        while n <= hi {
+            let d = (n - prev) * dir.signum();
+            if d > 0 && d < best_d {
+                best = Some(n);
+                best_d = d;
+            }
+            n += 12;
+        }
+    }
+    best
 }
 
 pub fn midi_to_hz(n: f32) -> f32 {
@@ -144,11 +189,21 @@ mod tests {
             for &ch in p.chords {
                 for key in 0..12 {
                     let v = voice(key, ch, 62);
+                    let v = v.notes();
                     assert!(!v.is_empty());
                     assert!(v.iter().all(|&n| (55..=70).contains(&n)), "{v:?}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn chord_tone_lines_move_and_stop_at_the_edge() {
+        let cmaj7 = c(0, Maj7);
+        assert_eq!(next_chord_tone(0, cmaj7, 76, 1, 74, 91), Some(79));
+        assert_eq!(next_chord_tone(0, cmaj7, 76, -1, 74, 91), None);
+        assert_eq!(next_chord_tone(0, cmaj7, 79, -1, 74, 91), Some(76));
+        assert_eq!(next_chord_tone(0, cmaj7, 88, 1, 74, 91), Some(91));
     }
 
     #[test]

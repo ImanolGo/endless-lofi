@@ -12,6 +12,7 @@
 //! engine.set_mood(Mood::Relax);
 //! ```
 
+pub mod arrange;
 pub mod engine;
 pub mod fx;
 pub mod mood;

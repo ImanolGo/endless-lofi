@@ -12,6 +12,14 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Conductor: tracks, sections, transitions, mood switching
 - [x] Desktop terminal player (cpal) and WAV renderer
 
+**Arrangement** (from the listening feedback in issue #2):
+- [x] Layers enter and leave per 4-bar phrase: arrangement templates (slow build, beat first, late lead, straight, duet) adapted to the mood
+- [x] Comping styles for the keys: held, charleston, push, broken, half notes, 8th/quarter arpeggios, off-beat stabs
+- [x] Counter-melody layer on the other melodic voice, answering the lead's rests
+- [ ] More instruments and several sounds per instrument (vibraphone/bells, organ, muted-guitar strum, flute-like lead, string pad, sub-bass)
+- [ ] Solo sections where the lead gets more space
+- [ ] Bigger progression library (25+, secondary dominants, tritone subs, borrowed chords, 8-bar forms) and varied harmonic rhythm
+
 **Composition:**
 - [ ] Drum pattern library (10+ families, ghost notes, open hats, rimshots)
 - [ ] Melody motifs: repeat and develop a motif instead of only re-rolling notes
