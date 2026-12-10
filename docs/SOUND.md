@@ -6,13 +6,15 @@ The composer decides *what* plays. This document is about *how it sounds*, which
 
 Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample what it does poorly (acoustic piano, a real Rhodes, maybe guitar). Synthesis keeps the app small and lets every track get a slightly different instrument. Samples add realism where the ear is most sensitive.
 
-| Instrument | v1 (now) | v2 synth target | Sample option | Sample source → license |
+| Instrument | Now | v2 synth target | Sample option | Sample source → license |
 |---|---|---|---|---|
-| Electric piano | 2-op FM + tine transient | DX7-style multi-operator EP (see below) | Yes, as an alternative kit | jRhodes3c → CC BY-NC(-SA) (NC, swappable) · own recording → CC0 |
+| Electric piano | 2-op FM + tine transient (one preset of the shared FM voice) | DX7-style multi-operator EP (see below) | Yes, as an alternative kit | jRhodes3c → CC BY-NC(-SA) (NC, swappable) · own recording → CC0 |
+| Vibraphone, bells | FM presets: vibes (partials 1 : 4, motor tremolo), bells (inharmonic 3.5 ratio) | — | Optional | VCSL → CC0 |
+| Organ, flute | Organ: 3 drawbar sines + percussion + slow tremolo. Flute: sine harmonics + breath noise + delayed vibrato | — | Optional | VCSL → CC0 |
 | Acoustic piano | — | — (hard to synthesize well) | **Yes, primary** | Salamander (trimmed) → CC BY 3.0 · VCSL → CC0 · FreePats small piano → CC0 |
-| Bass | Sine + 2nd harmonic | Subtractive with filter envelope, plus a KS "upright" variant | Optional | Karoryfer Meatbass (upright) / Growlybass → CC0 |
-| Pad | 3 naive saws + LPF | polyBLEP saws, chorus, slow filter/pan LFOs | No | — |
-| Pluck / guitar | Karplus-Strong with tuning all-pass | Extended KS (pick position, body filter) | Optional | Karoryfer Emilyguitar → CC0 |
+| Bass | Round (sine + 2nd harmonic), sub (near-pure sine), pluck (polyBLEP saw through a closing filter) | KS "upright" variant | Optional | Karoryfer Meatbass (upright) / Growlybass → CC0 |
+| Pad | 3 polyBLEP saws + LPF with slow LFO: warm pad, brighter string pad | chorus, pan LFOs | No | — |
+| Pluck / guitar | Karplus-Strong with tuning all-pass: nylon, muted guitar, harp | Extended KS (pick position, body filter) | Optional | Karoryfer Emilyguitar → CC0 |
 | Kick | Sine with pitch envelope | 808-style: pitch env + click + saturation, tunable to key | Layer | Freesound CC0 one-shots, Gogodze Phu → CC0 |
 | Snare / rim | Noise + 185 Hz tone | Two tuned body modes + band-passed noise; rimshot and brush variants | Layer | Gogodze Phu → CC0, Freesound CC0 |
 | Hats | High-passed noise | 808-style 6 square oscillators → band-pass; open/closed with choke | Layer | Gogodze Phu → CC0 |
@@ -31,15 +33,18 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 - Now the loop is an N-sample delay line, a two-point average (0.5 samples) and a first-order all-pass for the remaining fraction Δ ∈ [0.1, 1.1), as in Jaffe & Smith (1983). The all-pass coefficient gives exactly Δ samples of phase delay at the fundamental. The test `pluck_is_in_tune` checks the fundamental (±1 cent) and 2nd harmonic (±2 cents) from C2 to C7 at 44.1 and 48 kHz.
 - Still to do: a pick-position comb and a body filter.
 
-**Oscillators**
-- Replace naive saws with polyBLEP (Välimäki & Huovilainen 2007) to remove aliasing when filters open on brighter moods.
+**Oscillators (done)**
+- Pads and the pluck bass use polyBLEP saws (Välimäki & Huovilainen 2007), which removes the aliasing of naive saws when filters open on brighter moods.
 
 **Drums**
 - Model kick, snare and hats on TR-808-style circuits (pitch-enveloped sine, tuned body modes, metallic square-wave hats). See the DAFx 808 emulation paper.
 - Add optional per-kit "crunch": sample-rate and bit reduction.
 
-**Per-track timbre drift**
-- Each track rolls small random offsets for FM index, filter cutoff, envelope times and detune within safe ranges. This is cheap variety that samples can't give.
+**Per-track timbre drift (done)**
+- Each track rolls small random offsets for FM index, filter cutoff, envelope times and detune within safe ranges (`Inst::patch`). Only timbre varies, never pitch. This is cheap variety that samples can't give.
+
+**Preset balance**
+- Each preset has an output gain so that the first 200 ms of a note matches the reference preset of its role (e-piano, warm pad, round bass) within 3 dB. The test `presets_are_balanced` enforces it. Plucks need large gains (≈5–9×), because a Karplus-Strong burst is quiet for its peaks, and their peaks run 2–3× higher than the e-piano's. The master soft clipper absorbs them: mix peaks stay ≤ 0.66 in 20-minute renders of every mood.
 
 ## Sampler
 

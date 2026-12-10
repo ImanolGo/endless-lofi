@@ -1,6 +1,8 @@
 //! Moods and the musical parameter ranges they map to.
 //! See `docs/MOODS.md` for the rationale behind the numbers.
 
+use crate::synth::Inst;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mood {
     Focus,
@@ -51,6 +53,23 @@ impl Mood {
                 progressions: &[0, 1, 2, 4, 5],
                 comping: &[0, 1, 3, 4, 6],
                 counter: 0.5,
+                keys: &[
+                    Inst::EPiano,
+                    Inst::EPiano,
+                    Inst::Vibes,
+                    Inst::Organ,
+                    Inst::MutedGuitar,
+                ],
+                leads: &[
+                    Inst::EPiano,
+                    Inst::Nylon,
+                    Inst::Vibes,
+                    Inst::Flute,
+                    Inst::Bells,
+                    Inst::Harp,
+                ],
+                pads: &[Inst::WarmPad, Inst::StringPad],
+                basses: &[Inst::RoundBass, Inst::SubBass, Inst::PluckBass],
             },
             Mood::Work => MoodParams {
                 bpm: (80.0, 92.0),
@@ -66,6 +85,17 @@ impl Mood {
                 progressions: &[0, 1, 2, 3, 4],
                 comping: &[1, 2, 3, 5, 7],
                 counter: 0.6,
+                keys: &[Inst::EPiano, Inst::Vibes, Inst::Organ, Inst::MutedGuitar],
+                leads: &[
+                    Inst::EPiano,
+                    Inst::Nylon,
+                    Inst::Vibes,
+                    Inst::Flute,
+                    Inst::Bells,
+                    Inst::Harp,
+                ],
+                pads: &[Inst::WarmPad, Inst::StringPad],
+                basses: &[Inst::RoundBass, Inst::PluckBass, Inst::SubBass],
             },
             Mood::Energize => MoodParams {
                 bpm: (90.0, 106.0),
@@ -81,6 +111,16 @@ impl Mood {
                 progressions: &[1, 2, 3, 6],
                 comping: &[1, 2, 5, 7],
                 counter: 0.7,
+                keys: &[Inst::EPiano, Inst::Organ, Inst::MutedGuitar],
+                leads: &[
+                    Inst::Nylon,
+                    Inst::Bells,
+                    Inst::Vibes,
+                    Inst::Flute,
+                    Inst::EPiano,
+                ],
+                pads: &[Inst::WarmPad],
+                basses: &[Inst::PluckBass, Inst::RoundBass],
             },
             Mood::Relax => MoodParams {
                 bpm: (65.0, 78.0),
@@ -96,6 +136,16 @@ impl Mood {
                 progressions: &[0, 4, 5, 7],
                 comping: &[0, 3, 4, 6],
                 counter: 0.6,
+                keys: &[Inst::EPiano, Inst::EPiano, Inst::Vibes],
+                leads: &[
+                    Inst::Flute,
+                    Inst::Vibes,
+                    Inst::Nylon,
+                    Inst::EPiano,
+                    Inst::Harp,
+                ],
+                pads: &[Inst::WarmPad, Inst::StringPad],
+                basses: &[Inst::SubBass, Inst::RoundBass],
             },
             Mood::Sleep => MoodParams {
                 bpm: (55.0, 65.0),
@@ -111,6 +161,10 @@ impl Mood {
                 progressions: &[5, 7],
                 comping: &[0, 4, 6],
                 counter: 0.4,
+                keys: &[Inst::EPiano, Inst::Vibes],
+                leads: &[Inst::Vibes, Inst::Flute, Inst::Harp],
+                pads: &[Inst::WarmPad, Inst::StringPad],
+                basses: &[Inst::SubBass],
             },
         }
     }
@@ -139,4 +193,10 @@ pub struct MoodParams {
     pub comping: &'static [usize],
     /// Chance (0..1) that a track uses a counter-melody layer at all.
     pub counter: f32,
+    /// Instrument pools, one pick per track. Repeats weight the choice.
+    /// The counter-melody also comes from `leads`, never the lead itself.
+    pub keys: &'static [Inst],
+    pub leads: &'static [Inst],
+    pub pads: &'static [Inst],
+    pub basses: &'static [Inst],
 }

@@ -37,7 +37,8 @@
 │      │                                                               │
 │ PERFORMER   swing · timing/velocity humanize · strum                 │
 │      │                                                               │
-│ RENDERER    voices: FM e-piano, pluck, pad, bass, kick, snare, hat   │
+│ RENDERER    presets per track: FM keys/bells, organ, KS plucks,      │
+│             flute, polyBLEP pads, basses · kick, snare, hat          │
 │             (later: SF2/SFZ sampler)                                 │
 │      │      music bus ─► sidechain duck ─► reverb send               │
 │ FX          saturation ─► wow/flutter ─► master LPF ─► + vinyl ─► soft clip │
@@ -54,7 +55,7 @@ Today, composing happens inside the audio callback, one 16th step at a time. Tha
 | Note | ms | timing jitter (±3–10 ms), velocity jitter, swing on odd 16ths, strum |
 | Phrase | 4 bars | small melody-rhythm mutation; layers enter or leave (keys, bass, kick, snare, hats, pad, lead, counter-melody) |
 | Section | 8 bars | new melody and counter-melody rhythm; fills; section B may switch comping style |
-| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression, lead instrument, kick pattern, arrangement template, comping style, wow, reverb, crackle |
+| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression, ensemble (keys, lead, counter, pad, bass) with per-track timbre variation, kick pattern, arrangement template, comping style, wow, reverb, crackle |
 | Transition | last bar | drums and melody drop, filter closes to ~900 Hz, then opens on the new track |
 | Session | hours | (planned) slow style-vector drift and a longer no-repeat memory |
 

@@ -260,6 +260,10 @@ pub const COMPS: &[CompStyle] = &[
     },
 ];
 
+/// Rhythmic style used when a mood's list offers only held chords to an
+/// instrument that can't hold them (index of "charleston").
+pub const FALLBACK_RHYTHM: usize = 1;
+
 /// Index into an arpeggio of `n` notes at position `pos`.
 pub fn arp_index(pos: u32, n: usize, updown: bool) -> usize {
     let n = n.max(1) as u32;
@@ -325,6 +329,11 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn fallback_is_rhythmic() {
+        assert!(matches!(COMPS[FALLBACK_RHYTHM].comp, Comp::Rhythm(_)));
     }
 
     #[test]

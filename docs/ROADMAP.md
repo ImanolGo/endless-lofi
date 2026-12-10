@@ -16,7 +16,8 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Layers enter and leave per 4-bar phrase: arrangement templates (slow build, beat first, late lead, straight, duet) adapted to the mood
 - [x] Comping styles for the keys: held, charleston, push, broken, half notes, 8th/quarter arpeggios, off-beat stabs
 - [x] Counter-melody layer on the other melodic voice, answering the lead's rests
-- [ ] More instruments and several sounds per instrument (vibraphone/bells, organ, muted-guitar strum, flute-like lead, string pad, sub-bass)
+- [x] More instruments and several sounds per instrument: vibraphone, bells, organ, muted guitar, harp, flute, string pad, sub and pluck basses; an ensemble per track from per-mood pools
+- [ ] Texture layers: rain, tape hiss, room tone (synthesized first, CC0 samples later)
 - [ ] Solo sections where the lead gets more space
 - [ ] Bigger progression library (25+, secondary dominants, tritone subs, borrowed chords, 8-bar forms) and varied harmonic rhythm
 
@@ -32,9 +33,9 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Fix pluck tuning: all-pass fractional delay (Jaffe & Smith 1983)
 - [ ] Pluck pick-position comb and body filter
 - [ ] FM e-piano v2: 3 operator pairs, velocity → brightness, key scaling, tremolo
-- [ ] polyBLEP oscillators for pads (Välimäki & Huovilainen 2007)
+- [x] polyBLEP oscillators for pads (Välimäki & Huovilainen 2007)
 - [ ] 808-style drum voices: kick click + saturation, tuned snare modes, metallic hats with open/closed choke
-- [ ] Per-track timbre drift (small random offsets on FM index, cutoff, envelopes)
+- [x] Per-track timbre drift (small random offsets on FM index, cutoff, envelopes)
 - [ ] Bit/sample-rate reduction stage ("crunch")
 - [ ] Loudness test with `ebur128` (outside `endless-lofi-core`): −16 LUFS integrated, ≤ −1 dBTP
 - [ ] Listening pass on every mood; tune levels and timbres

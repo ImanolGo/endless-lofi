@@ -1,5 +1,10 @@
 //! Synthesized instrument voices. Every voice is a small state machine that
 //! renders one mono sample at a time. No allocation happens per sample.
+//!
+//! Melodic sounds are described by a [`Patch`]: a small `Copy` struct of
+//! numbers. An [`Inst`] names a preset; each track rolls its own slightly
+//! varied copy of the preset ([`Inst::patch`]), so the same instrument never
+//! sounds exactly the same twice.
 
 use crate::rng::Rng;
 use std::f32::consts::TAU;
@@ -13,29 +18,397 @@ pub enum Bus {
 
 const KS_LEN: usize = 1024;
 
+/// Two-operator FM with an extra decaying sine partial (the "tine").
+/// E-piano, vibraphone and bells are all presets of this.
+/// Ref: Chowning 1973; Dexed (DX7 emulator) for patch ideas.
+#[derive(Clone, Copy, Debug)]
+pub struct FmPatch {
+    /// Modulator frequency / carrier frequency.
+    pub mod_ratio: f32,
+    /// Modulation index at note-on: `index + index_vel · vel`, decaying at
+    /// `index_decay` per second down to `index_floor`.
+    pub index: f32,
+    pub index_vel: f32,
+    pub index_decay: f32,
+    pub index_floor: f32,
+    /// Extra sine partial at `tine_ratio` × f, decaying at `tine_decay` per second.
+    pub tine_ratio: f32,
+    pub tine_level: f32,
+    pub tine_decay: f32,
+    /// Amplitude decay time constant and release time (seconds).
+    pub decay_s: f32,
+    pub release_s: f32,
+    /// Amplitude tremolo (vibraphone motor, suitcase tremolo).
+    pub trem_hz: f32,
+    pub trem_depth: f32,
+}
+
+/// Karplus-Strong string. Refs: Karplus & Strong 1983; Jaffe & Smith 1983.
+#[derive(Clone, Copy, Debug)]
+pub struct PluckPatch {
+    /// Loop gain per period: lower = shorter, more muted note.
+    pub damp: f32,
+    /// Smoothing passes over the noise burst: more = darker pick.
+    pub smooth: u8,
+    /// Output one-pole coefficient (0..1): lower = darker.
+    pub tone: f32,
+    /// Hard length limit (seconds) and release time.
+    pub max_s: f32,
+    pub release_s: f32,
+}
+
+/// Detuned polyBLEP saws through a slowly moving one-pole low-pass.
+#[derive(Clone, Copy, Debug)]
+pub struct PadPatch {
+    /// Detune spread of the outer saws (fraction of the frequency).
+    pub detune: f32,
+    pub cutoff: f32,
+    pub lfo_hz: f32,
+    pub lfo_depth: f32,
+    pub attack_s: f32,
+    pub release_s: f32,
+}
+
+/// Sine (plus 2nd harmonic) blended with a filtered polyBLEP saw.
+#[derive(Clone, Copy, Debug)]
+pub struct BassPatch {
+    pub h2: f32,
+    /// 0 = pure sine body, 1 = pure filtered saw.
+    pub saw: f32,
+    /// Saw filter: `cutoff + cutoff_env · e^(-t / cutoff_decay)` Hz.
+    pub cutoff: f32,
+    pub cutoff_env: f32,
+    pub cutoff_decay: f32,
+    /// Amplitude: `sustain + (1 - sustain) · e^(-t / decay_s)`.
+    pub sustain: f32,
+    pub decay_s: f32,
+    pub release_s: f32,
+}
+
+/// Three drawbar-style sine partials with a percussive 3rd-harmonic click
+/// and a slow rotary-speaker tremolo.
+#[derive(Clone, Copy, Debug)]
+pub struct OrganPatch {
+    pub ratios: [f32; 3],
+    pub levels: [f32; 3],
+    pub perc: f32,
+    pub trem_hz: f32,
+    pub trem_depth: f32,
+    pub release_s: f32,
+}
+
+/// Breathy flute-like lead: a few sine harmonics, band-limited breath noise
+/// and delayed vibrato.
+#[derive(Clone, Copy, Debug)]
+pub struct FlutePatch {
+    pub h2: f32,
+    pub h3: f32,
+    pub breath: f32,
+    pub vib_hz: f32,
+    /// Vibrato depth as a fraction of the frequency.
+    pub vib_depth: f32,
+    pub attack_s: f32,
+    pub release_s: f32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Sound {
+    Fm(FmPatch),
+    Pluck(PluckPatch),
+    Pad(PadPatch),
+    Bass(BassPatch),
+    Organ(OrganPatch),
+    Flute(FlutePatch),
+}
+
+/// A sound plus its output gain, which balances presets against each other.
+#[derive(Clone, Copy, Debug)]
+pub struct Patch {
+    pub sound: Sound,
+    pub gain: f32,
+}
+
+/// Instrument presets.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inst {
+    EPiano,
+    Vibes,
+    Bells,
+    Organ,
+    /// Nylon-string pluck (the original lead).
+    Nylon,
+    /// Palm-muted guitar: short and dark, for comping.
+    MutedGuitar,
+    /// Bright, long-ringing pluck.
+    Harp,
+    Flute,
+    WarmPad,
+    StringPad,
+    RoundBass,
+    SubBass,
+    PluckBass,
+}
+
+impl Inst {
+    pub fn name(self) -> &'static str {
+        match self {
+            Inst::EPiano => "e-piano",
+            Inst::Vibes => "vibraphone",
+            Inst::Bells => "bells",
+            Inst::Organ => "organ",
+            Inst::Nylon => "nylon pluck",
+            Inst::MutedGuitar => "muted guitar",
+            Inst::Harp => "harp",
+            Inst::Flute => "flute",
+            Inst::WarmPad => "warm pad",
+            Inst::StringPad => "string pad",
+            Inst::RoundBass => "round bass",
+            Inst::SubBass => "sub bass",
+            Inst::PluckBass => "pluck bass",
+        }
+    }
+
+    /// False for instruments whose notes die out quickly; those need a
+    /// rhythmic comping style rather than chords held for a whole bar.
+    pub fn sustains(self) -> bool {
+        !matches!(self, Inst::MutedGuitar | Inst::Bells)
+    }
+
+    /// The preset, unvaried.
+    pub fn preset(self) -> Patch {
+        const EP: FmPatch = FmPatch {
+            mod_ratio: 1.0,
+            index: 1.2,
+            index_vel: 2.0,
+            index_decay: 3.0,
+            index_floor: 0.3,
+            tine_ratio: 14.0,
+            tine_level: 0.15,
+            tine_decay: 40.0,
+            decay_s: 2.2,
+            release_s: 0.25,
+            trem_hz: 4.5,
+            trem_depth: 0.0,
+        };
+        const NYLON: PluckPatch = PluckPatch {
+            damp: 0.996,
+            smooth: 1,
+            tone: 0.5,
+            max_s: 4.0,
+            release_s: 0.15,
+        };
+        const ROUND: BassPatch = BassPatch {
+            h2: 0.25,
+            saw: 0.0,
+            cutoff: 400.0,
+            cutoff_env: 0.0,
+            cutoff_decay: 0.1,
+            sustain: 0.6,
+            decay_s: 0.4,
+            release_s: 0.08,
+        };
+        // Gains balance the first 200 ms of a note (roughly how loud it
+        // sounds) against the first preset of the same role: e-piano, warm
+        // pad, round bass. See the `presets_are_balanced` test. The plucks
+        // need large gains because a Karplus-Strong burst is quiet.
+        let (sound, gain) = match self {
+            Inst::EPiano => (Sound::Fm(EP), 1.0),
+            Inst::Vibes => (
+                // Vibraphone bars ring at partials 1 : 4 (: 10); the motor
+                // adds a ~5 Hz tremolo.
+                Sound::Fm(FmPatch {
+                    index: 0.3,
+                    index_vel: 0.6,
+                    index_decay: 6.0,
+                    index_floor: 0.05,
+                    tine_ratio: 4.0,
+                    tine_level: 0.3,
+                    tine_decay: 5.0,
+                    decay_s: 2.8,
+                    release_s: 0.4,
+                    trem_hz: 5.2,
+                    trem_depth: 0.35,
+                    ..EP
+                }),
+                1.0,
+            ),
+            Inst::Bells => (
+                // Inharmonic modulator ratio gives a glockenspiel/celesta shimmer.
+                Sound::Fm(FmPatch {
+                    mod_ratio: 3.5,
+                    index: 1.0,
+                    index_vel: 1.5,
+                    index_decay: 3.5,
+                    index_floor: 0.1,
+                    tine_ratio: 2.76,
+                    tine_level: 0.2,
+                    tine_decay: 8.0,
+                    decay_s: 1.2,
+                    release_s: 0.5,
+                    ..EP
+                }),
+                0.8,
+            ),
+            Inst::Organ => (
+                Sound::Organ(OrganPatch {
+                    ratios: [1.0, 2.0, 3.0],
+                    levels: [1.0, 0.5, 0.2],
+                    perc: 0.35,
+                    trem_hz: 0.8,
+                    trem_depth: 0.15,
+                    release_s: 0.06,
+                }),
+                0.65,
+            ),
+            Inst::Nylon => (Sound::Pluck(NYLON), 4.8),
+            Inst::MutedGuitar => (
+                Sound::Pluck(PluckPatch {
+                    damp: 0.975,
+                    smooth: 2,
+                    tone: 0.3,
+                    max_s: 1.0,
+                    release_s: 0.05,
+                }),
+                8.9,
+            ),
+            Inst::Harp => (
+                Sound::Pluck(PluckPatch {
+                    damp: 0.998,
+                    smooth: 0,
+                    tone: 0.7,
+                    max_s: 5.0,
+                    release_s: 0.4,
+                }),
+                4.0,
+            ),
+            Inst::Flute => (
+                Sound::Flute(FlutePatch {
+                    h2: 0.2,
+                    h3: 0.08,
+                    breath: 0.08,
+                    vib_hz: 5.0,
+                    vib_depth: 0.004,
+                    attack_s: 0.06,
+                    release_s: 0.15,
+                }),
+                0.85,
+            ),
+            Inst::WarmPad => (
+                Sound::Pad(PadPatch {
+                    detune: 0.005,
+                    cutoff: 900.0,
+                    lfo_hz: 0.3,
+                    lfo_depth: 300.0,
+                    attack_s: 1.5,
+                    release_s: 1.2,
+                }),
+                1.0,
+            ),
+            Inst::StringPad => (
+                Sound::Pad(PadPatch {
+                    detune: 0.008,
+                    cutoff: 2000.0,
+                    lfo_hz: 0.15,
+                    lfo_depth: 500.0,
+                    attack_s: 2.2,
+                    release_s: 1.8,
+                }),
+                1.4,
+            ),
+            Inst::RoundBass => (Sound::Bass(ROUND), 1.0),
+            Inst::SubBass => (
+                Sound::Bass(BassPatch {
+                    h2: 0.05,
+                    sustain: 0.75,
+                    decay_s: 0.6,
+                    release_s: 0.12,
+                    ..ROUND
+                }),
+                1.0,
+            ),
+            Inst::PluckBass => (
+                // Saw through a closing filter: a plucked, upright-ish attack.
+                Sound::Bass(BassPatch {
+                    h2: 0.15,
+                    saw: 0.7,
+                    cutoff: 220.0,
+                    cutoff_env: 1400.0,
+                    cutoff_decay: 0.08,
+                    sustain: 0.35,
+                    decay_s: 0.35,
+                    release_s: 0.06,
+                }),
+                1.4,
+            ),
+        };
+        Patch { sound, gain }
+    }
+
+    /// The preset with small random changes, rolled once per track.
+    /// Only timbre varies, never pitch, so chords stay in tune.
+    pub fn patch(self, rng: &mut Rng) -> Patch {
+        let mut p = self.preset();
+        let mut r = |lo: f32, hi: f32| rng.range(lo, hi);
+        match &mut p.sound {
+            Sound::Fm(f) => {
+                f.index *= r(0.8, 1.2);
+                f.tine_level *= r(0.7, 1.3);
+                f.decay_s *= r(0.8, 1.25);
+                f.trem_depth *= r(0.7, 1.3);
+            }
+            Sound::Pluck(k) => {
+                // Scale the loss, not the gain, so damp stays below 1.
+                k.damp = 1.0 - (1.0 - k.damp) * r(0.7, 1.4);
+                k.tone = (k.tone * r(0.85, 1.15)).min(0.95);
+            }
+            Sound::Pad(d) => {
+                d.cutoff *= r(0.8, 1.25);
+                d.detune *= r(0.7, 1.4);
+                d.lfo_hz *= r(0.7, 1.4);
+            }
+            Sound::Bass(b) => {
+                b.h2 *= r(0.7, 1.3);
+                b.cutoff *= r(0.8, 1.25);
+                b.decay_s *= r(0.8, 1.25);
+            }
+            Sound::Organ(o) => {
+                o.levels[1] *= r(0.6, 1.4);
+                o.levels[2] *= r(0.5, 1.5);
+                o.perc *= r(0.5, 1.3);
+            }
+            Sound::Flute(f) => {
+                f.breath *= r(0.7, 1.4);
+                f.vib_hz *= r(0.85, 1.15);
+                f.vib_depth *= r(0.7, 1.3);
+            }
+        }
+        p
+    }
+}
+
 // Intentionally unboxed: a fixed-size buffer avoids heap allocation per note.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
 pub enum Kind {
-    /// Two-operator FM electric piano (DX7-style "tine" with a bell transient).
-    /// Ref: Chowning 1973; Dexed (DX7 emulator) for patch ideas.
-    EPiano {
+    Fm {
+        p: FmPatch,
         phase_c: f32,
         phase_m: f32,
         phase_t: f32,
     },
-    /// Sine + soft 2nd harmonic bass.
     Bass {
+        p: BassPatch,
         phase: f32,
+        lp: f32,
     },
-    /// Three detuned, low-passed saws with a slow attack.
     Pad {
+        p: PadPatch,
         phases: [f32; 3],
         lp: f32,
     },
-    /// Karplus-Strong plucked string (guitar-ish lead), tuned with a
-    /// fractional-delay all-pass. Refs: Karplus & Strong 1983; Jaffe & Smith 1983.
+    /// Karplus-Strong plucked string, tuned with a fractional-delay all-pass.
     Pluck {
+        p: PluckPatch,
         buf: [f32; KS_LEN],
         len: usize,
         idx: usize,
@@ -46,6 +419,15 @@ pub enum Kind {
         ap_x1: f32,
         ap_y1: f32,
         last: f32,
+    },
+    Organ {
+        p: OrganPatch,
+        phases: [f32; 3],
+    },
+    Flute {
+        p: FlutePatch,
+        phase: f32,
+        breath_lp: f32,
     },
     Kick {
         phase: f32,
@@ -61,6 +443,75 @@ pub enum Kind {
     },
 }
 
+impl Kind {
+    /// Fresh voice state for a melodic patch. `rng` sets free-running
+    /// oscillator phases (pads), so stacked pad notes don't phase-lock.
+    pub fn from_patch(patch: &Patch, rng: &mut Rng) -> Kind {
+        match patch.sound {
+            Sound::Fm(p) => Kind::Fm {
+                p,
+                phase_c: 0.0,
+                phase_m: 0.0,
+                phase_t: 0.0,
+            },
+            Sound::Bass(p) => Kind::Bass {
+                p,
+                phase: 0.0,
+                lp: 0.0,
+            },
+            Sound::Pad(p) => Kind::Pad {
+                p,
+                phases: [rng.f32(), rng.f32(), rng.f32()],
+                lp: 0.0,
+            },
+            Sound::Pluck(p) => Kind::Pluck {
+                p,
+                buf: [0.0; KS_LEN],
+                len: 0,
+                idx: 0,
+                avg_prev: 0.0,
+                ap_coef: 0.0,
+                ap_x1: 0.0,
+                ap_y1: 0.0,
+                last: 0.0,
+            },
+            Sound::Organ(p) => Kind::Organ {
+                p,
+                phases: [0.0; 3],
+            },
+            Sound::Flute(p) => Kind::Flute {
+                p,
+                phase: 0.0,
+                breath_lp: 0.0,
+            },
+        }
+    }
+}
+
+/// PolyBLEP correction for a saw at phase `t` (0..1) with phase step `dt`.
+/// Smooths the discontinuity to cut aliasing (Välimäki & Huovilainen 2007).
+fn poly_blep(t: f32, dt: f32) -> f32 {
+    if t < dt {
+        let x = t / dt;
+        x + x - x * x - 1.0
+    } else if t > 1.0 - dt {
+        let x = (t - 1.0) / dt;
+        x * x + x + x + 1.0
+    } else {
+        0.0
+    }
+}
+
+/// Band-limited saw in [-1, 1].
+fn saw(phase: f32, dt: f32) -> f32 {
+    2.0 * phase - 1.0 - poly_blep(phase, dt)
+}
+
+/// One-pole low-pass coefficient for `cutoff` Hz.
+fn one_pole(cutoff: f32, sr: f32) -> f32 {
+    1.0 - (-TAU * cutoff.min(sr * 0.45) / sr).exp()
+}
+
 #[derive(Clone)]
 pub struct Voice {
     pub kind: Kind,
@@ -72,6 +523,7 @@ pub struct Voice {
     /// Note length in samples (gate). Release starts after this.
     gate: i64,
     pub pan: f32,
+    gain: f32,
     noise: Rng,
     done: bool,
 }
@@ -86,6 +538,7 @@ impl Voice {
         delay: i64,
         gate: i64,
         pan: f32,
+        gain: f32,
         seed: u64,
     ) -> Self {
         Self {
@@ -96,6 +549,7 @@ impl Voice {
             vel,
             gate,
             pan,
+            gain,
             noise: Rng::new(seed),
             done: false,
         }
@@ -121,61 +575,77 @@ impl Voice {
         } else {
             0.0
         };
+        // Release envelope for a given release time constant.
+        let release = |tau: f32| {
+            if released {
+                (-rel_t / tau).exp()
+            } else {
+                1.0
+            }
+        };
         self.t += 1;
         let f = self.freq;
         let vel = self.vel;
 
         let out = match &mut self.kind {
-            Kind::EPiano {
+            Kind::Fm {
+                p,
                 phase_c,
                 phase_m,
                 phase_t,
             } => {
-                let index = (1.2 + 2.0 * vel) * (-ts * 3.0).exp() + 0.3;
+                let index =
+                    (p.index + p.index_vel * vel) * (-ts * p.index_decay).exp() + p.index_floor;
                 let m = (*phase_m * TAU).sin();
-                let tine = (*phase_t * TAU).sin() * (-ts * 40.0).exp() * 0.15 * vel;
+                let tine = (*phase_t * TAU).sin() * (-ts * p.tine_decay).exp() * p.tine_level * vel;
                 let c = (*phase_c * TAU + index * m).sin();
                 *phase_c = (*phase_c + f / sr).fract();
-                *phase_m = (*phase_m + f / sr).fract();
-                *phase_t = (*phase_t + f * 14.0 / sr).fract();
+                *phase_m = (*phase_m + f * p.mod_ratio / sr).fract();
+                *phase_t = (*phase_t + f * p.tine_ratio / sr).fract();
                 let attack = (ts / 0.003).min(1.0);
-                let decay = (-ts / 2.2).exp();
-                let rel = if released { (-rel_t / 0.25).exp() } else { 1.0 };
+                let decay = (-ts / p.decay_s).exp();
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                let rel = release(p.release_s);
                 if released && rel < 1e-4 || decay < 1e-4 {
                     self.done = true;
                 }
-                (c + tine) * attack * decay * rel * vel
+                (c + tine) * attack * decay * trem * rel * vel
             }
-            Kind::Bass { phase } => {
-                let s = (*phase * TAU).sin() + 0.25 * (*phase * 2.0 * TAU).sin();
-                *phase = (*phase + f / sr).fract();
+            Kind::Bass { p, phase, lp } => {
+                let dt = f / sr;
+                let body = (*phase * TAU).sin() + p.h2 * (*phase * 2.0 * TAU).sin();
+                let cutoff = p.cutoff + p.cutoff_env * (-ts / p.cutoff_decay).exp();
+                *lp += one_pole(cutoff, sr) * (saw(*phase, dt) - *lp);
+                *phase = (*phase + dt).fract();
+                let s = (1.0 - p.saw) * body + p.saw * 2.0 * *lp;
                 let attack = (ts / 0.006).min(1.0);
-                let decay = 0.6 + 0.4 * (-ts / 0.4).exp();
-                let rel = if released { (-rel_t / 0.08).exp() } else { 1.0 };
+                let decay = p.sustain + (1.0 - p.sustain) * (-ts / p.decay_s).exp();
+                let rel = release(p.release_s);
                 if released && rel < 1e-4 {
                     self.done = true;
                 }
                 s * attack * decay * rel * vel
             }
-            Kind::Pad { phases, lp } => {
-                let detune = [0.996, 1.0, 1.005];
+            Kind::Pad { p, phases, lp } => {
+                let detune = [1.0 - p.detune * 0.8, 1.0, 1.0 + p.detune];
                 let mut s = 0.0;
-                for (p, d) in phases.iter_mut().zip(detune) {
-                    s += *p * 2.0 - 1.0;
-                    *p = (*p + f * d / sr).fract();
+                for (ph, d) in phases.iter_mut().zip(detune) {
+                    let dt = f * d / sr;
+                    s += saw(*ph, dt);
+                    *ph = (*ph + dt).fract();
                 }
                 s /= 3.0;
-                let cutoff = 900.0 + 300.0 * (ts * 0.3 * TAU).sin();
-                let a = 1.0 - (-TAU * cutoff / sr).exp();
-                *lp += a * (s - *lp);
-                let attack = (ts / 1.5).min(1.0);
-                let rel = if released { (-rel_t / 1.2).exp() } else { 1.0 };
+                let cutoff = p.cutoff + p.lfo_depth * (ts * p.lfo_hz * TAU).sin();
+                *lp += one_pole(cutoff, sr) * (s - *lp);
+                let attack = (ts / p.attack_s).min(1.0);
+                let rel = release(p.release_s);
                 if released && rel < 1e-4 {
                     self.done = true;
                 }
                 *lp * attack * rel * vel
             }
             Kind::Pluck {
+                p,
                 buf,
                 len,
                 idx,
@@ -190,9 +660,9 @@ impl Voice {
                     //   N (delay line) + 0.5 (two-point average) + Δ (all-pass).
                     // Keep Δ in [0.1, 1.1): near 0 the all-pass coefficient
                     // approaches 1 and the filter rings (Jaffe & Smith 1983).
-                    let p = sr / f;
-                    let n = ((p - 0.6).floor() as usize).clamp(2, KS_LEN);
-                    let delta = (p - 0.5 - n as f32).clamp(0.1, 1.1);
+                    let period = sr / f;
+                    let n = ((period - 0.6).floor() as usize).clamp(2, KS_LEN);
+                    let delta = (period - 0.5 - n as f32).clamp(0.1, 1.1);
                     // First-order all-pass with exactly Δ samples of phase
                     // delay at the fundamental w = 2π f / sr (not just the
                     // low-frequency approximation (1 - Δ) / (1 + Δ)).
@@ -202,9 +672,11 @@ impl Voice {
                     for x in buf.iter_mut().take(n) {
                         *x = self.noise.bipolar();
                     }
-                    // Soften the excitation for a warmer, nylon-ish tone.
-                    for i in 1..n {
-                        buf[i] = 0.5 * (buf[i] + buf[i - 1]);
+                    // Smooth the excitation: each pass darkens the pick.
+                    for _ in 0..p.smooth {
+                        for i in 1..n {
+                            buf[i] = 0.5 * (buf[i] + buf[i - 1]);
+                        }
                     }
                 }
                 // Output of the N-sample delay line.
@@ -216,15 +688,51 @@ impl Voice {
                 let ap = *ap_coef * avg + *ap_x1 - *ap_coef * *ap_y1;
                 *ap_x1 = avg;
                 *ap_y1 = ap;
-                let damp = 0.996;
-                buf[*idx] = damp * ap;
+                buf[*idx] = p.damp * ap;
                 *idx = (*idx + 1) % *len;
-                *last += 0.5 * (cur - *last); // gentle lowpass
-                let rel = if released { (-rel_t / 0.15).exp() } else { 1.0 };
-                if ts > 4.0 || (released && rel < 1e-4) {
+                *last += p.tone * (cur - *last); // output tone control
+                let rel = release(p.release_s);
+                if ts > p.max_s || (released && rel < 1e-4) {
                     self.done = true;
                 }
-                *last * rel * vel * 0.9
+                *last * rel * vel
+            }
+            Kind::Organ { p, phases } => {
+                let mut s = 0.0;
+                for ((ph, level), ratio) in phases.iter_mut().zip(p.levels).zip(p.ratios) {
+                    s += level * (*ph * TAU).sin();
+                    *ph = (*ph + f * ratio / sr).fract();
+                }
+                // Percussion: the 3rd partial again, decaying in ~0.2 s.
+                s += p.perc * (phases[2] * TAU).sin() * (-ts / 0.2).exp();
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                let attack = (ts / 0.01).min(1.0);
+                let rel = release(p.release_s);
+                if released && rel < 1e-4 {
+                    self.done = true;
+                }
+                s * trem * attack * rel * vel
+            }
+            Kind::Flute {
+                p,
+                phase,
+                breath_lp,
+            } => {
+                // Vibrato fades in after ~0.25 s, like a player settling the note.
+                let vib_amt = ((ts - 0.25) / 0.4).clamp(0.0, 1.0);
+                let fv = f * (1.0 + p.vib_depth * vib_amt * (ts * p.vib_hz * TAU).sin());
+                let x = *phase * TAU;
+                let tone = x.sin() + p.h2 * (2.0 * x).sin() + p.h3 * (3.0 * x).sin();
+                *phase = (*phase + fv / sr).fract();
+                // Breath: noise low-passed near 3 kHz, louder in the attack.
+                *breath_lp += one_pole(3000.0, sr) * (self.noise.bipolar() - *breath_lp);
+                let chiff = 0.4 + 0.6 * (-ts / 0.08).exp();
+                let attack = (ts / p.attack_s).min(1.0);
+                let rel = release(p.release_s);
+                if released && rel < 1e-4 {
+                    self.done = true;
+                }
+                (tone + p.breath * chiff * *breath_lp * 4.0) * attack * rel * vel
             }
             Kind::Kick { phase } => {
                 let pf = 45.0 + 80.0 * (-ts * 28.0).exp();
@@ -267,38 +775,10 @@ impl Voice {
             self.done = true;
             return 0.0;
         }
-        out
+        out * self.gain
     }
 }
 
-pub fn epiano() -> Kind {
-    Kind::EPiano {
-        phase_c: 0.0,
-        phase_m: 0.0,
-        phase_t: 0.0,
-    }
-}
-pub fn bass() -> Kind {
-    Kind::Bass { phase: 0.0 }
-}
-pub fn pad(rng: &mut Rng) -> Kind {
-    Kind::Pad {
-        phases: [rng.f32(), rng.f32(), rng.f32()],
-        lp: 0.0,
-    }
-}
-pub fn pluck() -> Kind {
-    Kind::Pluck {
-        buf: [0.0; KS_LEN],
-        len: 0,
-        idx: 0,
-        avg_prev: 0.0,
-        ap_coef: 0.0,
-        ap_x1: 0.0,
-        ap_y1: 0.0,
-        last: 0.0,
-    }
-}
 pub fn kick() -> Kind {
     Kind::Kick { phase: 0.0 }
 }
@@ -317,10 +797,13 @@ pub fn hat() -> Kind {
 mod tests {
     use super::*;
 
-    /// Render a sustained pluck note and return its mono samples.
-    fn render_pluck(freq: f32, sr: f32, seconds: f32) -> Vec<f32> {
+    /// Render one note of a preset and return its mono samples.
+    fn render(inst: Inst, freq: f32, sr: f32, seconds: f32, gate_s: f32) -> Vec<f32> {
         let n = (sr * seconds) as usize;
-        let mut v = Voice::new(pluck(), Bus::Music, freq, 0.8, 0, n as i64, 0.0, 7);
+        let patch = inst.preset();
+        let kind = Kind::from_patch(&patch, &mut Rng::new(1));
+        let gate = (gate_s * sr) as i64;
+        let mut v = Voice::new(kind, Bus::Music, freq, 0.8, 0, gate, 0.0, patch.gain, 7);
         (0..n).map(|_| v.tick(sr)).collect()
     }
 
@@ -368,21 +851,110 @@ mod tests {
     /// Before the tuning all-pass, notes were up to +139 cents sharp (C7, 48 kHz).
     #[test]
     fn pluck_is_in_tune() {
+        for inst in [Inst::Nylon, Inst::MutedGuitar, Inst::Harp] {
+            pluck_preset_is_in_tune(inst);
+        }
+    }
+
+    fn pluck_preset_is_in_tune(inst: Inst) {
         for sr in [44_100.0f32, 48_000.0] {
             for midi in [36, 48, 57, 60, 66, 72, 78, 81, 84, 90, 93, 96] {
                 let f = 440.0 * 2f32.powf((midi as f32 - 69.0) / 12.0);
-                let x = render_pluck(f, sr, 0.35);
+                let x = render(inst, f, sr, 0.35, 0.35);
                 let seg = &x[(sr * 0.05) as usize..];
                 let h1 = cents(peak_freq(seg, sr, f), f);
                 let h2 = cents(peak_freq(seg, sr, 2.0 * f), 2.0 * f);
                 assert!(
                     h1.abs() < 1.0,
-                    "sr {sr}, midi {midi}: fundamental off by {h1:+.2} cents"
+                    "{inst:?} sr {sr}, midi {midi}: fundamental off by {h1:+.2} cents"
                 );
                 assert!(
                     h2.abs() < 2.0,
-                    "sr {sr}, midi {midi}: 2nd harmonic off by {h2:+.2} cents"
+                    "{inst:?} sr {sr}, midi {midi}: 2nd harmonic off by {h2:+.2} cents"
                 );
+            }
+        }
+    }
+
+    const ALL: [Inst; 13] = [
+        Inst::EPiano,
+        Inst::Vibes,
+        Inst::Bells,
+        Inst::Organ,
+        Inst::Nylon,
+        Inst::MutedGuitar,
+        Inst::Harp,
+        Inst::Flute,
+        Inst::WarmPad,
+        Inst::StringPad,
+        Inst::RoundBass,
+        Inst::SubBass,
+        Inst::PluckBass,
+    ];
+
+    fn rms_db(x: &[f32]) -> f32 {
+        let ms = x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32;
+        10.0 * ms.max(1e-12).log10()
+    }
+
+    /// Every preset, varied or not, renders finite, bounded, non-silent audio
+    /// and finishes after its note is released.
+    #[test]
+    fn presets_render_and_end() {
+        let mut rng = Rng::new(9);
+        for inst in ALL {
+            for _ in 0..4 {
+                let patch = inst.patch(&mut rng);
+                let kind = Kind::from_patch(&patch, &mut rng);
+                let sr = 44_100.0;
+                let mut v = Voice::new(kind, Bus::Music, 220.0, 1.0, 0, 22_050, 0.0, patch.gain, 3);
+                let x: Vec<f32> = (0..(sr as usize * 20)).map(|_| v.tick(sr)).collect();
+                let peak = x.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+                // Plucks start with a noise burst whose peaks sit far above
+                // its loudness; this only catches instability.
+                assert!(
+                    x.iter().all(|s| s.is_finite()) && peak < 6.0,
+                    "{inst:?} peak {peak}"
+                );
+                assert!(rms_db(&x[..88_200]) > -40.0, "{inst:?} is silent");
+                assert!(v.is_done(), "{inst:?} never ends");
+            }
+        }
+    }
+
+    /// Presets that share a role sit within a few dB of each other over the
+    /// first 200 ms of a note, so swapping instruments between tracks
+    /// doesn't jump the mix level.
+    #[test]
+    fn presets_are_balanced() {
+        let sr = 44_100.0;
+        let level = |inst: Inst, midi: f32| {
+            let f = 440.0 * 2f32.powf((midi - 69.0) / 12.0);
+            rms_db(&render(inst, f, sr, 0.2, 0.5))
+        };
+        let groups: [(&[Inst], f32); 3] = [
+            (
+                &[
+                    Inst::EPiano,
+                    Inst::Vibes,
+                    Inst::Bells,
+                    Inst::Organ,
+                    Inst::Nylon,
+                    Inst::MutedGuitar,
+                    Inst::Harp,
+                    Inst::Flute,
+                ],
+                72.0,
+            ),
+            (&[Inst::WarmPad, Inst::StringPad], 60.0),
+            (&[Inst::RoundBass, Inst::SubBass, Inst::PluckBass], 40.0),
+        ];
+        for (group, midi) in groups {
+            let reference = level(group[0], midi);
+            for &inst in group {
+                let d = level(inst, midi) - reference;
+                eprintln!("{inst:?}: {d:+.1} dB vs {:?}", group[0]);
+                assert!(d.abs() < 3.0, "{inst:?} is {d:+.1} dB off {:?}", group[0]);
             }
         }
     }

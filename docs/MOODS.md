@@ -10,6 +10,18 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | 1 bar | strong | lush major, dorian, lydian | held, broken, half notes, quarter arp | 60% |
 | sleep | 55–65 | 0.50–0.55 | 3–4.5 kHz | none | very low (0.10) | 2 bars | full, always on | dorian vamp, lydian float | held, half notes, quarter arp | 40% |
 
+Each track also picks an ensemble from the mood's instrument pools (`keys`, `leads`, `pads`, `basses` in `mood.rs`). The counter-melody comes from the lead pool but never repeats the lead instrument:
+
+| Mood | Keys | Lead / counter | Pad | Bass |
+|---|---|---|---|---|
+| focus | e-piano (×2), vibraphone, organ, muted guitar | e-piano, nylon, vibraphone, flute, bells, harp | warm, string | round, sub, pluck |
+| work | e-piano, vibraphone, organ, muted guitar | e-piano, nylon, vibraphone, flute, bells, harp | warm, string | round, pluck, sub |
+| energize | e-piano, organ, muted guitar | nylon, bells, vibraphone, flute, e-piano | (none) | pluck, round |
+| relax | e-piano (×2), vibraphone | flute, vibraphone, nylon, e-piano, harp | warm, string | sub, round |
+| sleep | e-piano, vibraphone | vibraphone, flute, harp (no bells) | warm, string | sub |
+
+Muted guitar can't hold a chord for a bar, so a track that uses it for keys always gets a rhythmic comping style.
+
 Every track also picks an arrangement template (`arrange.rs`) that decides which layers play in each 4-bar phrase. The mood filters it: no drums in sleep, no pad in energize, and the pad stays on throughout sleep.
 
 ## Principles
@@ -30,7 +42,7 @@ Every track also picks an arrangement template (`arrange.rs`) that decides which
 ## Adding a mood
 
 1. Add the variant to `Mood` and `Mood::ALL`, and add its `name()`.
-2. Add a `MoodParams` entry, including its comping styles and counter-melody chance.
+2. Add a `MoodParams` entry, including its comping styles, counter-melody chance and instrument pools.
 3. Add a row to the table above, with your reasoning.
 4. Render 3 seeds × 2 minutes and listen before opening a PR.
 
