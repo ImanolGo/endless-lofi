@@ -1,5 +1,7 @@
 //! Development tasks that need dependencies the core must not have.
 
+pub mod audit;
+
 use ebur128::{EbuR128, Mode};
 use endless_lofi_core::{Engine, Mood};
 

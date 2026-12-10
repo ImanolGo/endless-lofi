@@ -13,6 +13,7 @@ cargo fmt --all                                  # format (CI enforces)
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --release                 # tests render audio, so use release
 cargo run --release --example render_wav -- focus 60 out.wav [seed]
+cargo xtask audit [seconds] [seed]              # mix measurements per mood (docs/RESEARCH.md)
 cargo run --release -p endless-lofi-desktop -- relax
 cargo check -p endless-lofi-core --target wasm32-unknown-unknown
 ```
@@ -26,7 +27,7 @@ On Linux, the desktop app needs `libasound2-dev`.
 3. **Real-time safety in the audio path.** Nothing reachable from `Engine::render` may allocate, lock, block, do I/O, or panic on valid input. Preallocate in constructors. Use `try_recv` and lock-free queues to talk to the audio thread.
 4. **Determinism.** All randomness goes through `rng::Rng`, seeded from the engine seed. The same seed and the same sequence of commands must produce bit-identical audio. Never use `rand` with OS entropy inside the core.
 5. **Licensing.** Never add an audio asset, dataset or model without recording its source, author and license in `CREDITS.md` and `docs/ASSETS.md`. Never add assets under "all rights reserved" or unclear terms. Code stays MIT OR Apache-2.0.
-6. **No sound-breaking changes without listening.** If you change composition, synthesis or FX, render before and after with the same seed (`render_wav`) and describe the audible difference in the PR. Tests check that audio is finite, non-silent and peaks at or below 1.0. They cannot check that it sounds good.
+6. **No sound-breaking changes without listening.** If you change composition, synthesis or FX, render before and after with the same seed (`render_wav`), describe the audible difference in the PR, and include `cargo xtask audit` before and after. Tests check that audio is finite, non-silent and peaks at or below 1.0. They cannot check that it sounds good.
 
 ## Code map
 
@@ -45,7 +46,7 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/fx.rs` | Lowpass, saturation, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
 | `src/rng.rs` | Deterministic xorshift PRNG |
 | `apps/endless-lofi-desktop` | cpal terminal player; commands sent to the audio thread over `mpsc` |
-| `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`) |
+| `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
 
 ## Conventions
 

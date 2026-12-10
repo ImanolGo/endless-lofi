@@ -30,6 +30,9 @@ cargo run --release --example render_wav -- relax 120 relax.wav
 
 # Measure every mood's loudness (EBU R 128; target −16 LUFS, sleep −20)
 cargo xtask loudness
+
+# Mix measurements per mood: drums vs music, crest, punch, loop-likeness
+cargo xtask audit
 ```
 
 ## How it works

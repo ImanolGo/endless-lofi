@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Development tasks for endless-lofi: loudness measurement and checks."
+description = "Development tasks for endless-lofi: loudness and mix measurements, and checks."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,3 +11,4 @@ publish = false
 [dependencies]
 ebur128 = "0.1.11"
 endless-lofi-core = { path = "../crates/endless-lofi-core" }
+rustfft = "6.4.1"

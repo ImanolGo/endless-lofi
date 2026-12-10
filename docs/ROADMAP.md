@@ -40,6 +40,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Per-track timbre drift (small random offsets on FM index, cutoff, envelopes)
 - [x] Bit/sample-rate reduction stage ("crunch") on the drum bus, amount per mood
 - [x] Loudness test with `ebur128` (in `xtask`, outside `endless-lofi-core`): −16 LUFS integrated (sleep −20), ≤ −1 dBTP; `cargo xtask loudness` measures every mood
+- [x] Audit tool (docs/PLAN.md S0): `Engine::render_stems` taps the music and drum buses; `cargo xtask audit` prints the measurements of docs/RESEARCH.md per mood
 - [ ] Listening pass on every mood; tune levels and timbres
 
 **Exit criterion:** 30 minutes of any mood that friends would leave on while working.

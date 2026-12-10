@@ -1,20 +1,64 @@
-//! `cargo xtask loudness [seconds] [seed]`: measure every mood (EBU R 128).
+//! Development tasks:
+//!
+//! - `cargo xtask loudness [seconds] [seed]`: EBU R 128 loudness of every mood.
+//! - `cargo xtask audit [seconds] [seed]`: the mix measurements of
+//!   docs/RESEARCH.md for every mood.
 
 use endless_lofi_core::Mood;
+use xtask::audit::{audit, Audit};
 use xtask::{measure, target, CEILING_DBTP, TOLERANCE_LU};
+
+const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
+       cargo xtask audit    [seconds = 600] [seed = 1]";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let seconds = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(600.0);
+    let seed = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1);
     match args.first().map(String::as_str) {
-        Some("loudness") => {
-            let seconds = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(600.0);
-            let seed = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1);
-            loudness(seconds, seed);
-        }
+        Some("loudness") => loudness(seconds, seed),
+        Some("audit") => audit_all(seconds, seed),
         _ => {
-            eprintln!("usage: cargo xtask loudness [seconds = 600] [seed = 1]");
+            eprintln!("{USAGE}");
             std::process::exit(2);
         }
+    }
+}
+
+/// Measure every mood in parallel and print one row each.
+fn audit_all(seconds: f32, seed: u64) {
+    let results: Vec<(Mood, Audit)> = std::thread::scope(|s| {
+        let handles: Vec<_> = Mood::ALL
+            .iter()
+            .map(|&mood| s.spawn(move || (mood, audit(mood, seed, seconds, 44_100))))
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!("{seconds} s per mood, seed {seed}, 44.1 kHz. Columns as in docs/RESEARCH.md.");
+    println!(
+        "mood        LUFS  dBTP  drums/music  crest  env p95/p50  level std  side/mid<200  roll-off 99%  centroid  loop corr"
+    );
+    for (mood, a) in results {
+        let drums = a
+            .drums_to_music
+            .map_or("—".into(), |d| format!("{d:+.1} dB"));
+        let loop_corr = a
+            .loop_corr
+            .map_or("—".into(), |(c, lag)| format!("{c:.2} at {lag:.1} s"));
+        println!(
+            "{:<9} {:>6.1} {:>5.1}  {:>11}  {:>5.1}  {:>11.1}  {:>9.1}  {:>12.1}  {:>9.0} Hz  {:>5.0} Hz  {}",
+            mood.name(),
+            a.lufs,
+            a.true_peak,
+            drums,
+            a.crest,
+            a.env_p95_p50,
+            a.level_std,
+            a.side_mid_low,
+            a.rolloff99,
+            a.centroid,
+            loop_corr
+        );
     }
 }
 
