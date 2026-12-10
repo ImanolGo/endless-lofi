@@ -22,6 +22,16 @@ The keys voice chords in one style per track, and every chord takes the inversio
 | relax | spread, rootless, drop 2 |
 | sleep | spread, close |
 
+The bass plays a pattern of chord degrees from `bassline.rs` while the kick is in, and long roots while it is out. Each track picks a pattern for its mood (section B switches 40% of the time) and an approach style: a semitone below, a semitone above, or the next chord's dominant. Approach notes lead into chord changes. Sections end with a walk-up into the next one with the chance below.
+
+| Mood | Bass patterns | Walk-ups |
+|---|---|---|
+| focus | held, pulse, two-feel, dotted, walking | 50% |
+| work | pulse, two-feel, dotted, walking, pushed, syncopated | 60% |
+| energize | pulse, dotted, pushed, syncopated, octaves | 50% |
+| relax | held, breathing, pulse, two-feel, dotted | 40% |
+| sleep | held, breathing | 20% |
+
 Drums come from the groove library in `drums.rs`. Each track picks a groove tagged for its mood, and section B switches to another 40% of the time. Half of the section ends get a snare fill. Calmer moods thin the hats and shaker (relax plays about 75% of them).
 
 | Mood | Grooves |

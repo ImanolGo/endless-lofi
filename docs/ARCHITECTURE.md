@@ -34,7 +34,7 @@
 │             harmonic rhythm, tritone subs, approach chords (→ ML)    │
 │             melody (motifs developed through phrase forms; solos)    │
 │             counter-melody (answers the lead, or plays chord tones)  │
-│             bass (roots, fifths) · drums (groove library, fills)     │
+│             bass (patterns, walk-ups) · drums (grooves, fills)       │
 │      │                                                               │
 │ PERFORMER   swing · timing/velocity humanize · strum                 │
 │      │                                                               │
@@ -57,8 +57,8 @@ Today, composing happens inside the audio callback, one 16th step at a time. Tha
 | Note | ms | timing jitter (±3–10 ms), velocity jitter, swing on odd 16ths, strum |
 | Bar | 1 bar | the lead plays the motif, a variation of it (sequence, inversion, fragment, new tail, displacement, ornaments, cadence) or rests while the counter-melody answers |
 | Phrase | 4 bars | phrase form of the melody; layers enter or leave (keys, bass, kick, snare, hats, pad, lead, counter-melody) |
-| Section | 8 bars | section B gets its own motif; new counter-melody rhythm; a solo section in some tracks; a snare fill at half of the section ends; section B may switch comping style and drum groove |
-| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression (and one for section B), harmonic rhythm, reharmonisation, textures (rain, tape hiss, room tone; usually carried over, faded over ~4 s), ensemble (keys, lead, counter, pad, bass) with per-track timbre variation, melody motif, drum groove, arrangement template, comping style, voicing style, wow, reverb, crackle |
+| Section | 8 bars | section B gets its own motif; new counter-melody rhythm; a solo section in some tracks; a snare fill at half of the section ends; bass walk-ups into some sections; section B may switch comping style and drum groove |
+| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression (and one for section B), harmonic rhythm, reharmonisation, textures (rain, tape hiss, room tone; usually carried over, faded over ~4 s), ensemble (keys, lead, counter, pad, bass) with per-track timbre variation, melody motif, drum groove, bass pattern and approach style, arrangement template, comping style, voicing style, wow, reverb, crackle |
 | Transition | last bar | drums and melody drop, filter closes to ~900 Hz, then opens on the new track |
 | Session | hours | (planned) slow style-vector drift and a longer no-repeat memory |
 

@@ -64,6 +64,7 @@ impl Mood {
                 reverb: 0.25,
                 crackle: 0.5,
                 reharm: 0.3,
+                walk_ups: 0.5,
                 comping: &[0, 1, 3, 4, 6],
                 voicings: &[Style::Rootless, Style::Drop2, Style::Close, Style::Shell],
                 counter: 0.5,
@@ -99,6 +100,7 @@ impl Mood {
                 reverb: 0.2,
                 crackle: 0.45,
                 reharm: 0.4,
+                walk_ups: 0.6,
                 comping: &[1, 2, 3, 5, 7],
                 voicings: &[Style::Rootless, Style::Drop2, Style::Close],
                 counter: 0.6,
@@ -128,6 +130,7 @@ impl Mood {
                 reverb: 0.15,
                 crackle: 0.35,
                 reharm: 0.35,
+                walk_ups: 0.5,
                 comping: &[1, 2, 5, 7],
                 voicings: &[Style::Close, Style::Drop2, Style::Shell],
                 counter: 0.7,
@@ -156,6 +159,7 @@ impl Mood {
                 reverb: 0.4,
                 crackle: 0.6,
                 reharm: 0.3,
+                walk_ups: 0.4,
                 comping: &[0, 3, 4, 6],
                 voicings: &[Style::Spread, Style::Rootless, Style::Drop2],
                 counter: 0.6,
@@ -184,6 +188,7 @@ impl Mood {
                 reverb: 0.55,
                 crackle: 0.4,
                 reharm: 0.0,
+                walk_ups: 0.2,
                 comping: &[0, 4, 6],
                 voicings: &[Style::Spread, Style::Close],
                 counter: 0.4,
@@ -221,6 +226,8 @@ pub struct MoodParams {
     /// substitutes for dominants, and an approach chord into each section.
     /// Progressions come from `theory::PROGRESSIONS`, by their mood tags.
     pub reharm: f32,
+    /// Chance (0..1) that the bass walks up into a new section.
+    pub walk_ups: f32,
     /// Indices into `arrange::COMPS`: how the keys may accompany.
     pub comping: &'static [usize],
     /// How the keys voice chords, one pick per track (pads always spread).

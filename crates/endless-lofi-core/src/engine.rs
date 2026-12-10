@@ -6,6 +6,7 @@
 //! that any ML model must beat (see docs/ROADMAP.md, Phase 3).
 
 use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
+use crate::bassline::{self, Approach, WalkUp, WALK_NOTES};
 use crate::drums::{self, Lane, FILLS, PATTERNS};
 use crate::fx::{saturate, Ambience, Lowpass, Reverb, Texture, Vinyl, WowFlutter};
 use crate::harmony::{Harmony, Reharm};
@@ -56,6 +57,8 @@ pub struct Status {
     pub drums: &'static str,
     /// How the keys voice chords in this track.
     pub voicing: &'static str,
+    /// Bass pattern right now.
+    pub bass: &'static str,
     /// Phrase form of the melody right now, or "solo".
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
@@ -88,6 +91,10 @@ struct Track {
     comp: [usize; 2],
     /// How the keys voice chords.
     voicing: Style,
+    /// Indices into `bassline::PATTERNS`: for most sections, and section B.
+    bass: [usize; 2],
+    /// How the bass leads into chord changes.
+    approach: Approach,
     /// Section where the lead takes a solo, if any.
     solo: Option<u32>,
 }
@@ -114,6 +121,8 @@ pub struct Engine {
     lead_anchor: i32,
     /// The motif as the lead last played it, for the counter to answer.
     last_call: Motif,
+    /// A bass walk-up into the next section, in this bar.
+    walk: Option<[(u32, i32); WALK_NOTES]>,
     /// The last chord voicings of the keys and the pad, to lead from.
     keys_voicing: Voicing,
     pad_voicing: Voicing,
@@ -161,6 +170,8 @@ impl Engine {
                 plan: [Layers::default(); PHRASES],
                 comp: [0; 2],
                 voicing: Style::Close,
+                bass: [0; 2],
+                approach: Approach::Below,
                 solo: None,
             },
             track_count: 0,
@@ -172,6 +183,7 @@ impl Engine {
             form: 0,
             lead_anchor: 74,
             last_call: Motif::EMPTY,
+            walk: None,
             keys_voicing: Voicing::EMPTY,
             pad_voicing: Voicing::EMPTY,
             fill: None,
@@ -216,8 +228,13 @@ impl Engine {
             harmonic_rhythm: self.track.harmony.rate,
             arrangement: TEMPLATES[self.track.template].name,
             comping: COMPS[self.comp_index()].name,
-            drums: PATTERNS[self.groove()].name,
+            drums: if self.params.drums {
+                PATTERNS[self.groove()].name
+            } else {
+                "none"
+            },
             voicing: self.track.voicing.name(),
+            bass: bassline::PATTERNS[self.bass_pattern()].name,
             melody: if self.in_solo() {
                 "solo"
             } else {
@@ -341,6 +358,13 @@ impl Engine {
         };
 
         let voicing = *self.rng.pick(p.voicings);
+        // Bass line: a pattern for the track; section B may switch.
+        let bass_a = self.pick_bass_pattern();
+        let bass_b = if self.rng.chance(0.4) {
+            self.pick_bass_pattern()
+        } else {
+            bass_a
+        };
         let comp_a = self.pick_comp(keys);
         // Section B changes the comping half of the time.
         let comp_b = if self.rng.chance(0.5) {
@@ -362,6 +386,8 @@ impl Engine {
             plan,
             comp: [comp_a, comp_b],
             voicing,
+            bass: [bass_a, bass_b],
+            approach: *self.rng.pick(&Approach::ALL),
             solo,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
@@ -623,6 +649,18 @@ impl Engine {
         } else {
             None
         };
+        self.walk = None;
+        if ends_section
+            && self.bar < TRACK_BARS - 1
+            && self.layers().has(Layers::BASS)
+            && self.rng.chance(self.params.walk_ups)
+        {
+            let next = self.track.harmony.chord(((self.bar + 1) * 2) as usize);
+            let target = bassline::root(self.track.key, next);
+            let kind = *self.rng.pick(&WalkUp::ALL);
+            let scale = self.progression().scale;
+            self.walk = Some(bassline::walk_up(kind, target, self.track.key, scale));
+        }
         self.compose_bar();
     }
 
@@ -663,6 +701,28 @@ impl Engine {
             .filter(|(_, p)| p.moods & bit != 0)
             .nth(k)
             .map_or(0, |(i, _)| i)
+    }
+
+    /// A bass pattern tagged for the current mood.
+    fn pick_bass_pattern(&mut self) -> usize {
+        let bit = self.mood.bit();
+        let n = bassline::PATTERNS
+            .iter()
+            .filter(|p| p.moods & bit != 0)
+            .count();
+        let k = self.rng.below(n);
+        bassline::PATTERNS
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.moods & bit != 0)
+            .nth(k)
+            .map_or(0, |(i, _)| i)
+    }
+
+    /// The bass pattern of the current section.
+    fn bass_pattern(&self) -> usize {
+        let section_b = self.bar / BARS_PER_SECTION == 2;
+        self.track.bass[usize::from(section_b)]
     }
 
     /// The drum pattern of the current section.
@@ -787,22 +847,84 @@ impl Engine {
     }
 
     fn bass(&mut self, s: u32, layers: Layers, swing: f64, transition: bool) {
+        let key = self.track.key;
         let chord = self.current_chord();
-        let root = theory::bass_note(self.track.key, chord) as f32;
         let beat = 60.0 / self.track.bpm;
-        if self.chord_starts(s) {
-            let (d, v) = self.humanize(swing, 0.75, 5.0);
-            let gate = if transition { beat * 3.5 } else { beat * 1.6 };
-            self.play(Role::Bass, root, v, d, gate, 0.0);
-        } else if s == 10 && !transition && layers.has(Layers::KICK) && self.rng.chance(0.55) {
-            let note = if self.rng.chance(0.6) {
-                root
-            } else {
-                root + 7.0
-            };
-            let (d, v) = self.humanize(swing, 0.6, 5.0);
-            self.play(Role::Bass, note, v, d, beat * 1.2, 0.0);
+        let step_s = beat / 4.0;
+        let chord_start = self.chord_starts(s);
+        if transition {
+            if chord_start {
+                let (d, v) = self.humanize(swing, 0.75, 5.0);
+                let root = bassline::root(key, chord) as f32;
+                self.play(Role::Bass, root, v, d, beat * 3.5, 0.0);
+            }
+            return;
         }
+        // A walk-up into the next section takes over its steps.
+        if let Some(walk) = self.walk {
+            if let Some(&(_, n)) = walk.iter().find(|&&(st, _)| st == s) {
+                let (d, v) = self.humanize(swing, 0.58, 5.0);
+                self.play(Role::Bass, n as f32, v, d, step_s * 1.8, 0.0);
+                return;
+            }
+        }
+        let grooving = layers.has(Layers::KICK);
+        if chord_start {
+            // Without the beat, roots ring for the chord (up to a bar).
+            let len = if grooving {
+                self.bass_room(s) as f32 * step_s * 0.92
+            } else {
+                let (_, slots) = self.track.harmony.span(self.slot());
+                (slots as f32 * 8.0 * step_s).min(16.0 * step_s) * 0.95
+            };
+            // Long notes sustain more low end: play them softer so the mix
+            // keeps its balance.
+            let vel = if len > 6.0 * step_s { 0.6 } else { 0.75 };
+            let (d, v) = self.humanize(swing, vel, 5.0);
+            let root = bassline::root(key, chord) as f32;
+            self.play(Role::Bass, root, v, d, len, 0.0);
+            return;
+        }
+        // No pattern notes during a walk-up, nor without the beat.
+        if !grooving || (self.walk.is_some() && s >= 10) {
+            return;
+        }
+        let pattern = bassline::PATTERNS[self.bass_pattern()].steps.as_bytes();
+        // The next root, if the chord changes within a beat.
+        let next_slot = self.slot() + 1;
+        let pos = self.bar as usize * 16 + s as usize;
+        let next = (self.track.harmony.is_onset(next_slot) && next_slot * 8 - pos <= 4)
+            .then(|| bassline::root(key, self.track.harmony.chord(next_slot)));
+        let Some((note, ghost)) =
+            bassline::note(pattern[s as usize], key, chord, next, self.track.approach)
+        else {
+            return;
+        };
+        let (vel, len) = if ghost {
+            (0.3, 1.0)
+        } else {
+            let len = self.bass_room(s) as f32 * 0.92;
+            (if len > 6.0 { 0.5 } else { 0.6 }, len)
+        };
+        let (d, v) = self.humanize(swing, vel, 5.0);
+        self.play(Role::Bass, note as f32, v, d, len * step_s, 0.0);
+    }
+
+    /// Steps until the bass's next note in this bar (pattern, chord change
+    /// or walk-up), so each note rings into the next one.
+    fn bass_room(&self, s: u32) -> u32 {
+        let pattern = bassline::PATTERNS[self.bass_pattern()].steps.as_bytes();
+        let half = STEPS_PER_BAR / 2;
+        let mut t = s + 1;
+        while t < STEPS_PER_BAR {
+            let walk = self.walk.is_some_and(|w| w.iter().any(|&(st, _)| st == t));
+            let change = t == half && self.track.harmony.is_onset(self.bar as usize * 2 + 1);
+            if pattern[t as usize] != b'.' || walk || change {
+                break;
+            }
+            t += 1;
+        }
+        t - s
     }
 
     fn chords(&mut self, s: u32, layers: Layers, swing: f64) {
