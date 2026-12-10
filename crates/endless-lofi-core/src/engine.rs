@@ -6,6 +6,7 @@
 //! that any ML model must beat (see docs/ROADMAP.md, Phase 3).
 
 use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
+use crate::drums::{self, Lane, FILLS, PATTERNS};
 use crate::fx::{saturate, Ambience, Lowpass, Reverb, Texture, Vinyl, WowFlutter};
 use crate::harmony::{Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
@@ -20,13 +21,6 @@ const SECTIONS_PER_TRACK: u32 = 4;
 const TRACK_BARS: u32 = BARS_PER_SECTION * SECTIONS_PER_TRACK;
 const MAX_VOICES: usize = 96;
 
-const KICK_PATTERNS: &[&[u32]] = &[
-    &[0, 10],
-    &[0, 7, 10],
-    &[0, 3, 10],
-    &[0, 8, 11],
-    &[0, 6, 10, 13],
-];
 /// How busy each bar of an 8-bar solo is: it builds, peaks, and settles.
 const SOLO_HEAT: [f32; 8] = [0.2, 0.35, 0.45, 0.6, 0.7, 0.9, 0.8, 0.4];
 const KEY_NAMES: [&str; 12] = [
@@ -57,6 +51,8 @@ pub struct Status {
     pub arrangement: &'static str,
     /// How the keys are comping right now.
     pub comping: &'static str,
+    /// Drum pattern right now.
+    pub drums: &'static str,
     /// Phrase form of the melody right now, or "solo".
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
@@ -79,7 +75,8 @@ struct Track {
     /// Instrument per `Role`, and this track's varied patch of each.
     inst: [Inst; ROLES],
     patch: [Patch; ROLES],
-    kick_pattern: usize,
+    /// Indices into `drums::PATTERNS`: for most sections, and for section B.
+    drums: [usize; 2],
     /// Index into `arrange::TEMPLATES`.
     template: usize,
     /// Active layers for each 4-bar phrase.
@@ -112,6 +109,8 @@ pub struct Engine {
     lead_anchor: i32,
     /// The motif as the lead last played it, for the counter to answer.
     last_call: Motif,
+    /// Index into `drums::FILLS` when this bar ends a section with a fill.
+    fill: Option<usize>,
     /// This bar's notes for the lead, and for the counter when it answers.
     lead_line: Line,
     answer_line: Line,
@@ -149,7 +148,7 @@ impl Engine {
                 lpf_hz: 8000.0,
                 inst: [Inst::EPiano; ROLES],
                 patch: [Inst::EPiano.preset(); ROLES],
-                kick_pattern: 0,
+                drums: [0; 2],
                 template: 0,
                 plan: [Layers::default(); PHRASES],
                 comp: [0; 2],
@@ -164,6 +163,7 @@ impl Engine {
             form: 0,
             lead_anchor: 74,
             last_call: Motif::EMPTY,
+            fill: None,
             lead_line: Line::EMPTY,
             answer_line: Line::EMPTY,
             counter_prev: 79,
@@ -205,6 +205,7 @@ impl Engine {
             harmonic_rhythm: self.track.harmony.rate,
             arrangement: TEMPLATES[self.track.template].name,
             comping: COMPS[self.comp_index()].name,
+            drums: PATTERNS[self.groove()].name,
             melody: if self.in_solo() {
                 "solo"
             } else {
@@ -319,6 +320,14 @@ impl Engine {
         ];
         let patch = inst.map(|i| i.patch(&mut self.rng));
 
+        // Drums: a groove for the track; section B may switch to another.
+        let drums_a = self.pick_groove();
+        let drums_b = if self.rng.chance(0.4) {
+            self.pick_groove()
+        } else {
+            drums_a
+        };
+
         let comp_a = self.pick_comp(keys);
         // Section B changes the comping half of the time.
         let comp_b = if self.rng.chance(0.5) {
@@ -335,7 +344,7 @@ impl Engine {
             lpf_hz: self.rng.range(p.master_lpf_hz.0, p.master_lpf_hz.1),
             inst,
             patch,
-            kick_pattern: self.rng.below(KICK_PATTERNS.len()),
+            drums: [drums_a, drums_b],
             template,
             plan,
             comp: [comp_a, comp_b],
@@ -592,6 +601,14 @@ impl Engine {
         if self.bar % BARS_PER_SECTION == 0 {
             self.new_section();
         }
+        // Half of the sections end with a snare fill (not the last bar,
+        // where the drums drop out).
+        let ends_section = self.bar % BARS_PER_SECTION == BARS_PER_SECTION - 1;
+        self.fill = if ends_section && self.bar < TRACK_BARS - 1 && self.rng.chance(0.5) {
+            Some(self.rng.below(FILLS.len()))
+        } else {
+            None
+        };
         self.compose_bar();
     }
 
@@ -619,6 +636,25 @@ impl Engine {
     /// True if a chord starts at step `s` of this bar.
     fn chord_starts(&self, s: u32) -> bool {
         s % (STEPS_PER_BAR / 2) == 0 && self.track.harmony.is_onset(self.slot())
+    }
+
+    /// A drum pattern tagged for the current mood (0 if none is).
+    fn pick_groove(&mut self) -> usize {
+        let bit = self.mood.bit();
+        let n = PATTERNS.iter().filter(|p| p.moods & bit != 0).count();
+        let k = self.rng.below(n);
+        PATTERNS
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.moods & bit != 0)
+            .nth(k)
+            .map_or(0, |(i, _)| i)
+    }
+
+    /// The drum pattern of the current section.
+    fn groove(&self) -> usize {
+        let section_b = self.bar / BARS_PER_SECTION == 2;
+        self.track.drums[usize::from(section_b)]
     }
 
     /// A progression tagged for the mood `bit`, chosen uniformly.
@@ -685,41 +721,54 @@ impl Engine {
     }
 
     fn drums(&mut self, s: u32, layers: Layers, swing: f64) {
-        let p = self.params;
-        if layers.has(Layers::KICK) && KICK_PATTERNS[self.track.kick_pattern].contains(&s) {
-            let (d, v) = self.humanize(swing, if s == 0 { 0.95 } else { 0.8 }, 4.0);
-            self.hit(synth::kick(), v, d, 0.5, 0.0);
-            self.duck = 1.0;
-        }
-        if layers.has(Layers::SNARE) {
-            self.snare(s, swing);
-        }
-        if layers.has(Layers::HATS) {
-            self.hats(s, p.hat_density, swing);
-        }
-    }
-
-    fn snare(&mut self, s: u32, swing: f64) {
-        if s == 4 || s == 12 {
-            let (d, v) = self.humanize(swing, 0.55, 8.0);
-            self.hit(synth::snare(), v, d, 0.3, 0.05);
-        } else if (s == 7 || s == 15) && self.rng.chance(0.15) {
-            let (d, v) = self.humanize(swing, 0.15, 8.0);
-            self.hit(synth::snare(), v, d, 0.3, 0.05);
-        }
-        // Fill at the end of each section.
-        if self.bar % BARS_PER_SECTION == BARS_PER_SECTION - 1 && s == 14 && self.rng.chance(0.5) {
-            let (d, v) = self.humanize(swing, 0.4, 6.0);
-            self.hit(synth::snare(), v, d, 0.3, 0.05);
-        }
-    }
-
-    fn hats(&mut self, s: u32, density: f32, swing: f64) {
-        let hat_p = if s % 2 == 0 { density } else { density * 0.25 };
-        if self.rng.chance(hat_p) {
-            let accent = if s % 4 == 0 { 0.32 } else { 0.2 };
-            let (d, v) = self.humanize(swing, accent, 6.0);
-            self.hit(synth::hat(), v, d, 0.1, -0.25);
+        let pattern = &PATTERNS[self.groove()];
+        // Calmer moods thin out the hats and shaker.
+        let thin = (0.45 + 0.55 * self.params.hat_density).min(1.0);
+        for lane in Lane::ALL {
+            let layer = match lane {
+                Lane::Kick => Layers::KICK,
+                Lane::Snare | Lane::Rim => Layers::SNARE,
+                Lane::Hat | Lane::OpenHat | Lane::Shaker => Layers::HATS,
+            };
+            if !layers.has(layer) {
+                continue;
+            }
+            let text = match self.fill {
+                Some(f) if lane == Lane::Snare && s >= 8 => FILLS[f],
+                _ => pattern.lanes[lane as usize],
+            };
+            let Some(h) = drums::hit(text, self.bar, s) else {
+                continue;
+            };
+            let mut chance = h.chance;
+            if matches!(lane, Lane::Hat | Lane::OpenHat | Lane::Shaker) {
+                chance *= thin;
+            }
+            if chance < 1.0 && !self.rng.chance(chance) {
+                continue;
+            }
+            // (sound, level, timing jitter in ms, gate in s, pan)
+            let (kind, level, jitter, gate, pan) = match lane {
+                Lane::Kick => (synth::kick(), 0.95, 4.0, 0.5, 0.0),
+                Lane::Snare => (synth::snare(), 0.55, 8.0, 0.3, 0.05),
+                Lane::Rim => (synth::rim(), 0.5, 8.0, 0.1, 0.12),
+                Lane::Hat => (synth::hat(), 0.32, 6.0, 0.1, -0.25),
+                Lane::OpenHat => (synth::open_hat(), 0.3, 6.0, 1.0, -0.2),
+                Lane::Shaker => (synth::shaker(), 0.3, 10.0, 0.1, 0.3),
+            };
+            let (d, v) = self.humanize(swing, level * h.vel, jitter);
+            if lane == Lane::Hat {
+                // A closed hat chokes a ringing open hat.
+                for voice in &mut self.voices {
+                    if matches!(voice.kind, Kind::OpenHat { .. }) {
+                        voice.choke(d);
+                    }
+                }
+            }
+            self.hit(kind, v, d, gate, pan);
+            if lane == Lane::Kick {
+                self.duck = 1.0;
+            }
         }
     }
 

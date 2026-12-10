@@ -12,6 +12,16 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 
 Progressions come from the library in `theory.rs` (29, each tagged with the moods that may use it): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, and 8-bar forms. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length. Section B switches to a contrasting progression half of the time. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before sections A', B and A'' becomes the dominant of the chord that starts them.
 
+Drums come from the groove library in `drums.rs`. Each track picks a groove tagged for its mood, and section B switches to another 40% of the time. Half of the section ends get a snare fill. Calmer moods thin the hats and shaker (relax plays about 75% of them).
+
+| Mood | Grooves |
+|---|---|
+| focus | boom bap, lazy, push, half-time, rim shuffle, ride, bossa, shaker groove |
+| work | boom bap, push, rim shuffle, 16th hats, broken, ride, shaker groove |
+| energize | boom bap, push, four on the floor, 16th hats, broken |
+| relax | lazy, half-time, rim shuffle, sparse, bossa, shaker groove |
+| sleep | (no drums) |
+
 Melody density sets how many notes the track's motif has (about density × 13 per bar: 1–2 in sleep, 6–7 in energize). On its own the lead rests in some bars more often in calm moods; with a counter-melody playing, two thirds of phrases use a form with rests, so the counter can answer. A solo takes over section B or the last section: the counter steps aside and the lead plays for 8 bars.
 
 Each track also picks an ensemble from the mood's instrument pools (`keys`, `leads`, `pads`, `basses` in `mood.rs`). The counter-melody comes from the lead pool but never repeats the lead instrument:
