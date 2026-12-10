@@ -513,23 +513,29 @@ pub enum Kind {
         phase: f32,
         breath_lp: f32,
     },
+    /// 808-style kick: a sine whose pitch falls fast to the kit's note,
+    /// a click on top, driven into a soft clipper.
     Kick {
+        k: DrumKit,
         phase: f32,
+        hp: f32,
+        prev: f32,
     },
+    /// 808-style snare: two tuned head modes and band-passed noise.
     Snare {
+        k: DrumKit,
         lp: f32,
         hp: f32,
-        phase: f32,
+        phases: [f32; 2],
     },
+    /// 808-style hi-hat: six square oscillators and noise, high-passed.
+    /// The open hat has a long tail that its gate cuts short (choke).
     Hat {
-        hp: f32,
-        prev: f32,
-    },
-    /// Open hat: the closed hat's noise with a long tail, cut short (choked)
-    /// when its gate ends.
-    OpenHat {
-        hp: f32,
-        prev: f32,
+        k: DrumKit,
+        open: bool,
+        phases: [f32; 6],
+        hp: [f32; 2],
+        prev: [f32; 2],
         lp: f32,
     },
     /// Rimshot / side stick: a click and two short wooden tones.
@@ -903,53 +909,69 @@ impl Voice {
                 }
                 (tone + p.breath * chiff * *breath_lp * 4.0) * attack * rel * vel
             }
-            Kind::Kick { phase } => {
-                let pf = 45.0 + 80.0 * (-ts * 28.0).exp();
-                let s = (*phase * TAU).sin();
-                *phase = (*phase + pf / sr).fract();
-                let env = (-ts / 0.28).exp();
-                if env < 1e-4 {
-                    self.done = true;
-                }
-                s * env * vel
-            }
-            Kind::Snare { lp, hp, phase } => {
-                let n = self.noise.bipolar();
-                // Band-limit the noise: lowpass ~5k, highpass ~400 Hz.
-                *lp += 0.45 * (n - *lp);
-                *hp += 0.05 * (*lp - *hp);
-                let noise = *lp - *hp;
-                let tone = (*phase * TAU).sin() * (-ts / 0.04).exp();
-                *phase = (*phase + 185.0 / sr).fract();
-                let env = (-ts / 0.13).exp();
-                if env < 1e-4 {
-                    self.done = true;
-                }
-                (noise * 1.4 * env + tone * 0.5) * vel
-            }
-            Kind::Hat { hp, prev } => {
-                let n = self.noise.bipolar();
-                // One-pole highpass ~7 kHz.
-                let a = 0.4;
-                *hp = a * (*hp + n - *prev);
+            Kind::Kick { k, phase, hp, prev } => {
+                let pitch = k.kick_hz * (1.0 + k.kick_sweep * (-ts * 30.0).exp());
+                let body = (*phase * TAU).sin() * (-ts / k.kick_decay).exp();
+                *phase = (*phase + pitch / sr).fract();
+                // Click: a 1.5 ms noise burst, high-passed so it ticks
+                // rather than thumps.
+                let n = self.noise.bipolar() * (-ts / 0.0015).exp();
+                *hp = 0.7 * (*hp + n - *prev);
                 *prev = n;
-                let env = (-ts / 0.035).exp();
-                if env < 1e-4 {
+                let x = body + k.kick_click * *hp;
+                if ts > 5.0 * k.kick_decay {
                     self.done = true;
                 }
-                *hp * env * vel
+                0.8 * (x * k.kick_drive).tanh() / k.kick_drive.tanh() * vel
             }
-            Kind::OpenHat { hp, prev, lp } => {
+            Kind::Snare { k, lp, hp, phases } => {
+                // Heads: the first drops a little in pitch as it rings.
+                let drop = 1.0 + 0.15 * (-ts * 40.0).exp();
+                let m1 = (phases[0] * TAU).sin() * (-ts / 0.1).exp();
+                let m2 = (phases[1] * TAU).sin() * (-ts / 0.06).exp();
+                phases[0] = (phases[0] + k.snare_hz[0] * drop / sr).fract();
+                phases[1] = (phases[1] + k.snare_hz[1] / sr).fract();
+                // Snappy: noise band-limited to about 1–7 kHz.
                 let n = self.noise.bipolar();
-                *hp = 0.45 * (*hp + n - *prev);
-                *prev = n;
-                // Take the harshest top off so the long tail stays soft.
-                *lp += 0.6 * (*hp - *lp);
-                let env = (-ts / 0.32).exp() * release(0.015);
+                *lp += 0.6 * (n - *lp);
+                *hp += 0.15 * (*lp - *hp);
+                let noise = (*lp - *hp) * (-ts / 0.14).exp();
+                let x = 0.55 * m1 + 0.35 * m2 + 1.6 * k.snappy * noise;
+                if ts > 0.9 {
+                    self.done = true;
+                }
+                0.84 * x * vel
+            }
+            Kind::Hat {
+                k,
+                open,
+                phases,
+                hp,
+                prev,
+                lp,
+            } => {
+                let mut metal = 0.0;
+                for (ph, f) in phases.iter_mut().zip(HAT_OSC) {
+                    metal += if *ph < 0.5 { 1.0 } else { -1.0 };
+                    *ph = (*ph + f * k.hat_tune / sr).fract();
+                }
+                let x = k.hat_metal * metal / 6.0 + (1.0 - k.hat_metal) * self.noise.bipolar();
+                // Two one-pole high-passes (~6–7 kHz), then a gentle top cut.
+                let mut y = x;
+                for (h, p) in hp.iter_mut().zip(prev.iter_mut()) {
+                    *h = 0.45 * (*h + y - *p);
+                    *p = y;
+                    y = *h;
+                }
+                *lp += 0.7 * (y - *lp);
+                let decay = if *open { k.open_decay } else { k.hat_decay };
+                let env = (-ts / decay).exp() * if *open { release(0.015) } else { 1.0 };
                 if env < 1e-4 {
                     self.done = true;
                 }
-                *lp * env * vel
+                // Levels match the noise hats this kit replaced.
+                let level = if *open { 3.0 } else { 4.5 };
+                *lp * env * level * vel
             }
             Kind::Rim { phases, hp, prev } => {
                 let click = if ts < 0.002 {
@@ -991,23 +1013,115 @@ impl Voice {
     }
 }
 
-pub fn kick() -> Kind {
-    Kind::Kick { phase: 0.0 }
+/// The 808's six hi-hat square oscillators (Hz): inharmonic, so their sum
+/// rings metallic once high-passed.
+const HAT_OSC: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
+
+/// A drum kit in the style of a TR-808, varied per track.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DrumKit {
+    /// Kick: resting pitch (Hz), how far above it the pitch starts (ratio
+    /// − 1), decay time (s), click level and drive.
+    pub kick_hz: f32,
+    pub kick_sweep: f32,
+    pub kick_decay: f32,
+    pub kick_click: f32,
+    pub kick_drive: f32,
+    /// Snare: two drum-head modes (Hz) and the level of the noise
+    /// ("snappy") against them.
+    pub snare_hz: [f32; 2],
+    pub snappy: f32,
+    /// Hats: oscillator tuning (× the 808's), metal against noise (0..1),
+    /// and closed and open decay times (s).
+    pub hat_tune: f32,
+    pub hat_metal: f32,
+    pub hat_decay: f32,
+    pub open_decay: f32,
 }
-pub fn snare() -> Kind {
-    Kind::Snare {
-        lp: 0.0,
-        hp: 0.0,
-        phase: 0.0,
+
+impl Default for DrumKit {
+    fn default() -> Self {
+        DrumKit {
+            kick_hz: 52.0,
+            kick_sweep: 1.4,
+            kick_decay: 0.3,
+            kick_click: 0.25,
+            kick_drive: 1.6,
+            snare_hz: [190.0, 340.0],
+            snappy: 0.7,
+            hat_tune: 1.0,
+            hat_metal: 0.5,
+            hat_decay: 0.04,
+            open_decay: 0.3,
+        }
     }
 }
-pub fn hat() -> Kind {
-    Kind::Hat { hp: 0.0, prev: 0.0 }
+
+impl DrumKit {
+    /// A kit for a track in `key` (0 = C): the kick sits on the key's root
+    /// or fifth, between 44 and 62 Hz.
+    pub fn roll(rng: &mut Rng, key: i32) -> DrumKit {
+        let mut r = |lo: f32, hi: f32| rng.range(lo, hi);
+        // MIDI 29..=35 (F1..B1) holds either the root or the fifth of
+        // every key.
+        let root = key.rem_euclid(12);
+        let pc = if (5..=11).contains(&root) {
+            root
+        } else {
+            root + 7
+        };
+        let note = 24 + pc;
+        let snare = r(170.0, 215.0);
+        DrumKit {
+            kick_hz: 440.0 * 2f32.powf((note as f32 - 69.0) / 12.0),
+            kick_sweep: r(1.0, 1.8),
+            kick_decay: r(0.22, 0.42),
+            kick_click: r(0.1, 0.45),
+            kick_drive: r(1.2, 2.4),
+            // The 808's second head mode sits a little under 2× the first.
+            snare_hz: [snare, snare * r(1.7, 1.85)],
+            snappy: r(0.5, 0.9),
+            hat_tune: r(0.9, 1.15),
+            hat_metal: r(0.3, 0.75),
+            hat_decay: r(0.03, 0.055),
+            open_decay: r(0.22, 0.4),
+        }
+    }
 }
-pub fn open_hat() -> Kind {
-    Kind::OpenHat {
+
+pub fn kick(kit: &DrumKit) -> Kind {
+    Kind::Kick {
+        k: *kit,
+        phase: 0.0,
         hp: 0.0,
         prev: 0.0,
+    }
+}
+pub fn snare(kit: &DrumKit) -> Kind {
+    Kind::Snare {
+        k: *kit,
+        lp: 0.0,
+        hp: 0.0,
+        phases: [0.0; 2],
+    }
+}
+pub fn hat(kit: &DrumKit) -> Kind {
+    Kind::Hat {
+        k: *kit,
+        open: false,
+        phases: [0.0; 6],
+        hp: [0.0; 2],
+        prev: [0.0; 2],
+        lp: 0.0,
+    }
+}
+pub fn open_hat(kit: &DrumKit) -> Kind {
+    Kind::Hat {
+        k: *kit,
+        open: true,
+        phases: [0.0; 6],
+        hp: [0.0; 2],
+        prev: [0.0; 2],
         lp: 0.0,
     }
 }
@@ -1229,12 +1343,13 @@ mod tests {
             );
             (peak, rms)
         };
-        play("kick", kick(), 0.5);
-        let (snare_peak, snare) = play("snare", snare(), 0.3);
-        let (_, hat) = play("hat", hat(), 0.1);
+        let kit = DrumKit::default();
+        play("kick", kick(&kit), 0.5);
+        let (snare_peak, snare) = play("snare", snare(&kit), 0.3);
+        let (_, hat) = play("hat", hat(&kit), 0.1);
         let new = [
             ("rim", rim(), 0.1),
-            ("open hat", open_hat(), 1.0),
+            ("open hat", open_hat(&kit), 1.0),
             ("shaker", shaker(), 0.1),
         ];
         for (name, kind, gate) in new {
@@ -1243,7 +1358,17 @@ mod tests {
             assert!(rms > hat * 0.25 && rms < snare * 2.0, "{name}: rms {rms}");
         }
         // A choked open hat stops quickly.
-        let mut v = Voice::new(open_hat(), Bus::Drums, 0.0, 0.8, 0, 44_100, 0.0, 1.0, 11);
+        let mut v = Voice::new(
+            open_hat(&kit),
+            Bus::Drums,
+            0.0,
+            0.8,
+            0,
+            44_100,
+            0.0,
+            1.0,
+            11,
+        );
         for _ in 0..4410 {
             v.tick(sr);
         }
@@ -1331,5 +1456,29 @@ mod tests {
             middle < bridge * 0.3,
             "middle {middle:.3}, bridge {bridge:.3}"
         );
+    }
+
+    #[test]
+    fn kick_is_tuned_to_the_key_and_lands_on_its_note() {
+        let mut rng = Rng::new(4);
+        for key in 0..12 {
+            let kit = DrumKit::roll(&mut rng, key);
+            assert!((43.0..63.0).contains(&kit.kick_hz), "{}", kit.kick_hz);
+            let midi = 69.0 + 12.0 * (kit.kick_hz / 440.0).log2();
+            let pc = (midi.round() as i32 - key).rem_euclid(12);
+            assert!(pc == 0 || pc == 7, "key {key}: kick on {pc}");
+            // After the pitch drop, the kick rings at its note: count zero
+            // crossings between 100 and 200 ms.
+            let sr = 44_100.0;
+            let mut v = Voice::new(kick(&kit), Bus::Drums, 0.0, 0.8, 0, 22_050, 0.0, 1.0, 3);
+            let x: Vec<f32> = (0..(0.2 * sr) as usize).map(|_| v.tick(sr)).collect();
+            let tail = &x[(0.1 * sr) as usize..];
+            let crossings = tail
+                .windows(2)
+                .filter(|w| w[0] < 0.0 && w[1] >= 0.0)
+                .count();
+            let hz = crossings as f32 / 0.1;
+            assert!((hz - kit.kick_hz).abs() < 10.0, "{hz} vs {}", kit.kick_hz);
+        }
     }
 }

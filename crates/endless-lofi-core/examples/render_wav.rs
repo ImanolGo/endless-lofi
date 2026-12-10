@@ -57,6 +57,10 @@ fn main() -> std::io::Result<()> {
                 st.voicing,
                 st.bass
             );
+            eprintln!(
+                "         kit: kick {:.0} Hz, crunch {:.2}",
+                st.kick_hz, st.crunch
+            );
             let [keys, lead, counter, pad, bass] = st.instruments;
             eprintln!(
                 "         keys {keys} · lead {lead} · counter {counter} · pad {pad} · bass {bass}"

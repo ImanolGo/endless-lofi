@@ -62,7 +62,7 @@ Sources behind the design decisions in this repo. Licenses and numbers were chec
 | Modulated delay (wow/flutter) | `fx.rs` WowFlutter | https://ccrma.stanford.edu/~jos/pasp/Variable_Delay_Lines.html |
 | Extended Karplus-Strong (tuning all-pass; pick position planned) | `synth.rs` Pluck | D. Jaffe & J. O. Smith, "Extensions of the Karplus-Strong Plucked-String Algorithm", *Computer Music Journal* 7(2), 1983 |
 | polyBLEP anti-aliased oscillators | Pad v2 (planned) | V. Välimäki & A. Huovilainen, "Antialiasing Oscillators in Subtractive Synthesis", *IEEE Signal Processing Magazine* 24(2), 2007 |
-| TR-808-style drum synthesis | Drums v2 (planned) | K. J. Werner, J. S. Abel & J. O. Smith, "A Physically-Informed, Circuit-Bounded, Analog Emulation of the Roland TR-808 Bass Drum", DAFx 2014 |
+| TR-808-style drum synthesis | 808-style drum kit (`synth.rs`) | K. J. Werner, J. S. Abel & J. O. Smith, "A Physically-Informed, Circuit-Bounded, Analog Emulation of the Roland TR-808 Bass Drum", DAFx 2014 |
 | Loudness measurement | Mixing (planned) | EBU R 128 / ITU-R BS.1770: https://tech.ebu.ch/publications/r128 |
 | SFZ format | Sampler v2 (planned) | https://sfzformat.com |
 | xorshift* PRNG | `rng.rs` | G. Marsaglia, "Xorshift RNGs", *Journal of Statistical Software* 8(14), 2003 · S. Vigna, "An experimental exploration of Marsaglia's xorshift generators, scrambled", *ACM TOMS*, 2016 |

@@ -59,6 +59,54 @@ pub fn saturate(x: f32, drive: f32) -> f32 {
     (x * drive).tanh() / drive.tanh()
 }
 
+/// "Crunch": sample-rate and bit-depth reduction, like a 12-bit sampler
+/// (SP-1200, MPC60) that lo-fi drums were made on. Sample-and-hold at
+/// `rate` Hz (aliasing included, on purpose), quantized to `bits`, mixed in
+/// at `amount`.
+#[derive(Clone, Debug)]
+pub struct Crunch {
+    pub amount: f32,
+    pub rate: f32,
+    pub bits: f32,
+    phase: f32,
+    hold: [f32; 2],
+}
+
+impl Crunch {
+    pub fn new() -> Self {
+        Crunch {
+            amount: 0.0,
+            rate: 26_040.0,
+            bits: 12.0,
+            phase: 1.0,
+            hold: [0.0; 2],
+        }
+    }
+
+    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+        if self.amount <= 0.0 {
+            return x;
+        }
+        if self.phase >= 1.0 {
+            self.phase -= 1.0;
+            let q = 2f32.powf(self.bits - 1.0);
+            self.hold = x.map(|v| (v * q).round() / q);
+        }
+        self.phase += self.rate / sr;
+        let a = self.amount;
+        [
+            x[0] * (1.0 - a) + self.hold[0] * a,
+            x[1] * (1.0 - a) + self.hold[1] * a,
+        ]
+    }
+}
+
+impl Default for Crunch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// Wow (slow) + flutter (fast) pitch wobble via a modulated delay line.
 pub struct WowFlutter {
     buf: Vec<[f32; 2]>,
@@ -466,5 +514,25 @@ mod tests {
         }
         let x: Vec<f32> = (0..win).flat_map(|_| a.process(sr)).collect();
         assert!(rms_db(&x) < -80.0);
+    }
+
+    #[test]
+    fn crunch_holds_and_quantizes() {
+        let mut c = Crunch::new();
+        c.amount = 1.0;
+        c.rate = 11_025.0;
+        c.bits = 4.0;
+        let sr = 44_100.0;
+        let out: Vec<f32> = (0..16)
+            .map(|i| c.process(sr, [(i as f32 * 0.1).sin(); 2])[0])
+            .collect();
+        // Held for 4 samples at a time, on a grid of 1/8.
+        for w in out.chunks(4) {
+            assert!(w.iter().all(|&v| v == w[0]), "{w:?}");
+            assert_eq!((w[0] * 8.0).fract(), 0.0);
+        }
+        // Off: untouched.
+        let mut off = Crunch::new();
+        assert_eq!(off.process(sr, [0.123, -0.4]), [0.123, -0.4]);
     }
 }

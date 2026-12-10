@@ -8,12 +8,12 @@
 use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
 use crate::bassline::{self, Approach, WalkUp, WALK_NOTES};
 use crate::drums::{self, Lane, FILLS, PATTERNS};
-use crate::fx::{saturate, Ambience, Lowpass, Reverb, Texture, Vinyl, WowFlutter};
+use crate::fx::{saturate, Ambience, Crunch, Lowpass, Reverb, Texture, Vinyl, WowFlutter};
 use crate::harmony::{Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
-use crate::synth::{self, Bus, Inst, Kind, Patch, Voice};
+use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
 
@@ -59,6 +59,9 @@ pub struct Status {
     pub voicing: &'static str,
     /// Bass pattern right now.
     pub bass: &'static str,
+    /// Kick pitch (Hz) and drum crunch amount (0..1) of this track's kit.
+    pub kick_hz: f32,
+    pub crunch: f32,
     /// Phrase form of the melody right now, or "solo".
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
@@ -83,6 +86,8 @@ struct Track {
     patch: [Patch; ROLES],
     /// Indices into `drums::PATTERNS`: for most sections, and for section B.
     drums: [usize; 2],
+    /// The drum sounds.
+    kit: DrumKit,
     /// Index into `arrange::TEMPLATES`.
     template: usize,
     /// Active layers for each 4-bar phrase.
@@ -145,6 +150,8 @@ pub struct Engine {
     reverb: Reverb,
     vinyl: Vinyl,
     ambience: Ambience,
+    kit_rng: Rng,
+    crunch: Crunch,
     frame: u64,
 }
 
@@ -166,6 +173,7 @@ impl Engine {
                 inst: [Inst::EPiano; ROLES],
                 patch: [Inst::EPiano.preset(); ROLES],
                 drums: [0; 2],
+                kit: DrumKit::default(),
                 template: 0,
                 plan: [Layers::default(); PHRASES],
                 comp: [0; 2],
@@ -201,6 +209,8 @@ impl Engine {
             reverb: Reverb::new(sample_rate),
             vinyl: Vinyl::new(seed ^ 0xABCD),
             ambience: Ambience::new(seed ^ 0x7E87_0001),
+            kit_rng: Rng::new(seed ^ 0xD8D8_0808),
+            crunch: Crunch::new(),
             frame: 0,
         };
         e.track.key = e.rng.below(12) as i32;
@@ -235,6 +245,8 @@ impl Engine {
             },
             voicing: self.track.voicing.name(),
             bass: bassline::PATTERNS[self.bass_pattern()].name,
+            kick_hz: self.track.kit.kick_hz,
+            crunch: self.crunch.amount,
             melody: if self.in_solo() {
                 "solo"
             } else {
@@ -365,6 +377,13 @@ impl Engine {
         } else {
             bass_a
         };
+        // Drum sounds and crunch come from their own random stream, so the
+        // music of a seed doesn't depend on them.
+        let kit = DrumKit::roll(&mut self.kit_rng, key);
+        self.crunch.amount = self.kit_rng.range(p.crunch.0, p.crunch.1);
+        self.crunch.rate = self.kit_rng.range(18_000.0, 30_000.0);
+        self.crunch.bits = self.kit_rng.range(10.0, 12.5);
+
         let comp_a = self.pick_comp(keys);
         // Section B changes the comping half of the time.
         let comp_b = if self.rng.chance(0.5) {
@@ -382,6 +401,7 @@ impl Engine {
             inst,
             patch,
             drums: [drums_a, drums_b],
+            kit,
             template,
             plan,
             comp: [comp_a, comp_b],
@@ -550,6 +570,9 @@ impl Engine {
         let duck_gain = 1.0 - 0.35 * self.duck;
         music[0] *= duck_gain;
         music[1] *= duck_gain;
+
+        // The drums go through the sampler crunch.
+        let drums = self.crunch.process(self.sr, drums);
 
         // Reverb send on the music bus.
         let rev = self.reverb.process(music);
@@ -823,18 +846,18 @@ impl Engine {
             }
             // (sound, level, timing jitter in ms, gate in s, pan)
             let (kind, level, jitter, gate, pan) = match lane {
-                Lane::Kick => (synth::kick(), 0.95, 4.0, 0.5, 0.0),
-                Lane::Snare => (synth::snare(), 0.55, 8.0, 0.3, 0.05),
+                Lane::Kick => (synth::kick(&self.track.kit), 0.95, 4.0, 0.5, 0.0),
+                Lane::Snare => (synth::snare(&self.track.kit), 0.55, 8.0, 0.3, 0.05),
                 Lane::Rim => (synth::rim(), 0.5, 8.0, 0.1, 0.12),
-                Lane::Hat => (synth::hat(), 0.32, 6.0, 0.1, -0.25),
-                Lane::OpenHat => (synth::open_hat(), 0.3, 6.0, 1.0, -0.2),
+                Lane::Hat => (synth::hat(&self.track.kit), 0.32, 6.0, 0.1, -0.25),
+                Lane::OpenHat => (synth::open_hat(&self.track.kit), 0.3, 6.0, 1.0, -0.2),
                 Lane::Shaker => (synth::shaker(), 0.3, 10.0, 0.1, 0.3),
             };
             let (d, v) = self.humanize(swing, level * h.vel, jitter);
             if lane == Lane::Hat {
                 // A closed hat chokes a ringing open hat.
                 for voice in &mut self.voices {
-                    if matches!(voice.kind, Kind::OpenHat { .. }) {
+                    if matches!(voice.kind, Kind::Hat { open: true, .. }) {
                         voice.choke(d);
                     }
                 }
