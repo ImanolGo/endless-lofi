@@ -151,6 +151,8 @@ pub struct Engine {
     vinyl: Vinyl,
     ambience: Ambience,
     kit_rng: Rng,
+    /// Output gain, gliding toward the mood's `level_db`.
+    out_gain: f32,
     crunch: Crunch,
     frame: u64,
 }
@@ -210,6 +212,7 @@ impl Engine {
             vinyl: Vinyl::new(seed ^ 0xABCD),
             ambience: Ambience::new(seed ^ 0x7E87_0001),
             kit_rng: Rng::new(seed ^ 0xD8D8_0808),
+            out_gain: db_to_gain(params.level_db),
             crunch: Crunch::new(),
             frame: 0,
         };
@@ -605,9 +608,13 @@ impl Engine {
         let vin = self.vinyl.process(self.sr);
         let amb = self.ambience.process(self.sr);
         let master = 0.7;
+        // Output level per mood, after the clipper so it doesn't change the
+        // sound. It glides over ~2 s when the mood changes.
+        let target = db_to_gain(self.params.level_db);
+        self.out_gain += (target - self.out_gain) / (2.0 * self.sr);
         [
-            ((mix[0] + vin[0] + amb[0]) * master).tanh(),
-            ((mix[1] + vin[1] + amb[1]) * master).tanh(),
+            ((mix[0] + vin[0] + amb[0]) * master).tanh() * self.out_gain,
+            ((mix[1] + vin[1] + amb[1]) * master).tanh() * self.out_gain,
         ]
     }
 
@@ -1124,6 +1131,10 @@ impl Engine {
         let (d, v) = self.humanize(swing, base + accent, 10.0);
         self.play(Role::Lead, note as f32, v, d, gate, 0.15);
     }
+}
+
+fn db_to_gain(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
 }
 
 #[cfg(test)]

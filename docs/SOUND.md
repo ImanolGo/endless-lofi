@@ -84,8 +84,9 @@ Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 
 
 ## Mixing and loudness
 
-- Target **−16 LUFS integrated** for background listening, measured with `ebur128` (pure Rust, MIT) in a test that lives outside `endless-lofi-core` (for example in the xtask), so the core keeps zero dependencies, with a true-peak ceiling of −1 dBTP.
-- Each mood also gets a loudness offset (sleep −4 LU) and a gentle master compressor before the soft clipper.
+- Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).
+- Each mood has an output level (`MoodParams::level_db`, −4.0 to −4.6 dB; sleep −7.6 dB for −20 LUFS), applied after the soft clipper so it changes only the volume, and gliding over ~2 s on a mood change. They were set from the average over six seeds; songs differ by about ±1 LU (sleep a little more), and true peaks sit around −8 dBTP (sleep −11).
+- Planned: a gentle master compressor before the soft clipper, which would also narrow the spread between songs.
 
 ## How we judge sound
 
