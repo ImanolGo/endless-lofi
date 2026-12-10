@@ -30,6 +30,7 @@ fn main() -> std::io::Result<()> {
     let mut written = 0;
     // Timeline for listening notes: when each track starts, and its solos.
     let mut seen_track = 0;
+    let mut seen_prog = "";
     let mut in_solo = false;
     while written < frames {
         let st = engine.status();
@@ -37,10 +38,19 @@ fn main() -> std::io::Result<()> {
         let at = format!("{:2}:{:02}", t / 60, t % 60);
         if st.track != seen_track {
             seen_track = st.track;
+            seen_prog = st.progression;
+            let rate = if st.harmonic_rhythm > 1 {
+                " (slow)"
+            } else {
+                ""
+            };
             eprintln!(
-                "  {at} track {}: {}, {} bpm, key {}, {}",
+                "  {at} track {}: {}{rate}, {} bpm, key {}, {}",
                 st.track, st.progression, st.bpm, st.key, st.arrangement
             );
+        } else if st.progression != seen_prog {
+            seen_prog = st.progression;
+            eprintln!("  {at}   progression: {}", st.progression);
         }
         if (st.melody == "solo") != in_solo {
             in_solo = !in_solo;

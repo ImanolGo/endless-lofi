@@ -7,6 +7,7 @@
 
 use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
 use crate::fx::{saturate, Ambience, Lowpass, Reverb, Texture, Vinyl, WowFlutter};
+use crate::harmony::{Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
@@ -50,6 +51,8 @@ pub struct Status {
     pub bpm: f32,
     pub key: &'static str,
     pub progression: &'static str,
+    /// How long each written chord lasts (1 = as written, 2 = twice as long).
+    pub harmonic_rhythm: u32,
     /// Arrangement template of the current track.
     pub arrangement: &'static str,
     /// How the keys are comping right now.
@@ -70,7 +73,8 @@ struct Track {
     key: i32,
     bpm: f32,
     swing: f32,
-    prog: usize,
+    /// Chords for every half bar of the track.
+    harmony: Harmony,
     lpf_hz: f32,
     /// Instrument per `Role`, and this track's varied patch of each.
     inst: [Inst; ROLES],
@@ -94,7 +98,7 @@ pub struct Engine {
     pending_mood: Option<Mood>,
     track: Track,
     track_count: u64,
-    recent_progs: [usize; 3],
+    recent_progs: [usize; 4],
 
     bar: u32,
     step: u32,
@@ -141,7 +145,7 @@ impl Engine {
                 key: 0,
                 bpm: 80.0,
                 swing: 0.56,
-                prog: 0,
+                harmony: Harmony::empty(),
                 lpf_hz: 8000.0,
                 inst: [Inst::EPiano; ROLES],
                 patch: [Inst::EPiano.preset(); ROLES],
@@ -152,7 +156,7 @@ impl Engine {
                 solo: None,
             },
             track_count: 0,
-            recent_progs: [usize::MAX; 3],
+            recent_progs: [usize::MAX; 4],
             bar: 0,
             step: 0,
             samples_to_step: 0.0,
@@ -198,6 +202,7 @@ impl Engine {
             bpm: self.track.bpm,
             key: KEY_NAMES[self.track.key.rem_euclid(12) as usize],
             progression: self.progression().name,
+            harmonic_rhythm: self.track.harmony.rate,
             arrangement: TEMPLATES[self.track.template].name,
             comping: COMPS[self.comp_index()].name,
             melody: if self.in_solo() {
@@ -227,8 +232,10 @@ impl Engine {
         }
     }
 
+    /// The progression of the current section.
     fn progression(&self) -> &'static Progression {
-        &PROGRESSIONS[self.track.prog]
+        let section = (self.bar / BARS_PER_SECTION) as usize;
+        &PROGRESSIONS[self.track.harmony.progression(section)]
     }
 
     fn step_samples(&self) -> f64 {
@@ -241,16 +248,33 @@ impl Engine {
             self.params = m.params();
         }
         let p = self.params;
-        // Progression: avoid the last few we played.
-        let mut prog = *self.rng.pick(p.progressions);
+        // Progression: one of the mood's, avoiding the last few we played.
+        let bit = self.mood.bit();
+        let mut prog = self.pick_progression(bit);
         for _ in 0..8 {
             if !self.recent_progs.contains(&prog) {
                 break;
             }
-            prog = *self.rng.pick(p.progressions);
+            prog = self.pick_progression(bit);
         }
         self.recent_progs.rotate_right(1);
         self.recent_progs[0] = prog;
+        // Section B switches to a contrasting progression half of the time.
+        let mut prog_b = prog;
+        if self.rng.chance(0.5) {
+            for _ in 0..8 {
+                prog_b = self.pick_progression(bit);
+                if prog_b != prog {
+                    break;
+                }
+            }
+        }
+        let rate = *self.rng.pick(p.harmonic_rhythm);
+        let reharm = Reharm {
+            tritone: self.rng.chance(p.reharm),
+            approach: self.rng.chance(p.reharm),
+        };
+        let harmony = Harmony::plan(&mut self.rng, prog, prog_b, rate, reharm);
 
         // Key: usually move by a fourth or fifth, sometimes jump.
         let key = if self.track_count == 0 || self.rng.chance(0.25) {
@@ -307,7 +331,7 @@ impl Engine {
             key: key.rem_euclid(12),
             bpm: self.rng.range(p.bpm.0, p.bpm.1).round(),
             swing: self.rng.range(p.swing.0, p.swing.1),
-            prog,
+            harmony,
             lpf_hz: self.rng.range(p.master_lpf_hz.0, p.master_lpf_hz.1),
             inst,
             patch,
@@ -405,7 +429,9 @@ impl Engine {
             return;
         }
         let key = self.track.key;
-        let chord = self.current_chord();
+        let first = self.bar as usize * 2;
+        let chords = [first, first + 1].map(|slot| self.track.harmony.chord(slot));
+        let chord = chords[0];
         let scale = self.progression().scale;
         let motif = self.motif[usize::from(section == 2)];
 
@@ -419,7 +445,7 @@ impl Engine {
             };
             let target = 66 + (heat * 14.0) as i32;
             let a = melody::anchor(key, chord, target, 64, 84);
-            self.lead_line = melody::realize(&m, key, chord, scale, a, 62, 89);
+            self.lead_line = melody::realize(&m, key, chords, scale, a, 62, 89);
             return;
         }
         match FORMS[self.form].bars[in_phrase as usize] {
@@ -427,7 +453,7 @@ impl Engine {
                 let m = motif.develop(dev, &mut self.rng);
                 let a = melody::anchor(key, chord, self.lead_anchor, 67, 81);
                 self.lead_anchor = a;
-                self.lead_line = melody::realize(&m, key, chord, scale, a, 65, 86);
+                self.lead_line = melody::realize(&m, key, chords, scale, a, 65, 86);
                 self.last_call = m;
             }
             Bar::Rest if layers.has(Layers::COUNTER) => {
@@ -436,7 +462,7 @@ impl Engine {
                 let dev = *self.rng.pick(&[Dev::Repeat, Dev::Invert, Dev::Fragment]);
                 let m = self.last_call.develop(dev, &mut self.rng);
                 let a = melody::anchor(key, chord, self.lead_anchor + 7, 76, 86);
-                self.answer_line = melody::realize(&m, key, chord, scale, a, 74, 91);
+                self.answer_line = melody::realize(&m, key, chords, scale, a, 74, 91);
             }
             Bar::Rest => {}
         }
@@ -581,10 +607,30 @@ impl Engine {
         self.track.comp[usize::from(section_b)]
     }
 
+    /// Half-bar slot of the track at this step.
+    fn slot(&self) -> usize {
+        (self.bar * 2 + u32::from(self.step >= STEPS_PER_BAR / 2)) as usize
+    }
+
     fn current_chord(&self) -> theory::Chord {
-        let prog = self.progression();
-        let idx = (self.bar / self.params.bars_per_chord) as usize % prog.chords.len();
-        prog.chords[idx]
+        self.track.harmony.chord(self.slot())
+    }
+
+    /// True if a chord starts at step `s` of this bar.
+    fn chord_starts(&self, s: u32) -> bool {
+        s % (STEPS_PER_BAR / 2) == 0 && self.track.harmony.is_onset(self.slot())
+    }
+
+    /// A progression tagged for the mood `bit`, chosen uniformly.
+    fn pick_progression(&mut self, bit: u8) -> usize {
+        let n = PROGRESSIONS.iter().filter(|p| p.moods & bit != 0).count();
+        let k = self.rng.below(n);
+        PROGRESSIONS
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| p.moods & bit != 0)
+            .nth(k)
+            .map_or(0, |(i, _)| i)
     }
 
     /// Humanized delay (samples) and velocity.
@@ -681,8 +727,7 @@ impl Engine {
         let chord = self.current_chord();
         let root = theory::bass_note(self.track.key, chord) as f32;
         let beat = 60.0 / self.track.bpm;
-        let bar_start = self.bar % self.params.bars_per_chord == 0;
-        if s == 0 && bar_start {
+        if self.chord_starts(s) {
             let (d, v) = self.humanize(swing, 0.75, 5.0);
             let gate = if transition { beat * 3.5 } else { beat * 1.6 };
             self.play(Role::Bass, root, v, d, gate, 0.0);
@@ -698,14 +743,16 @@ impl Engine {
     }
 
     fn chords(&mut self, s: u32, layers: Layers, swing: f64) {
-        let bpc = self.params.bars_per_chord;
-        let chord_start = s == 0 && self.bar % bpc == 0;
+        let chord_start = self.chord_starts(s);
         let chord = self.current_chord();
         let bar_s = 4.0 * 60.0 / self.track.bpm;
         let step_s = bar_s / STEPS_PER_BAR as f32;
+        // Where the current chord started, and how long it lasts.
+        let (start, len) = self.track.harmony.span(self.slot());
+        let chord_s = len as f32 * bar_s / 2.0;
 
         if chord_start && layers.has(Layers::PAD) && self.params.pad > 0.0 {
-            let pad_gate = bar_s * bpc as f32;
+            let pad_gate = chord_s;
             let voicing = theory::voice(self.track.key, chord, 55);
             for &n in voicing.notes() {
                 let vel = 0.1 * self.params.pad;
@@ -720,7 +767,7 @@ impl Engine {
         match COMPS[self.comp_index()].comp {
             Comp::Hold => {
                 if chord_start {
-                    let gate = bar_s * bpc as f32 * 0.92;
+                    let gate = chord_s * 0.92;
                     self.strum(voicing, Pick::All, 0.32, gate, swing);
                 } else if s == 10 && layers.has(Layers::KICK) && self.rng.chance(0.3) {
                     self.strum(voicing, Pick::All, 0.22, bar_s * 0.35, swing);
@@ -730,6 +777,11 @@ impl Engine {
                 for hit in hits.iter().filter(|h| h.step == s) {
                     self.strum(voicing, hit.pick, hit.vel, hit.len * step_s, swing);
                 }
+                // A chord that changes mid-bar where the pattern has no hit
+                // still gets voiced, softly.
+                if chord_start && s != 0 && !hits.iter().any(|h| h.step == s) {
+                    self.strum(voicing, Pick::All, 0.24, 4.0 * step_s, swing);
+                }
             }
             Comp::Arp { every, updown } => {
                 if s % every != 0 {
@@ -737,7 +789,9 @@ impl Engine {
                 }
                 let notes = voicing.notes();
                 // Restart the pattern on every chord change.
-                let pos = ((self.bar % bpc) * STEPS_PER_BAR + s) / every;
+                let into =
+                    (self.slot() - start) as u32 * STEPS_PER_BAR / 2 + s % (STEPS_PER_BAR / 2);
+                let pos = into / every;
                 let i = arrange::arp_index(pos, notes.len(), updown);
                 let accent = if s % 8 == 0 { 0.27 } else { 0.22 };
                 let (d, v) = self.humanize(swing, accent, 4.0);

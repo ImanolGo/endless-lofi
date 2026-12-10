@@ -385,26 +385,27 @@ fn is_chord_tone(key: i32, chord: Chord, note: i32) -> bool {
     chord.quality.intervals().iter().any(|&iv| iv % 12 == pc)
 }
 
-/// Turn a motif into notes over `chord`, starting from `anchor` (a chord
-/// tone). Notes on the beat that clash with the chord move to the nearest
-/// chord tone, and the whole bar shifts by octaves to stay in `lo..=hi`.
+/// Turn a motif into notes over the bar's chords (one per half bar),
+/// starting from `anchor`, a tone of the first chord. Each note walks the
+/// chord scale of its half bar (see `theory::chord_scale`); notes on the
+/// beat that clash with the chord move to the nearest chord tone, and the
+/// whole bar shifts by octaves to stay in `lo..=hi`.
 pub fn realize(
     m: &Motif,
     key: i32,
-    chord: Chord,
+    chords: [Chord; 2],
     scale: &[i32],
     anchor: i32,
     lo: i32,
     hi: i32,
 ) -> Line {
     let mut line = Line::EMPTY;
-    let base = theory::snap_to_scale(anchor, key, scale);
+    let scales = chords.map(|c| theory::chord_scale(c, scale));
     for n in m.notes() {
-        let mut note = if n.degree == 0 {
-            anchor
-        } else {
-            theory::scale_walk(base, key, scale, n.degree as i32)
-        };
+        let half = usize::from(n.step >= STEPS / 2);
+        let (chord, sc) = (chords[half], scales[half].pcs());
+        let base = theory::snap_to_scale(anchor, key, sc);
+        let mut note = theory::scale_walk(base, key, sc, n.degree as i32);
         let strong = n.step % 4 == 0 || n.len >= 4;
         if strong && !is_chord_tone(key, chord, note) {
             for d in [1, -1, 2, -2] {
@@ -506,7 +507,7 @@ mod tests {
                 for &ch in &chords {
                     let a = anchor(key, ch, 74, 69, 81);
                     assert!(is_chord_tone(key, ch, a));
-                    let line = realize(&m, key, ch, MAJOR, a, 65, 86);
+                    let line = realize(&m, key, [ch, ch], MAJOR, a, 65, 86);
                     for &(step, n, _) in line.notes() {
                         assert!((65..=86).contains(&n), "{n}");
                         if step == 0 {
@@ -526,8 +527,8 @@ mod tests {
             root: 0,
             quality: Quality::Maj7,
         };
-        let a = realize(&m, 0, ch, MAJOR, 76, 65, 86);
-        let b = realize(&m.develop(Repeat, &mut rng), 0, ch, MAJOR, 76, 65, 86);
+        let a = realize(&m, 0, [ch, ch], MAJOR, 76, 65, 86);
+        let b = realize(&m.develop(Repeat, &mut rng), 0, [ch, ch], MAJOR, 76, 65, 86);
         assert_eq!(a.notes(), b.notes());
     }
 }
