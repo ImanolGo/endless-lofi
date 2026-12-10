@@ -27,7 +27,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Melody motifs: one motif per track (and one for section B), developed through phrase forms (sentence, period, call and response, echo, breathing)
 - [x] Call and response: the counter-melody answers the lead in the bars it rests
 - [x] Chord voicing variety: close, drop 2, rootless, shell and spread voicings per track, inversions and octaves chosen by voice leading, no muddy low intervals; pads always spread
-- [ ] Bass walk-ups and approach notes
+- [x] Bass lines: 9 patterns of chord degrees tagged by mood (held, breathing, pulse, two-feel, dotted, walking, pushed, syncopated, octaves), approach notes into chord changes (chromatic or dominant, per track), walk-ups into new sections
 
 **Sound, synth v1 → v2:**
 - [x] Synth voices v1: FM e-piano, pluck, pad, bass, kick, snare, hat

@@ -399,11 +399,6 @@ pub fn chord_scale(chord: Chord, scale: &[i32]) -> Scale {
     out
 }
 
-/// Bass note for a chord: the root in octave 2 (MIDI 36..47).
-pub fn bass_note(key: i32, chord: Chord) -> i32 {
-    36 + (key + chord.root).rem_euclid(12)
-}
-
 /// The nearest chord tone strictly above (`dir` > 0) or below (`dir` < 0)
 /// `prev`, within `lo..=hi`. `None` if the line has run out of range.
 pub fn next_chord_tone(

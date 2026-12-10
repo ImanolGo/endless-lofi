@@ -13,6 +13,7 @@
 //! ```
 
 pub mod arrange;
+pub mod bassline;
 pub mod drums;
 pub mod engine;
 pub mod fx;
