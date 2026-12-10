@@ -33,6 +33,7 @@ On Linux, the desktop app needs `libasound2-dev`.
 | File | Responsibility |
 |---|---|
 | `crates/endless-lofi-core/src/engine.rs` | Conductor (track and section planning, transitions), composers (chords, bass, melody, counter-melody, drums), performer (swing, humanize), mixer |
+| `src/melody.rs` | Melody: motifs and their variations, phrase forms, call and response, solo lines, realizing scale steps over a chord |
 | `src/arrange.rs` | Arrangement: layers per 4-bar phrase (templates adapted to the mood), comping styles for the keys |
 | `src/mood.rs` | `Mood` enum and the per-mood parameter ranges (keep in sync with `docs/MOODS.md`) |
 | `src/theory.rs` | Chord qualities, progression library, voicing, scales |

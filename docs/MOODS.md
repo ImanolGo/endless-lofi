@@ -2,13 +2,15 @@
 
 These are design heuristics, not clinical claims. Source of truth in code: `crates/endless-lofi-core/src/mood.rs`.
 
-| Mood | Tempo (BPM) | Swing | Master LPF | Drums | Melody density | Chord rate | Pad | Progressions | Comping | Counter-melody |
-|---|---|---|---|---|---|---|---|---|---|---|
-| focus | 70–85 | 0.55–0.60 | 6.5–9 kHz | yes | low (0.30) | 1 bar | light | ii-V-I-vi, I-vi-ii-V, IV-iii-ii-I, IV-ivm-iii-vi, dorian vamp | held, charleston, broken, half notes, quarter arp | 50% of tracks |
-| work | 80–92 | 0.54–0.60 | 8–11 kHz | yes | medium (0.45) | 1 bar | very light | major-key family | charleston, push, broken, 8th arp, off-beat stabs | 60% |
-| energize | 90–106 | 0.52–0.57 | 10–14 kHz | busier hats | higher (0.55) | 1 bar | none | brighter + i-bVII-bVI-V | charleston, push, 8th arp, off-beat stabs | 70% |
-| relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | 1 bar | strong | lush major, dorian, lydian | held, broken, half notes, quarter arp | 60% |
-| sleep | 55–65 | 0.50–0.55 | 3–4.5 kHz | none | very low (0.10) | 2 bars | full, always on | dorian vamp, lydian float | held, half notes, quarter arp | 40% |
+| Mood | Tempo (BPM) | Swing | Master LPF | Drums | Melody density | Chord rate | Pad | Progressions | Comping | Counter-melody | Solo |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| focus | 70–85 | 0.55–0.60 | 6.5–9 kHz | yes | low (0.30) | 1 bar | light | ii-V-I-vi, I-vi-ii-V, IV-iii-ii-I, IV-ivm-iii-vi, dorian vamp | held, charleston, broken, half notes, quarter arp | 50% of tracks | 30% of tracks |
+| work | 80–92 | 0.54–0.60 | 8–11 kHz | yes | medium (0.45) | 1 bar | very light | major-key family | charleston, push, broken, 8th arp, off-beat stabs | 60% | 35% |
+| energize | 90–106 | 0.52–0.57 | 10–14 kHz | busier hats | higher (0.55) | 1 bar | none | brighter + i-bVII-bVI-V | charleston, push, 8th arp, off-beat stabs | 70% | 50% |
+| relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | 1 bar | strong | lush major, dorian, lydian | held, broken, half notes, quarter arp | 60% | 30% |
+| sleep | 55–65 | 0.50–0.55 | 3–4.5 kHz | none | very low (0.10) | 2 bars | full, always on | dorian vamp, lydian float | held, half notes, quarter arp | 40% | never |
+
+Melody density sets how many notes the track's motif has (about density × 13 per bar: 1–2 in sleep, 6–7 in energize). On its own the lead rests in some bars more often in calm moods; with a counter-melody playing, two thirds of phrases use a form with rests, so the counter can answer. A solo takes over section B or the last section: the counter steps aside and the lead plays for 8 bars.
 
 Each track also picks an ensemble from the mood's instrument pools (`keys`, `leads`, `pads`, `basses` in `mood.rs`). The counter-melody comes from the lead pool but never repeats the lead instrument:
 

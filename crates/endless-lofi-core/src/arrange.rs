@@ -162,6 +162,14 @@ pub fn plan(rng: &mut Rng, p: &MoodParams) -> (usize, [Layers; PHRASES]) {
     (t, out)
 }
 
+/// Turn `section` (0..4) into a solo: the lead plays both phrases and the
+/// counter-melody steps aside.
+pub fn add_solo(plan: &mut [Layers; PHRASES], section: usize) {
+    for l in &mut plan[section * 2..section * 2 + 2] {
+        l.0 = (l.0 | L) & !C;
+    }
+}
+
 /// Which chord tones a comping hit plays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pick {

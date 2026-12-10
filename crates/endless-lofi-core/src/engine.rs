@@ -7,6 +7,7 @@
 
 use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
 use crate::fx::{saturate, Ambience, Lowpass, Reverb, Texture, Vinyl, WowFlutter};
+use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
 use crate::synth::{self, Bus, Inst, Kind, Patch, Voice};
@@ -25,6 +26,8 @@ const KICK_PATTERNS: &[&[u32]] = &[
     &[0, 8, 11],
     &[0, 6, 10, 13],
 ];
+/// How busy each bar of an 8-bar solo is: it builds, peaks, and settles.
+const SOLO_HEAT: [f32; 8] = [0.2, 0.35, 0.45, 0.6, 0.7, 0.9, 0.8, 0.4];
 const KEY_NAMES: [&str; 12] = [
     "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B",
 ];
@@ -51,6 +54,8 @@ pub struct Status {
     pub arrangement: &'static str,
     /// How the keys are comping right now.
     pub comping: &'static str,
+    /// Phrase form of the melody right now, or "solo".
+    pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
     pub instruments: [&'static str; ROLES],
     /// Target level of each background texture (0 = off), in
@@ -77,6 +82,8 @@ struct Track {
     plan: [Layers; PHRASES],
     /// Indices into `arrange::COMPS`: for most sections, and for section B.
     comp: [usize; 2],
+    /// Section where the lead takes a solo, if any.
+    solo: Option<u32>,
 }
 
 pub struct Engine {
@@ -93,8 +100,17 @@ pub struct Engine {
     step: u32,
     samples_to_step: f64,
 
-    melody_prev: i32,
-    melody_rhythm: [bool; 8],
+    /// The track's motif, and a contrasting one for section B.
+    motif: [Motif; 2],
+    /// Index into `melody::FORMS` for the current phrase.
+    form: usize,
+    /// Chord tone the lead's current bar is anchored on.
+    lead_anchor: i32,
+    /// The motif as the lead last played it, for the counter to answer.
+    last_call: Motif,
+    /// This bar's notes for the lead, and for the counter when it answers.
+    lead_line: Line,
+    answer_line: Line,
     counter_prev: i32,
     counter_dir: i32,
     counter_rhythm: [bool; 8],
@@ -133,14 +149,19 @@ impl Engine {
                 template: 0,
                 plan: [Layers::default(); PHRASES],
                 comp: [0; 2],
+                solo: None,
             },
             track_count: 0,
             recent_progs: [usize::MAX; 3],
             bar: 0,
             step: 0,
             samples_to_step: 0.0,
-            melody_prev: 72,
-            melody_rhythm: [false; 8],
+            motif: [Motif::EMPTY; 2],
+            form: 0,
+            lead_anchor: 74,
+            last_call: Motif::EMPTY,
+            lead_line: Line::EMPTY,
+            answer_line: Line::EMPTY,
             counter_prev: 79,
             counter_dir: 1,
             counter_rhythm: [false; 8],
@@ -179,6 +200,11 @@ impl Engine {
             progression: self.progression().name,
             arrangement: TEMPLATES[self.track.template].name,
             comping: COMPS[self.comp_index()].name,
+            melody: if self.in_solo() {
+                "solo"
+            } else {
+                FORMS[self.form].name
+            },
             instruments: self.track.inst.map(Inst::name),
             textures: Texture::ALL.map(|t| self.ambience.target(t)),
             track: self.track_count,
@@ -233,7 +259,14 @@ impl Engine {
             self.track.key + if self.rng.chance(0.5) { 5 } else { 7 }
         };
 
-        let (template, plan) = arrange::plan(&mut self.rng, &p);
+        let (template, mut plan) = arrange::plan(&mut self.rng, &p);
+        let solo = if self.rng.chance(p.solo) {
+            let section = 2 + self.rng.below(2);
+            arrange::add_solo(&mut plan, section);
+            Some(section as u32)
+        } else {
+            None
+        };
 
         // Ensemble: one instrument per role, and a counter-melody voice
         // that differs from the lead.
@@ -282,15 +315,17 @@ impl Engine {
             template,
             plan,
             comp: [comp_a, comp_b],
+            solo,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
         self.reverb.feedback = self.rng.range(0.78, 0.86);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience.new_track(p.textures);
+        let n = self.motif_notes(1.0);
+        self.motif[0] = Motif::generate(&mut self.rng, n);
         self.track_count += 1;
         self.bar = 0;
-        self.new_section_rhythm();
     }
 
     /// A comping style from the mood's list. Short-lived instruments (muted
@@ -312,21 +347,98 @@ impl Engine {
         c
     }
 
-    fn new_section_rhythm(&mut self) {
-        let density = self.params.melody_density
-            * match self.bar / BARS_PER_SECTION {
-                2 => 0.5,
-                3 => 1.25,
-                _ => 1.0,
-            };
-        for slot in 0..8 {
-            // Favor downbeats a little.
-            let bias = if slot % 2 == 0 { 1.2 } else { 0.8 };
-            self.melody_rhythm[slot] = self.rng.chance((density * bias * 1.6).min(0.9));
+    /// About how many notes a motif has: the mood's melody density, scaled.
+    fn motif_notes(&mut self, scale: f32) -> usize {
+        let n = self.params.melody_density * 12.8 * scale + self.rng.range(-0.8, 0.8);
+        n.round().clamp(1.0, 7.0) as usize
+    }
+
+    fn new_section(&mut self) {
+        if self.bar / BARS_PER_SECTION == 2 {
+            // Section B gets its own, sparser motif.
+            let n = self.motif_notes(0.7);
+            self.motif[1] = Motif::generate(&mut self.rng, n);
         }
         for slot in 0..8 {
             let p = if slot % 2 == 0 { 0.55 } else { 0.35 };
             self.counter_rhythm[slot] = self.rng.chance(p);
+        }
+    }
+
+    fn in_solo(&self) -> bool {
+        self.track.solo == Some(self.bar / BARS_PER_SECTION)
+    }
+
+    /// A phrase form. With a counter-melody to talk to, the lead mostly
+    /// leaves room for answers; alone, the calmer moods rest more often.
+    fn pick_form(&mut self, layers: Layers) -> usize {
+        let answering = if layers.has(Layers::LEAD | Layers::COUNTER) {
+            0.65
+        } else {
+            (0.6 - self.params.melody_density).clamp(0.2, 0.5)
+        };
+        if self.rng.chance(answering) {
+            FIRST_ANSWERING_FORM + self.rng.below(FORMS.len() - FIRST_ANSWERING_FORM)
+        } else {
+            self.rng.below(FIRST_ANSWERING_FORM)
+        }
+    }
+
+    /// Write this bar's lead line, and the counter's answer if the lead
+    /// rests while the counter plays.
+    fn compose_bar(&mut self) {
+        self.lead_line = Line::EMPTY;
+        self.answer_line = Line::EMPTY;
+        if self.bar >= TRACK_BARS - 1 {
+            return;
+        }
+        let layers = self.layers();
+        let in_phrase = self.bar % arrange::BARS_PER_PHRASE;
+        let section = self.bar / BARS_PER_SECTION;
+        let solo = self.in_solo();
+        if in_phrase == 0 {
+            self.form = self.pick_form(layers);
+            // Each phrase starts from a new place in the register.
+            self.lead_anchor = 69 + self.rng.below(9) as i32;
+        }
+        if !layers.has(Layers::LEAD) {
+            return;
+        }
+        let key = self.track.key;
+        let chord = self.current_chord();
+        let scale = self.progression().scale;
+        let motif = self.motif[usize::from(section == 2)];
+
+        if solo {
+            let i = (self.bar % BARS_PER_SECTION) as usize;
+            let heat = SOLO_HEAT[i];
+            let m = if i == BARS_PER_SECTION as usize - 1 {
+                motif.develop(Dev::Cadence, &mut self.rng)
+            } else {
+                Motif::solo(&motif, &mut self.rng, heat)
+            };
+            let target = 66 + (heat * 14.0) as i32;
+            let a = melody::anchor(key, chord, target, 64, 84);
+            self.lead_line = melody::realize(&m, key, chord, scale, a, 62, 89);
+            return;
+        }
+        match FORMS[self.form].bars[in_phrase as usize] {
+            Bar::Play(dev) => {
+                let m = motif.develop(dev, &mut self.rng);
+                let a = melody::anchor(key, chord, self.lead_anchor, 67, 81);
+                self.lead_anchor = a;
+                self.lead_line = melody::realize(&m, key, chord, scale, a, 65, 86);
+                self.last_call = m;
+            }
+            Bar::Rest if layers.has(Layers::COUNTER) => {
+                // Echo the call in the counter's register: as it was,
+                // upside down, or just its opening.
+                let dev = *self.rng.pick(&[Dev::Repeat, Dev::Invert, Dev::Fragment]);
+                let m = self.last_call.develop(dev, &mut self.rng);
+                let a = melody::anchor(key, chord, self.lead_anchor + 7, 76, 86);
+                self.answer_line = melody::realize(&m, key, chord, scale, a, 74, 91);
+            }
+            Bar::Rest => {}
         }
     }
 
@@ -447,20 +559,14 @@ impl Engine {
     fn on_bar(&mut self) {
         if self.bar >= TRACK_BARS {
             self.new_track();
-            return;
-        }
-        if self.pending_mood.is_some() && self.bar < TRACK_BARS - 1 {
+        } else if self.pending_mood.is_some() && self.bar < TRACK_BARS - 1 {
             // Jump to the transition bar so a mood change happens within a bar.
             self.bar = TRACK_BARS - 1;
-            return;
         }
         if self.bar % BARS_PER_SECTION == 0 {
-            self.new_section_rhythm();
-        } else if self.bar % 4 == 3 {
-            // Small variation at the end of each 4-bar phrase.
-            let i = self.rng.below(8);
-            self.melody_rhythm[i] = !self.melody_rhythm[i];
+            self.new_section();
         }
+        self.compose_bar();
     }
 
     /// Layers playing in the current 4-bar phrase.
@@ -661,11 +767,30 @@ impl Engine {
     /// A quieter, higher line on the other melodic voice. When the lead
     /// plays, it only answers in the lead's rests (call and response).
     fn counter(&mut self, s: u32, layers: Layers, swing: f64) {
+        let step_s = 15.0 / self.track.bpm;
+        if !self.answer_line.is_empty() {
+            // Answering the lead's call.
+            if let Some((note, len)) = self.answer_line.at(s) {
+                self.counter_prev = note;
+                let (d, v) = self.humanize(swing, 0.26, 10.0);
+                self.play(Role::Counter, note as f32, v, d, step_s * len as f32, -0.3);
+            }
+            return;
+        }
+        let in_phrase = (self.bar % arrange::BARS_PER_PHRASE) as usize;
+        if layers.has(Layers::LEAD)
+            && !self.in_solo()
+            && self.form >= FIRST_ANSWERING_FORM
+            && matches!(FORMS[self.form].bars[in_phrase], Bar::Play(_))
+        {
+            // Listening while the lead makes its call.
+            return;
+        }
         let slot = (s / 2) as usize;
         if s % 2 != 0 || !self.counter_rhythm[slot] {
             return;
         }
-        if layers.has(Layers::LEAD) && self.melody_rhythm[slot] {
+        if self.lead_line.at(s).is_some() || self.lead_line.at(s + 1).is_some() {
             return;
         }
         let key = self.track.key;
@@ -693,53 +818,21 @@ impl Engine {
         }
         self.counter_prev = note;
 
-        let step_s = 15.0 / self.track.bpm;
         let gate = step_s * *self.rng.pick(&[2.0, 3.0, 4.0]);
         let (d, v) = self.humanize(swing, 0.24, 10.0);
         self.play(Role::Counter, note as f32, v, d, gate, -0.3);
     }
 
     fn melody(&mut self, s: u32, swing: f64) {
-        if s % 2 != 0 || !self.melody_rhythm[(s / 2) as usize] {
+        let Some((note, len)) = self.lead_line.at(s) else {
             return;
-        }
-        let key = self.track.key;
-        let chord = self.current_chord();
-        let scale = self.progression().scale;
-        let prev = self.melody_prev;
-
-        let note = if self.rng.chance(0.55) {
-            // Nearest chord tone (in the melody register) to the previous note.
-            let mut best = prev;
-            let mut best_d = i32::MAX;
-            for &iv in chord.quality.intervals() {
-                let pc = (key + chord.root + iv).rem_euclid(12);
-                for oct in [60, 72, 84] {
-                    let n = oct + pc;
-                    let d = (n - prev).abs() + if n == prev { 3 } else { 0 };
-                    if (65..=86).contains(&n) && d < best_d {
-                        best = n;
-                        best_d = d;
-                    }
-                }
-            }
-            best
-        } else {
-            let step = *self.rng.pick(&[-2, -1, 1, 2, 3, -3]);
-            theory::snap_to_scale(prev + step, key, scale)
         };
-        let note = if note > 86 {
-            note - 12
-        } else if note < 65 {
-            note + 12
-        } else {
-            note
-        };
-        self.melody_prev = note;
-
         let step_s = 15.0 / self.track.bpm;
-        let gate = step_s * *self.rng.pick(&[1.5, 2.0, 3.0, 4.0]);
-        let (d, v) = self.humanize(swing, 0.38, 10.0);
+        // Slightly legato, with a small accent on the beat; solos lean in.
+        let gate = step_s * (len as f32 + 0.3);
+        let base = if self.in_solo() { 0.42 } else { 0.38 };
+        let accent = if s % 4 == 0 { 0.04 } else { 0.0 };
+        let (d, v) = self.humanize(swing, base + accent, 10.0);
         self.play(Role::Lead, note as f32, v, d, gate, 0.15);
     }
 }

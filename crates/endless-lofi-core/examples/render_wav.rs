@@ -28,7 +28,24 @@ fn main() -> std::io::Result<()> {
 
     let mut buf = vec![0.0f32; 1024 * 2];
     let mut written = 0;
+    // Timeline for listening notes: when each track starts, and its solos.
+    let mut seen_track = 0;
+    let mut in_solo = false;
     while written < frames {
+        let st = engine.status();
+        let t = written / sr;
+        let at = format!("{:2}:{:02}", t / 60, t % 60);
+        if st.track != seen_track {
+            seen_track = st.track;
+            eprintln!(
+                "  {at} track {}: {}, {} bpm, key {}, {}",
+                st.track, st.progression, st.bpm, st.key, st.arrangement
+            );
+        }
+        if (st.melody == "solo") != in_solo {
+            in_solo = !in_solo;
+            eprintln!("  {at}   solo {}", if in_solo { "starts" } else { "ends" });
+        }
         let n = (frames - written).min(1024) as usize;
         engine.render(&mut buf[..n * 2]);
         for &s in &buf[..n * 2] {
