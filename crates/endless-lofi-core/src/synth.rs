@@ -441,6 +441,24 @@ pub enum Kind {
         hp: f32,
         prev: f32,
     },
+    /// Open hat: the closed hat's noise with a long tail, cut short (choked)
+    /// when its gate ends.
+    OpenHat {
+        hp: f32,
+        prev: f32,
+        lp: f32,
+    },
+    /// Rimshot / side stick: a click and two short wooden tones.
+    Rim {
+        phases: [f32; 2],
+        hp: f32,
+        prev: f32,
+    },
+    /// Shaker: band-passed noise with a soft attack.
+    Shaker {
+        lp: f32,
+        hp: f32,
+    },
 }
 
 impl Kind {
@@ -557,6 +575,12 @@ impl Voice {
 
     pub fn is_done(&self) -> bool {
         self.done
+    }
+
+    /// End the note `after` samples from now (an open hat choked by the
+    /// next closed hat). Never lengthens it.
+    pub fn choke(&mut self, after: i64) {
+        self.gate = self.gate.min(self.t + after);
     }
 
     /// Render one sample at sample rate `sr`.
@@ -770,6 +794,49 @@ impl Voice {
                 }
                 *hp * env * vel
             }
+            Kind::OpenHat { hp, prev, lp } => {
+                let n = self.noise.bipolar();
+                *hp = 0.45 * (*hp + n - *prev);
+                *prev = n;
+                // Take the harshest top off so the long tail stays soft.
+                *lp += 0.6 * (*hp - *lp);
+                let env = (-ts / 0.32).exp() * release(0.015);
+                if env < 1e-4 {
+                    self.done = true;
+                }
+                *lp * env * vel
+            }
+            Kind::Rim { phases, hp, prev } => {
+                let click = if ts < 0.002 {
+                    self.noise.bipolar() * (1.0 - ts / 0.002)
+                } else {
+                    0.0
+                };
+                let tone = (phases[0] * TAU).sin() * 0.6 + (phases[1] * TAU).sin() * 0.4;
+                phases[0] = (phases[0] + 1720.0 / sr).fract();
+                phases[1] = (phases[1] + 830.0 / sr).fract();
+                let env = (-ts / 0.022).exp();
+                if env < 1e-4 {
+                    self.done = true;
+                }
+                let x = click * 0.5 + tone * env;
+                // Gentle high-pass to keep it woody, not boomy.
+                *hp = 0.9 * (*hp + x - *prev);
+                *prev = x;
+                *hp * vel
+            }
+            Kind::Shaker { lp, hp } => {
+                let n = self.noise.bipolar();
+                // Band-pass around 5–9 kHz.
+                *lp += 0.7 * (n - *lp);
+                *hp += 0.35 * (*lp - *hp);
+                let attack = (ts / 0.008).min(1.0);
+                let env = attack * (-ts / 0.05).exp();
+                if ts > 0.05 && env < 1e-4 {
+                    self.done = true;
+                }
+                (*lp - *hp) * env * vel
+            }
         };
         if !out.is_finite() {
             self.done = true;
@@ -791,6 +858,23 @@ pub fn snare() -> Kind {
 }
 pub fn hat() -> Kind {
     Kind::Hat { hp: 0.0, prev: 0.0 }
+}
+pub fn open_hat() -> Kind {
+    Kind::OpenHat {
+        hp: 0.0,
+        prev: 0.0,
+        lp: 0.0,
+    }
+}
+pub fn rim() -> Kind {
+    Kind::Rim {
+        phases: [0.0; 2],
+        hp: 0.0,
+        prev: 0.0,
+    }
+}
+pub fn shaker() -> Kind {
+    Kind::Shaker { lp: 0.0, hp: 0.0 }
 }
 
 #[cfg(test)]
@@ -979,5 +1063,49 @@ mod tests {
                 assert!(d.abs() < 3.0, "{inst:?} is {d:+.1} dB off {:?}", group[0]);
             }
         }
+    }
+
+    /// Every drum voice ends by itself, and the new ones (rim, open hat,
+    /// shaker) sit between the closed hat and the snare in level.
+    #[test]
+    fn drum_voices_end_and_sit_in_the_kit() {
+        let sr = 44_100.0;
+        let play = |name: &str, kind: Kind, gate_s: f32| {
+            let gate = (gate_s * sr) as i64;
+            let mut v = Voice::new(kind, Bus::Drums, 0.0, 0.8, 0, gate, 0.0, 1.0, 11);
+            let x: Vec<f32> = (0..(3.0 * sr) as usize).map(|_| v.tick(sr)).collect();
+            assert!(v.is_done(), "{name} rings past 3 s");
+            let peak = x.iter().fold(0f32, |m, s| m.max(s.abs()));
+            let n = (0.1 * sr) as usize;
+            let rms = (x[..n].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt();
+            eprintln!(
+                "{name}: peak {peak:.2}, rms(100 ms) {:.1} dB",
+                20.0 * rms.log10()
+            );
+            (peak, rms)
+        };
+        play("kick", kick(), 0.5);
+        let (snare_peak, snare) = play("snare", snare(), 0.3);
+        let (_, hat) = play("hat", hat(), 0.1);
+        let new = [
+            ("rim", rim(), 0.1),
+            ("open hat", open_hat(), 1.0),
+            ("shaker", shaker(), 0.1),
+        ];
+        for (name, kind, gate) in new {
+            let (peak, rms) = play(name, kind, gate);
+            assert!(peak < snare_peak, "{name} peaks above the snare");
+            assert!(rms > hat * 0.25 && rms < snare * 2.0, "{name}: rms {rms}");
+        }
+        // A choked open hat stops quickly.
+        let mut v = Voice::new(open_hat(), Bus::Drums, 0.0, 0.8, 0, 44_100, 0.0, 1.0, 11);
+        for _ in 0..4410 {
+            v.tick(sr);
+        }
+        v.choke(0);
+        for _ in 0..(0.2 * sr) as usize {
+            v.tick(sr);
+        }
+        assert!(v.is_done());
     }
 }
