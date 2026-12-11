@@ -282,7 +282,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | # | Step | Sound change | Depends on | Why here | Status |
 |---|---|---|---|---|---|
 | 1 | T0 audit columns, variety report | no | | Everything after is measured with it | done (#49) |
-| 2 | M1 dark keys, shaped noise | yes | 1 | The largest measured gap; mostly filters | done (M1 PR) |
+| 2 | M1 dark keys, shaped noise | yes | 1 | The largest measured gap; mostly filters | done (#50) |
 | 3 | P1 played chords and phrases | yes | | The largest "MIDI" tell; small code | |
 | 4 | M2 width | yes | 1 | The second measured gap | |
 | 5 | M3 glue and breathing noise | yes | 2 | Needs the noise moved first | |
