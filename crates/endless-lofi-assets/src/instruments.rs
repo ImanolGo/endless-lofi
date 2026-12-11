@@ -350,20 +350,28 @@ mod tests {
         let names: Vec<&str> = all.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(
             names,
-            ["wurlitzer", "upright piano", "upright bass", "vibraphone"]
+            [
+                "wurlitzer",
+                "upright piano",
+                "upright bass",
+                "vibraphone",
+                "nylon guitar"
+            ]
         );
         for ins in &all {
             let bass = ins.replaces == "round bass";
             assert!(
-                bass || ins.replaces == "e-piano" || ins.replaces == "vibraphone",
+                bass || ["e-piano", "vibraphone", "nylon pluck"].contains(&ins.replaces.as_str()),
                 "{}",
                 ins.replaces
             );
-            assert_eq!(ins.layers.len(), 2, "{}: two layers", ins.name);
+            // Two layers, but the guitar source has only one.
+            let layers = if ins.replaces == "nylon pluck" { 1 } else { 2 };
+            assert_eq!(ins.layers.len(), layers, "{}", ins.name);
             // Every key from A1 to C7 (the EP200's range; for the bass, C1 to
             // C4) has a zone in every layer; others use the nearest one.
             let keys = if bass { 24..=60 } else { 33..=96 };
-            for layer in 0..2 {
+            for layer in 0..layers as u8 {
                 for key in keys.clone() {
                     assert!(
                         ins.zones
