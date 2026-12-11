@@ -348,10 +348,17 @@ mod tests {
     fn the_default_instruments_cover_the_keyboard() {
         let all = default_instruments();
         let names: Vec<&str> = all.iter().map(|i| i.name.as_str()).collect();
-        assert_eq!(names, ["wurlitzer", "upright piano", "upright bass"]);
+        assert_eq!(
+            names,
+            ["wurlitzer", "upright piano", "upright bass", "vibraphone"]
+        );
         for ins in &all {
             let bass = ins.replaces == "round bass";
-            assert!(bass || ins.replaces == "e-piano", "{}", ins.replaces);
+            assert!(
+                bass || ins.replaces == "e-piano" || ins.replaces == "vibraphone",
+                "{}",
+                ins.replaces
+            );
             assert_eq!(ins.layers.len(), 2, "{}: two layers", ins.name);
             // Every key from A1 to C7 (the EP200's range; for the bass, C1 to
             // C4) has a zone in every layer; others use the nearest one.
