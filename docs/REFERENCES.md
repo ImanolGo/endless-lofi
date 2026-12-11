@@ -36,6 +36,7 @@ Sources behind the design decisions in this repo. Licenses and numbers were chec
 
 ## Datasets (ML.md)
 
+- Groove MIDI Dataset (CC BY 4.0), used for the groove templates: J. Gillick, A. Roberts, J. Engel, D. Eck, D. Bamman, "Learning to Groove with Inverse Sequence Transformations", ICML 2019. https://magenta.tensorflow.org/datasets/groove · https://arxiv.org/abs/1905.06118
 - Hooktheory annotations via SheetSage (CC BY-NC-SA 3.0). https://github.com/chrisdonahue/sheetsage · https://arxiv.org/html/2212.01884.pdf
 - Lakh MIDI Dataset. https://colinraffel.com/projects/lmd/
 - EMOPIA (ISMIR 2021). https://archives.ismir.net/ismir2021/paper/000039.pdf · https://arxiv.org/pdf/2108.01374

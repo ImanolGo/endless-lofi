@@ -10,7 +10,7 @@ The rule-based composer is the product. This document follows [PLAN.md](PLAN.md)
 
 ## Where data helps: tables
 
-1. **Groove** (S2, second half). The Groove MIDI Dataset (CC BY 4.0) has human drum performances with microtiming and velocity. `cargo xtask groove` will read it from `training/data/` (never committed), extract per-instrument offset and velocity templates for hip-hop and soul grooves at 60–100 bpm, and write them as `const` tables into `drums.rs`, credited in `CREDITS.md`, `docs/ASSETS.md` and `docs/REFERENCES.md`.
+1. **Groove** (S2, second half). The Groove MIDI Dataset (CC BY 4.0) has human drum performances with microtiming and velocity. `cargo xtask groove` reads it from `training/data/gmd` (never committed) and writes 58 templates (hip-hop, soul and funk beats at 60–100 bpm) as a `const` table, `groove_table.rs`: per step, a velocity and a timing push for the kick, snare and hats. Details in docs/ASSETS.md.
 2. **Harmony** (S6, optional). Chordonomicon (MIT) gives chord-transition counts. Filtered for jazz, soul and R&B, they can weight or extend `theory::PROGRESSIONS`.
 
 ## Later, only if needed

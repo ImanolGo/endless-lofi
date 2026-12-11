@@ -85,7 +85,7 @@ Every PR here changes the sound, so each one follows rule 6 and the listening wo
 - Replace `humanize` for drums with a per-track `Feel`: kick on the grid; hats swung 54 to 62% with their own offset; snare a fixed 10 to 25 ms late (or early, per track); bass a few ms behind the kick. Keep random jitter at ±2 ms.
 - Velocity templates per lane: hat accents on the beat with off-beats at 40 to 60%, ghost snares near 0.25, beat 1 strongest.
 - Fix the always-late `jitter.abs()` for the pitched parts too.
-- Then add `cargo xtask groove`: read the Groove MIDI Dataset from `training/data/` (never committed), write a `const` table of templates into `drums.rs`, and credit it in `CREDITS.md`, `docs/ASSETS.md` and `docs/REFERENCES.md`.
+- Then add `cargo xtask groove`: read the Groove MIDI Dataset from `training/data/` (never committed), write a `const` table of templates into `drums.rs`, and credit it in `CREDITS.md`, `docs/ASSETS.md` and `docs/REFERENCES.md`. As built: 58 templates in `groove_table.rs` (hip-hop, soul and funk). The dataset's hip-hop is played nearly straight, so the templates don't replace the moods' swing and snare lateness; they add per-step velocities and pushes on top (docs/ASSETS.md).
 - **Target:** tests that a track's snare offset is constant within the track and that hat velocities are not uniform.
 
 ### S3. Sampler and a drum kit (done, #24)
@@ -198,7 +198,7 @@ Drop the claim "non-repeating" and say "always changing" instead.
 | 9 | Desktop app | no | 7 | **next** |
 | 10 | Android app | no | 6 | open |
 | 11 | README, demo video | no | 7 | open |
-| 12 | S2 tables from Groove MIDI, S6 harmony tables | yes | 3 | open |
+| 12 | S2 tables from Groove MIDI, S6 harmony tables | yes | 3 | S2 tables in review; S6 open |
 
 PRs 6 and 7 do not change the sound, so they can proceed while a sound PR waits for a listening pass. In the PR that makes each change real, update this table, the checkbox in `docs/ROADMAP.md`, and whichever of `docs/ARCHITECTURE.md`, `docs/SOUND.md`, `docs/MOODS.md`, `docs/ML.md` and `docs/REFERENCES.md` it touches.
 

@@ -13,6 +13,7 @@ use crate::fx::{
     drive, Ambience, Biquad, Compressor, Crunch, Delay, Ducker, Limiter, Lowpass, Reverb, Texture,
     Vinyl, WowFlutter,
 };
+use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
@@ -341,6 +342,8 @@ pub struct Engine {
     sampled_force: Option<bool>,
     /// Overrides each track's `resample` (`force_resample`).
     resample_force: Option<u8>,
+    /// `Some(false)`: no drummer's template (`force_groove`).
+    groove_force: Option<bool>,
 
     duck: Ducker,
     lpf: Lowpass,
@@ -437,6 +440,7 @@ impl Engine {
             bank: SampleBank::new(),
             sampled_force: None,
             resample_force: None,
+            groove_force: None,
             voice_seed: seed.wrapping_mul(31),
             duck: Ducker::new(),
             lpf: Lowpass::new(sample_rate, 8000.0),
@@ -567,6 +571,21 @@ impl Engine {
     /// way.
     pub fn force_resample(&mut self, semitones: Option<u8>) {
         self.resample_force = semitones;
+    }
+
+    /// Play the drums with each track's drummer template (`None` or
+    /// `Some(true)`, the default) or with the hand-written feel alone
+    /// (`Some(false)`). For A/B listening: the notes are the same.
+    pub fn force_groove(&mut self, force: Option<bool>) {
+        self.groove_force = force;
+    }
+
+    /// The id of the drummer's template this track plays with, if any.
+    pub fn drummer(&self) -> Option<&'static str> {
+        if self.groove_force == Some(false) {
+            return None;
+        }
+        self.track.feel.groove.map(|g| g.id)
     }
 
     /// Semitones the sampled keys part is "resampled" by on this track, 0
@@ -988,6 +1007,9 @@ impl Engine {
         self.duck.release = self.kit_rng.range(p.duck_release.0, p.duck_release.1);
         // The feel comes from the kit stream too, so a seed's notes stay put.
         self.track.feel = Feel::roll(&mut self.kit_rng, &p.feel);
+        // A drummer's template, hashed so the streams above don't move.
+        let pick = hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x8CB9_2BA7_2F3D_8DD7));
+        self.track.feel.groove = groove::pick(p.groove, (pick * 65_536.0) as u32);
         // Sampled kit or 808, which kit, and ±1 semitone of tuning. Always
         // drawn, so loading samples never changes what follows.
         self.track.use_808 = self.kit_rng.chance(p.kit_808);
@@ -1607,7 +1629,10 @@ impl Engine {
     }
 
     fn drums(&mut self, s: u32, layers: Layers) {
-        let feel = self.track.feel;
+        let mut feel = self.track.feel;
+        if self.groove_force == Some(false) {
+            feel.groove = None;
+        }
         let step_len = self.step_samples();
         let pattern = &PATTERNS[self.groove()];
         let b = usize::from(self.section().is_b());
@@ -2045,7 +2070,17 @@ mod tests {
 
     /// The drum hits of the first track of `mood` from `seed`.
     fn first_track_hits(mood: Mood, seed: u64) -> (Engine, Vec<LoggedHit>) {
+        first_track_hits_with(mood, seed, None)
+    }
+
+    /// The first track's drum hits, with `force_groove(groove)`.
+    fn first_track_hits_with(
+        mood: Mood,
+        seed: u64,
+        groove: Option<bool>,
+    ) -> (Engine, Vec<LoggedHit>) {
         let mut e = Engine::new(22_050.0, seed, mood);
+        e.force_groove(groove);
         let mut buf = vec![0.0; 128];
         loop {
             let before = e.hit_log.len();
@@ -2070,30 +2105,34 @@ mod tests {
             let feel = Engine::new(22_050.0, seed, mood).track.feel;
             let (_, hits) = first_track_hits(mood, seed);
             let ms = |d: i64| d as f32 / 22.05 - LOOKAHEAD_MS;
-            let snares: Vec<f32> = hits
+            assert!(feel.groove.is_some(), "{mood:?}: no drummer's template");
+            let snares: Vec<(f32, f32)> = hits
                 .iter()
                 .filter(|h| matches!(h.0, Lane::Snare | Lane::Rim) && h.2 % 2 == 0)
-                .map(|h| ms(h.3))
+                .map(|h| (ms(h.3), feel.timing(h.0, h.2).1))
                 .collect();
             assert!(snares.len() > 10, "{mood:?}: {} snares", snares.len());
-            for off in &snares {
-                // The track's offset, give or take the ±2 ms jitter.
+            for (off, want) in &snares {
+                // The track's offset plus the template's push on that
+                // step, give or take the ±2 ms jitter.
                 assert!(
-                    (off - feel.snare_ms).abs() <= DRUM_JITTER_MS + 0.1,
-                    "{mood:?}: {off} vs {}",
-                    feel.snare_ms
+                    (off - want).abs() <= DRUM_JITTER_MS + 0.1,
+                    "{mood:?}: {off} vs {want}"
                 );
+                assert!((want - feel.snare_ms).abs() <= 15.0);
             }
-            // Kicks on even steps sit on the grid.
+            // Kicks on even steps sit on the grid, give or take a push.
             for h in hits.iter().filter(|h| h.0 == Lane::Kick && h.2 % 2 == 0) {
-                assert!(ms(h.3).abs() <= DRUM_JITTER_MS + 0.1);
+                let want = feel.timing(Lane::Kick, h.2).1;
+                assert!((ms(h.3) - want).abs() <= DRUM_JITTER_MS + 0.1);
             }
         }
     }
 
     #[test]
     fn hat_velocities_follow_the_beat() {
-        let (_, hits) = first_track_hits(Mood::Work, 3);
+        // The hand-written rule, without a drummer's template.
+        let (_, hits) = first_track_hits_with(Mood::Work, 3, Some(false));
         let mean = |f: &dyn Fn(u32) -> bool| {
             let v: Vec<f32> = hits
                 .iter()
@@ -2107,6 +2146,47 @@ mod tests {
         let off_beat = mean(&|s| s % 4 == 2);
         assert!(on_beat - off_beat > 0.2, "on {on_beat}, off {off_beat}");
         assert!((0.3..=0.65).contains(&off_beat), "{off_beat}");
+    }
+
+    #[test]
+    fn hats_follow_the_drummers_template() {
+        for mood in [Mood::Focus, Mood::Work, Mood::Energize] {
+            // The first seed whose first track has closed hats.
+            let (seed, hits) = (1..20)
+                .map(|seed| (seed, first_track_hits(mood, seed).1))
+                .find(|(_, hits)| hits.iter().filter(|h| h.0 == Lane::Hat).count() > 20)
+                .expect("a track with hats");
+            // The feel that track rolled (the engine has moved on).
+            let first = Engine::new(22_050.0, seed, mood);
+            assert!(first.drummer().is_some());
+            let feel = first.track.feel;
+            let hats: Vec<&LoggedHit> = hits.iter().filter(|h| h.0 == Lane::Hat).collect();
+            for h in &hats {
+                // Never above the template's level for its step, give or
+                // take the humanising (±0.04 of the hats' level, 0.32).
+                let ceiling = feel.velocity(Lane::Hat, h.2) + 0.04 / 0.32 + 1e-3;
+                assert!(h.4 <= ceiling, "{mood:?}: {h:?}");
+            }
+            // Not one level throughout: the drummer's accents come through.
+            let (lo, hi) = hats
+                .iter()
+                .fold((f32::MAX, 0.0f32), |(lo, hi), h| (lo.min(h.4), hi.max(h.4)));
+            assert!(hi - lo > 0.2, "{mood:?}: {lo}..{hi}");
+        }
+    }
+
+    #[test]
+    fn the_template_changes_the_feel_not_the_notes() {
+        let (_, with) = first_track_hits_with(Mood::Focus, 6, None);
+        let (_, without) = first_track_hits_with(Mood::Focus, 6, Some(false));
+        let steps = |hits: &[LoggedHit]| -> Vec<(Lane, u32, u32)> {
+            hits.iter().map(|h| (h.0, h.1, h.2)).collect()
+        };
+        assert_eq!(steps(&with), steps(&without));
+        assert_ne!(
+            with.iter().map(|h| h.3).collect::<Vec<_>>(),
+            without.iter().map(|h| h.3).collect::<Vec<_>>()
+        );
     }
 
     #[test]

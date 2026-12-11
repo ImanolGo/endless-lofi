@@ -5,6 +5,8 @@
 //!   docs/RESEARCH.md for every mood.
 //! - `cargo xtask assets`: build the embedded drum kits from
 //!   assets/manifest.toml.
+//! - `cargo xtask groove`: the groove templates from the Groove MIDI
+//!   Dataset (xtask/src/groove.rs).
 //! - `cargo xtask web [out]`: build the web app into `out` (target/web);
 //!   `cargo xtask web serve [port]` builds it and serves it on localhost.
 
@@ -15,6 +17,7 @@ use xtask::{measure, target, CEILING_DBTP, TOLERANCE_LU};
 const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask audit    [seconds = 600] [seed = 1]
        cargo xtask assets
+       cargo xtask groove
        cargo xtask web [out = target/web]
        cargo xtask web serve [port = 8080]";
 
@@ -28,6 +31,13 @@ fn main() {
         Some("assets") => {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
             if let Err(e) = xtask::kits::build(&root) {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        }
+        Some("groove") => {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            if let Err(e) = xtask::groove::build(&root) {
                 eprintln!("error: {e}");
                 std::process::exit(1);
             }
