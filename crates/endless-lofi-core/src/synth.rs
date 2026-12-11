@@ -11,8 +11,12 @@ use std::f32::consts::TAU;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bus {
-    /// Keys, pads, melody, bass: ducked by the kick and sent to reverb.
+    /// Keys and pads: ducked by the kick, sent to reverb, warbled by wow.
     Music,
+    /// Lead and counter-melody: sent to reverb and wow, not ducked.
+    Lead,
+    /// Bass: ducked by the kick, dry, no wow, mono below the crossover.
+    Bass,
     Drums,
 }
 
