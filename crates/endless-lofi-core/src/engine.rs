@@ -17,7 +17,7 @@ use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
-use crate::rng::Rng;
+use crate::rng::{Pink, Rng};
 use crate::sampler::SampleBank;
 use crate::song::{Part, Section, Song};
 use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
@@ -83,6 +83,53 @@ const TONE_CLOSE: f32 = 0.7;
 const HAT_TONE_HZ: (f32, f32) = (6000.0, 11_000.0);
 /// Peak limiter ceiling: −1.5 dBFS sample peak keeps true peak under −1 dBTP.
 const LIMIT_DB: f32 = -1.5;
+
+/// Seeds the performance stream (`Performance`) from the engine seed.
+const PERF_SEED: u64 = 0x9E7F_0B1A_0002;
+
+// Performance (docs/PLAN2.md P1): how the band plays the notes, from its
+// own random stream, so nothing composed moves.
+/// Band drift: each part's timing is 0.6 of a generator the band shares
+/// plus 0.4 of its own (pink noise, stepped per eighth note), with this
+/// deviation (ms, per track) and this for velocity.
+const DRIFT_MS: (f32, f32) = (6.0, 10.0);
+const DRIFT_VEL: f32 = 0.04;
+/// The bass locks to the kick: it drifts half as far.
+const BASS_DRIFT: f32 = 0.5;
+/// A chord's top note is this much louder than the inner voices and this
+/// early (ms); its lowest note 1.1 times louder; inner voices spread by up
+/// to ± this (ms). On about one downbeat in ten the lowest note comes
+/// early, as a pianist's left hand does.
+const TOP_VEL: (f32, f32) = (1.25, 1.35);
+const TOP_EARLY_MS: (f32, f32) = (15.0, 25.0);
+const BOTTOM_VEL: f32 = 1.1;
+const INNER_MS: (f32, f32) = (5.0, 10.0);
+const ANTICIPATE: f32 = 0.1;
+const ANTICIPATE_MS: (f32, f32) = (30.0, 60.0);
+/// Rolled chords: ms per note at a phrase start or after a rest, and how
+/// much tighter elsewhere.
+const ROLL_MS: (f32, f32) = (10.0, 25.0);
+const ROLL_TIGHT: f32 = 0.5;
+/// Guitar up-strokes are this much softer.
+const UPSTROKE_VEL: f32 = 0.85;
+/// The hook's phrase: a velocity arch of ± this peaking at `ARCH_PEAK` of
+/// the four bars, the last note softer and later, louder when higher and on
+/// notes outside the chord, a breath before a leap of more than a fourth.
+const ARCH: f32 = 0.08;
+const ARCH_PEAK: f32 = 0.6;
+const LAST_NOTE_VEL: f32 = 0.1;
+const LAST_NOTE_MS: (f32, f32) = (30.0, 40.0);
+const HEIGHT_VEL: f32 = 0.03 / 4.0;
+const OUTSIDE_VEL: f32 = 0.05;
+const BREATH_MS: (f32, f32) = (15.0, 30.0);
+/// The hook leans back: its on-beat notes this late (ms, per track); and
+/// it swings this much of the hats' swing.
+const LAY_BACK_MS: (f32, f32) = (15.0, 35.0);
+const MELODY_SWING: f64 = 0.8;
+/// Tempo drifts by up to this fraction over a track, and the outro slows
+/// to this share of the tempo over its last two bars.
+const TEMPO_DRIFT: f32 = 0.015;
+const RITARD: (f32, f32) = (0.85, 0.9);
 
 /// Seeds the tone stream (`Engine::tone_rng`) from the engine seed.
 const TONE_SEED: u64 = 0x70E5_D4A2_0001;
@@ -247,6 +294,94 @@ struct Track {
     tone_q: [f32; 4],
 }
 
+/// How the band plays this track (`PERF_SEED`'s stream): fixed per track
+/// (`roll`), and drifting as it plays (`step`).
+struct Performance {
+    rng: Rng,
+    /// The shared generator, one per `Role`, and a slow one for tempo.
+    band: Pink,
+    own: [Pink; ROLES],
+    tempo_pink: Pink,
+    /// Timing (ms) and velocity offsets per `Role`, renewed per eighth.
+    drift_ms: [f32; ROLES],
+    drift_vel: [f32; ROLES],
+    deviation_ms: f32,
+    top_vel: f32,
+    top_early_ms: f32,
+    inner_ms: f32,
+    lay_back_ms: f32,
+    ritard: f32,
+    /// The tempo's drift (a factor near 1), and the factor in effect.
+    tempo_drift: f32,
+    tempo: f32,
+    /// The next guitar stroke goes up.
+    up: bool,
+    /// The last lead and counter notes, for breaths before leaps.
+    last: [i32; 2],
+    /// Frame of the last keys chord, to tell a chord after a rest.
+    last_chord: u64,
+}
+
+impl Performance {
+    fn new(seed: u64) -> Self {
+        let s = seed ^ PERF_SEED;
+        Self {
+            rng: Rng::new(s),
+            band: Pink::new(s ^ 1),
+            own: [2u64, 3, 4, 5, 6].map(|k| Pink::new(s ^ k)),
+            tempo_pink: Pink::new(s ^ 7),
+            drift_ms: [0.0; ROLES],
+            drift_vel: [0.0; ROLES],
+            deviation_ms: 8.0,
+            top_vel: 1.3,
+            top_early_ms: 20.0,
+            inner_ms: 7.0,
+            lay_back_ms: 25.0,
+            ritard: 0.875,
+            tempo_drift: 1.0,
+            tempo: 1.0,
+            up: false,
+            last: [0; 2],
+            last_chord: 0,
+        }
+    }
+
+    /// The track's way of playing.
+    fn roll(&mut self) {
+        let r = &mut self.rng;
+        self.deviation_ms = r.range(DRIFT_MS.0, DRIFT_MS.1);
+        self.top_vel = r.range(TOP_VEL.0, TOP_VEL.1);
+        self.top_early_ms = r.range(TOP_EARLY_MS.0, TOP_EARLY_MS.1);
+        self.inner_ms = r.range(INNER_MS.0, INNER_MS.1);
+        self.lay_back_ms = r.range(LAY_BACK_MS.0, LAY_BACK_MS.1);
+        self.ritard = r.range(RITARD.0, RITARD.1);
+        self.up = false;
+    }
+
+    /// One eighth note on: the band's drift moves.
+    fn step(&mut self) {
+        // 0.6 and 0.4 of two unit generators have a deviation of 0.72.
+        let band = self.band.sample();
+        for (r, own) in self.own.iter_mut().enumerate() {
+            let x = (0.6 * band + 0.4 * own.sample()) / 0.72;
+            let weight = if r == Role::Bass as usize {
+                BASS_DRIFT
+            } else {
+                1.0
+            };
+            self.drift_ms[r] = x * self.deviation_ms * weight;
+            self.drift_vel[r] = x * DRIFT_VEL * weight;
+        }
+    }
+
+    /// One bar on: the tempo's drift moves, slowly (smoothed over about
+    /// four bars).
+    fn bar(&mut self) {
+        let target = 1.0 + TEMPO_DRIFT * self.tempo_pink.sample().clamp(-1.0, 1.0);
+        self.tempo_drift += 0.25 * (target - self.tempo_drift);
+    }
+}
+
 /// The parts with a low-pass of their own, in `Track::tone_hz` order.
 const TONE_ROLES: [Role; 4] = [Role::Keys, Role::Pad, Role::Lead, Role::Counter];
 
@@ -389,6 +524,7 @@ pub struct Engine {
     /// The drum bus's low-pass (`MoodParams::drum_lpf_hz`).
     drum_lpf: Lowpass,
     tone_rng: Rng,
+    perf: Performance,
     /// Output gain, gliding toward the mood's `level_db`.
     out_gain: f32,
     /// Gain of the music (not the textures) through the intro and outro
@@ -403,6 +539,9 @@ pub struct Engine {
     /// Every lead and counter note as (role, bar, step, note), for tests.
     #[cfg(test)]
     note_log: Vec<(Role, u32, u32, i32)>,
+    /// Every keys chord note as (note, delay, velocity), for tests.
+    #[cfg(test)]
+    chord_log: Vec<(i32, i64, f32)>,
 }
 
 impl Engine {
@@ -491,6 +630,7 @@ impl Engine {
             tex_lpf_current: 8000.0,
             drum_lpf: Lowpass::new(sample_rate, 12_000.0),
             tone_rng: Rng::new(seed ^ TONE_SEED),
+            perf: Performance::new(seed),
             out_gain: db_to_gain(params.level_db),
             fade: db_to_gain(INTRO_DB),
             fade_target: db_to_gain(INTRO_DB),
@@ -500,6 +640,8 @@ impl Engine {
             hit_log: Vec::new(),
             #[cfg(test)]
             note_log: Vec::new(),
+            #[cfg(test)]
+            chord_log: Vec::new(),
         };
         e.track.key = e.rng.below(12) as i32;
         e.new_track();
@@ -790,8 +932,14 @@ impl Engine {
         let into = 1.0 - self.samples_to_step / step_len;
         let beat = (fired as f64 + into) / 4.0;
         let latency_s = (LOOKAHEAD_MS + WowFlutter::CENTRE_MS) as f64 * 0.001;
-        let behind = latency_s * self.track.bpm as f64 / 60.0;
-        (beat - behind).rem_euclid(1.0) as f32
+        let behind = latency_s * (self.track.bpm * self.perf.tempo) as f64 / 60.0;
+        let p = (beat - behind).rem_euclid(1.0) as f32;
+        // Rounding to f32 can land on 1.0.
+        if p >= 1.0 {
+            0.0
+        } else {
+            p
+        }
     }
 
     /// Advance the conductor and composers by `frames` without
@@ -896,8 +1044,10 @@ impl Engine {
         (start, end - start)
     }
 
+    /// Samples per sixteenth, at the tempo the band is playing now (the
+    /// track's, drifting, slowing at the end).
     fn step_samples(&self) -> f64 {
-        self.sr as f64 * 60.0 / self.track.bpm as f64 / 4.0
+        self.sr as f64 * 60.0 / (self.track.bpm * self.perf.tempo) as f64 / 4.0
     }
 
     fn new_track(&mut self) {
@@ -913,6 +1063,7 @@ impl Engine {
             self.rng = Rng::new(seed);
             self.kit_rng = Rng::new(seed ^ 0xD8D8_0808);
             self.tone_rng = Rng::new(seed ^ TONE_SEED);
+            self.perf = Performance::new(seed);
             self.voice_seed = seed.wrapping_mul(31);
             self.vinyl.reseed(seed ^ 0xABCD);
             self.ambience.reseed(seed ^ 0x7E87_0001);
@@ -1118,6 +1269,8 @@ impl Engine {
             self.track.tone_q[i] = q;
             self.tone[i].set(self.sr, hz, q);
         }
+        self.perf.roll();
+        self.perf.tempo = 1.0;
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
@@ -1458,8 +1611,23 @@ impl Engine {
     fn on_step(&mut self) {
         if self.step == 0 {
             self.on_bar();
+            self.perf.bar();
         }
         let s = self.step;
+        if s % 2 == 0 {
+            self.perf.step();
+        }
+        // The tempo: its drift, and over the outro's last two bars (before
+        // the transition bar) a slowing down, held through the transition.
+        let bars = self.track.song.bars;
+        let into = (self.bar + 3).saturating_sub(bars) as f32 * STEPS_PER_BAR as f32 + s as f32;
+        let ritard = if self.bar + 3 >= bars && self.section().part == Part::Outro {
+            let f = (into / (2 * STEPS_PER_BAR) as f32).min(1.0);
+            1.0 - (1.0 - self.perf.ritard) * f
+        } else {
+            1.0
+        };
+        self.perf.tempo = self.perf.tempo_drift * ritard;
         let step_len = self.step_samples();
         // Swing: delay odd 16ths.
         let swing_delay = if s % 2 == 1 {
@@ -1623,8 +1791,21 @@ impl Engine {
     /// Delay (samples) and velocity of a pitched note: its swing, and
     /// random timing spread over `timing_ms`, centred on the grid. (It used
     /// to be `|jitter|`, so always late.)
-    fn humanize(&mut self, base_delay: f64, vel: f32, timing_ms: f32) -> (i64, f32) {
-        self.perform(base_delay, 0.0, timing_ms * 0.5, vel, 0.06)
+    /// Delay (samples) and velocity of a pitched note of `role`: `offset_ms`
+    /// off its step plus the band's drift, with random timing spread over
+    /// `timing_ms` and centred on the grid.
+    fn played(
+        &mut self,
+        role: Role,
+        base_delay: f64,
+        offset_ms: f32,
+        vel: f32,
+        timing_ms: f32,
+    ) -> (i64, f32) {
+        let r = role as usize;
+        let ms = offset_ms + self.perf.drift_ms[r];
+        let vel = vel + self.perf.drift_vel[r];
+        self.perform(base_delay, ms, timing_ms * 0.5, vel, 0.06)
     }
 
     /// Delay (samples) and velocity of a note `grid` samples after its
@@ -1649,7 +1830,9 @@ impl Engine {
     /// Delay and velocity of a bass note: on the kick's straight grid, the
     /// track's few ms behind it.
     fn bass_time(&mut self, vel: f32) -> (i64, f32) {
-        let lag = self.track.feel.bass_ms;
+        let r = Role::Bass as usize;
+        let lag = self.track.feel.bass_ms + self.perf.drift_ms[r];
+        let vel = vel + self.perf.drift_vel[r];
         self.perform(0.0, lag, DRUM_JITTER_MS, vel, 0.06)
     }
 
@@ -2003,7 +2186,7 @@ impl Engine {
                 let pos = into / every;
                 let i = arrange::arp_index(pos, notes.len(), updown);
                 let accent = if s % 8 == 0 { 0.27 } else { 0.22 };
-                let (d, v) = self.humanize(swing, accent, 4.0);
+                let (d, v) = self.played(Role::Keys, swing, 0.0, accent, 4.0);
                 let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.6;
                 let gate = every as f32 * step_s * 1.8;
                 self.play(Role::Keys, notes[i] as f32, v, d, gate, pan);
@@ -2011,20 +2194,113 @@ impl Engine {
         }
     }
 
-    /// Play some notes of a voicing as a quick strum, low to high.
+    /// Play some notes of a voicing as a pianist voices a chord: the top
+    /// note loudest and a little ahead, the lowest a little louder, the
+    /// inner voices spread; rolled low to high, slowly at a phrase start or
+    /// after a rest and tightly elsewhere. A guitar alternates down- and
+    /// up-strokes (up: high to low, softer, without the lowest string).
     fn strum(&mut self, voicing: Voicing, pick: Pick, vel: f32, gate: f32, swing: f64) {
         let notes = match pick {
             Pick::All => voicing.notes(),
             Pick::Bottom => &voicing.notes()[..1],
             Pick::Upper => &voicing.notes()[1..],
         };
-        let strum_ms = self.rng.range(4.0, 14.0);
-        for (i, &n) in notes.iter().enumerate() {
-            let strum = (i as f32 * strum_ms * 0.001 * self.sr) as f64;
-            let (d, v) = self.humanize(swing + strum, vel, 3.0);
-            let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.5;
-            self.play(Role::Keys, n as f32, v, d, gate, pan);
+        // Drawn from the main stream as before, so the music stays put; it
+        // now sets where in its range the roll falls.
+        let roll = (self.rng.range(4.0, 14.0) - 4.0) / 10.0;
+        let rest =
+            (self.frame.saturating_sub(self.perf.last_chord)) as f64 > 8.0 * self.step_samples();
+        self.perf.last_chord = self.frame;
+        let phrase_start = (self.step == 0 && self.loop_bar() % 4 == 0) || rest;
+        let roll_ms = ROLL_MS.0 + roll * (ROLL_MS.1 - ROLL_MS.0);
+        let roll_ms = if phrase_start {
+            roll_ms
+        } else {
+            roll_ms * ROLL_TIGHT
+        };
+        let guitar = matches!(self.track.inst[Role::Keys as usize], Inst::MutedGuitar);
+        let up = guitar && self.perf.up && notes.len() > 2;
+        if guitar {
+            self.perf.up = !self.perf.up;
         }
+        let (vel, first) = if up {
+            (vel * UPSTROKE_VEL, 1)
+        } else {
+            (vel, 0)
+        };
+        let top = notes.len() - 1;
+        let several = notes.len() > 1;
+        let anticipate = self.step == 0 && several && self.perf.rng.chance(ANTICIPATE);
+        let early_bass = self.perf.rng.range(ANTICIPATE_MS.0, ANTICIPATE_MS.1);
+        for k in 0..notes.len() - first {
+            // Which note of the voicing, and its place in the roll: a slow
+            // roll climbs to the top note; otherwise the top note leads and
+            // the rest follow it.
+            let i = if up { top - k } else { k + first };
+            let place = if phrase_start || !several || up {
+                k
+            } else if i == top {
+                0
+            } else {
+                k + 1
+            };
+            let (mul, ms) = if several && i == top {
+                (self.perf.top_vel, -self.perf.top_early_ms)
+            } else if several && i == 0 {
+                (BOTTOM_VEL, if anticipate { -early_bass } else { 0.0 })
+            } else {
+                (1.0, self.perf.rng.bipolar() * self.perf.inner_ms)
+            };
+            let strum = (place as f32 * roll_ms * 0.001 * self.sr) as f64;
+            let (d, v) = self.played(Role::Keys, swing + strum, ms, vel * mul, 3.0);
+            let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.5;
+            #[cfg(test)]
+            self.chord_log.push((notes[i], d, v));
+            self.play(Role::Keys, notes[i] as f32, v, d, gate, pan);
+        }
+    }
+
+    /// How a note of the hook or its answers is shaped by its phrase
+    /// (`ARCH` and the constants after it): a velocity and an offset (ms)
+    /// to add. `line` holds the note at step `s`; `slot` is 0 for the lead
+    /// and 1 for the counter.
+    fn phrase(&mut self, line: &Line, s: u32, note: i32, slot: usize) -> (f32, f32) {
+        let bar = self.loop_bar();
+        let p = ((bar % 4) as f32 * STEPS_PER_BAR as f32 + s as f32) / (4 * STEPS_PER_BAR) as f32;
+        let arch = (1.0 - ((p - ARCH_PEAK) / ARCH_PEAK).powi(2)).max(0.0);
+        let mut vel = 2.0 * ARCH * arch - ARCH;
+        let mut ms = 0.0;
+        vel += ((note - 74) as f32 * HEIGHT_VEL).clamp(-0.06, 0.06);
+        let chord = self.current_chord();
+        let iv = (note - self.track.key - chord.root).rem_euclid(12);
+        if !chord
+            .quality
+            .intervals()
+            .iter()
+            .any(|&c| c.rem_euclid(12) == iv)
+        {
+            vel += OUTSIDE_VEL;
+        }
+        // The phrase's last note: the last of its line, before a rest or at
+        // the end of the four bars.
+        let lines = if slot == 0 {
+            &self.track.hook.lines
+        } else {
+            &self.track.hook.answers
+        };
+        let loop_bars = self.track.harmony[0].bars() as usize;
+        let next_empty = lines[(bar + 1) % loop_bars.max(1)].is_empty();
+        let last = line.notes().last().is_some_and(|n| n.0 as u32 == s);
+        if last && (next_empty || bar % 4 == 3) {
+            vel -= LAST_NOTE_VEL;
+            ms += self.perf.rng.range(LAST_NOTE_MS.0, LAST_NOTE_MS.1);
+        }
+        let prev = self.perf.last[slot];
+        if prev != 0 && (note - prev).abs() > 5 {
+            ms += self.perf.rng.range(BREATH_MS.0, BREATH_MS.1);
+        }
+        self.perf.last[slot] = note;
+        (vel, ms)
     }
 
     /// The counter-melody: its answers in the hook's rests, as written.
@@ -2038,7 +2314,10 @@ impl Engine {
             return;
         };
         let step_s = 15.0 / self.track.bpm;
-        let (d, v) = self.humanize(swing, 0.26, 10.0);
+        let line = self.track.hook.answers[self.loop_bar()];
+        let (vel, ms) = self.phrase(&line, s, note, 1);
+        let swing = swing * MELODY_SWING;
+        let (d, v) = self.played(Role::Counter, swing, ms, 0.26 + vel * 0.7, 5.0);
         #[cfg(test)]
         self.note_log.push((Role::Counter, self.bar, s, note));
         self.play(Role::Counter, note as f32, v, d, step_s * len as f32, -0.3);
@@ -2064,7 +2343,15 @@ impl Engine {
         // Slightly legato, with a small accent on the beat.
         let gate = step_s * (len as f32 + 0.3);
         let accent = if s % 4 == 0 { 0.04 } else { 0.0 };
-        let (d, v) = self.humanize(swing, 0.38 + accent, 10.0);
+        let (vel, mut ms) = self.phrase(&line, s, note - shift, 0);
+        // Leaning back: on the beat late, off the beat with the hats.
+        ms += if s % 4 == 0 {
+            self.perf.lay_back_ms
+        } else {
+            self.track.feel.timing(Lane::Hat, s).1
+        };
+        let swing = swing * MELODY_SWING;
+        let (d, v) = self.played(Role::Lead, swing, ms, 0.38 + accent + vel, 5.0);
         #[cfg(test)]
         self.note_log.push((Role::Lead, self.bar, s, note));
         self.play(Role::Lead, note as f32, v, d, gate, 0.15);
@@ -2370,10 +2657,78 @@ mod tests {
         let mut e = Engine::new(44_100.0, 4, Mood::Focus);
         let n = 4000;
         let mean_ms = (0..n)
-            .map(|_| e.humanize(0.0, 0.5, 10.0).0 as f32 / 44.1 - LOOKAHEAD_MS)
+            .map(|_| e.played(Role::Keys, 0.0, 0.0, 0.5, 10.0).0 as f32 / 44.1 - LOOKAHEAD_MS)
             .sum::<f32>()
             / n as f32;
         assert!(mean_ms.abs() < 0.5, "{mean_ms}");
+    }
+
+    #[test]
+    fn a_chords_top_note_is_its_loudest_and_earliest() {
+        let mut e = Engine::new(44_100.0, 2, Mood::Focus);
+        let mut buf = vec![0.0f32; 2 * 4096];
+        for _ in 0..200 {
+            e.render(&mut buf);
+        }
+        let (mut chords, mut led) = (0, 0);
+        // Voice many chords off the downbeat (no anticipated bass).
+        for _ in 0..200 {
+            e.chord_log.clear();
+            e.step = 6;
+            let v = e.keys_voicing;
+            if v.notes().len() < 3 {
+                e.render(&mut buf);
+                continue;
+            }
+            // Right after another chord: not a phrase start, so not rolled.
+            e.perf.last_chord = e.frame;
+            e.strum(v, Pick::All, 0.3, 0.5, 0.0);
+            let log = &e.chord_log;
+            let top = log.iter().max_by_key(|n| n.0).unwrap();
+            if log
+                .iter()
+                .all(|n| n.0 == top.0 || (n.2 < top.2 && n.1 > top.1))
+            {
+                led += 1;
+            }
+            chords += 1;
+            e.render(&mut buf);
+        }
+        // Velocity keeps a little randomness, so allow a rare exception.
+        assert!(
+            chords > 50 && led as f32 > 0.9 * chords as f32,
+            "{led} of {chords}"
+        );
+    }
+
+    #[test]
+    fn the_band_drifts_together_and_stays_on_the_grid() {
+        let mut p = Performance::new(5);
+        p.roll();
+        let (keys, lead) = (Role::Keys as usize, Role::Lead as usize);
+        let mut pairs = Vec::new();
+        // A track is about 300 eighth notes.
+        for _ in 0..300 {
+            p.step();
+            pairs.push((p.drift_ms[keys], p.drift_ms[lead]));
+        }
+        let n = pairs.len() as f32;
+        let (ma, mb) = (
+            pairs.iter().map(|x| x.0).sum::<f32>() / n,
+            pairs.iter().map(|x| x.1).sum::<f32>() / n,
+        );
+        let cov = pairs.iter().map(|x| (x.0 - ma) * (x.1 - mb)).sum::<f32>();
+        let va = pairs.iter().map(|x| (x.0 - ma).powi(2)).sum::<f32>();
+        let vb = pairs.iter().map(|x| (x.1 - mb).powi(2)).sum::<f32>();
+        let corr = cov / (va * vb).sqrt();
+        assert!(corr > 0.4, "{corr}");
+        // Centred: the mean over a track is small next to the deviation.
+        assert!(ma.abs() < 0.5 * p.deviation_ms, "{ma}");
+        let sd = (va / n).sqrt();
+        assert!(
+            (0.3 * p.deviation_ms..2.0 * p.deviation_ms).contains(&sd),
+            "{sd}"
+        );
     }
 
     /// A small kit of decaying noise bursts, one per lane and layer.
