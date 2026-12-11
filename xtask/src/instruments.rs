@@ -45,6 +45,10 @@ pub struct InstrumentSpec {
     /// source's levels.
     #[serde(default)]
     pub even: f64,
+    /// Even out toward a flat level instead of a sloped line: for
+    /// instruments whose recordings, not the instrument, fall off.
+    #[serde(default)]
+    pub even_flat: bool,
 }
 
 /// Recordings named by note and velocity layer, for sources without an SFZ
@@ -63,6 +67,10 @@ pub struct Pattern {
     /// Added to the octave of the standard name (C4 = 60) in file names:
     /// −1 when middle C is called C3.
     pub octave_offset: i32,
+    /// Files that don't follow `path`, by `"{vl} {note}"` (such as a note
+    /// whose first round robin is missing).
+    #[serde(default)]
+    pub files: HashMap<String, String>,
 }
 
 impl Pattern {
@@ -85,10 +93,13 @@ impl Pattern {
                     keycenter: k,
                     tune: 0,
                     volume: 0.0,
-                    sample: self
-                        .path
-                        .replace("{vl}", tag)
-                        .replace("{note}", &note_name(k, self.octave_offset)),
+                    sample: {
+                        let note = note_name(k, self.octave_offset);
+                        match self.files.get(&format!("{tag} {note}")) {
+                            Some(f) => f.clone(),
+                            None => self.path.replace("{vl}", tag).replace("{note}", &note),
+                        }
+                    },
                 });
             }
         }
@@ -296,13 +307,26 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
     // levels, then saturate: louder notes bend more, as on tape.
     let peak = raw.iter().flatten().fold(0.0f64, |m, s| m.max(s.abs()));
     let d = spec.drive;
-    let samples: Vec<Vec<f32>> = raw
+    let mut samples: Vec<Vec<f32>> = raw
         .into_iter()
         .map(|mut y| {
             normalize_by(&mut y, peak);
             y.iter()
                 .map(|s| ((s * d).tanh() / d.tanh()) as f32)
                 .collect()
+        })
+        .collect();
+    // Then store each recording at full scale, its zones turned down to
+    // match: the same sound, with all 16 bits for the quiet ones.
+    let boost_db: Vec<f32> = samples
+        .iter_mut()
+        .map(|y| {
+            let p = y.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+            if p <= 0.0 {
+                return 0.0;
+            }
+            y.iter_mut().for_each(|s| *s /= p);
+            -20.0 * p.log10()
         })
         .collect();
 
@@ -316,7 +340,7 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
             // `tune` raises the played pitch, so the recording itself sits
             // that much lower than the key centre.
             root_cents: r.keycenter as i32 * 100 - r.tune,
-            gain_db: r.volume as f32,
+            gain_db: r.volume as f32 - boost_db[files.iter().position(|f| *f == r.sample).unwrap()],
         })
         .collect();
     if spec.even > 0.0 {
@@ -327,7 +351,7 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
             10.0 * e.max(1e-12).log10() + z.gain_db as f64
         };
         let levels: Vec<f64> = zones.iter().map(rms_db).collect();
-        even_out(&mut zones, &levels, spec.even);
+        even_out(&mut zones, &levels, spec.even, spec.even_flat);
     }
     let mut ins = Instrument {
         name: spec.name.clone(),
@@ -365,8 +389,8 @@ pub fn set_levels(instruments: &mut [Instrument]) {
 }
 
 /// Move each zone's gain `amount` of the way from its level to a least-
-/// squares line of level against root, fitted per layer.
-fn even_out(zones: &mut [Zone], levels: &[f64], amount: f64) {
+/// squares line of level against root, fitted per layer (flat if `flat`).
+fn even_out(zones: &mut [Zone], levels: &[f64], amount: f64, flat: bool) {
     let layers = zones.iter().map(|z| z.layer).max().map_or(0, |m| m + 1);
     for layer in 0..layers {
         let pts: Vec<(usize, f64, f64)> = zones
@@ -383,7 +407,7 @@ fn even_out(zones: &mut [Zone], levels: &[f64], amount: f64) {
         let my = pts.iter().map(|p| p.2).sum::<f64>() / n;
         let sxx: f64 = pts.iter().map(|p| (p.1 - mx).powi(2)).sum();
         let sxy: f64 = pts.iter().map(|p| (p.1 - mx) * (p.2 - my)).sum();
-        let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+        let slope = if sxx > 0.0 && !flat { sxy / sxx } else { 0.0 };
         for &(i, x, y) in &pts {
             let fit = my + slope * (x - mx);
             zones[i].gain_db += (amount * (fit - y)) as f32;
@@ -502,6 +526,7 @@ mod tests {
             lovel: vec![1, 70],
             keys: vec![45, 41, 49],
             octave_offset: -1,
+            files: [("2 C#2".to_string(), "S/odd.wav".to_string())].into(),
         };
         let r = p.regions().unwrap();
         assert_eq!(r.len(), 6);
@@ -512,6 +537,7 @@ mod tests {
         assert_eq!(k, [(0, 41, 43), (44, 45, 47), (48, 49, 127)]);
         assert_eq!(r[0].sample, "S/P_vl1_F1.wav");
         assert_eq!((r[3].lovel, r[3].sample.as_str()), (70, "S/P_vl2_F1.wav"));
+        assert_eq!(r[5].sample, "S/odd.wav");
     }
 
     #[test]
@@ -527,7 +553,8 @@ mod tests {
         let mut zones = vec![z(40), z(50), z(60), z(70)];
         // A slope of −1 dB per 10 keys, with the third zone 4 dB low.
         let levels = [-10.0, -11.0, -16.0, -13.0];
-        even_out(&mut zones, &levels, 1.0);
+        even_out(&mut zones.clone(), &levels, 1.0, true);
+        even_out(&mut zones, &levels, 1.0, false);
         let after: Vec<f64> = levels
             .iter()
             .zip(&zones)

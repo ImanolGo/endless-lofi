@@ -302,6 +302,14 @@ license = "CC0-1.0"
 url = "https://github.com/sgossner/VCSL"
 raw = "https://raw.githubusercontent.com/sgossner/VCSL/master/"
 
+[[source]]
+id = "vcsl-vibes"
+title = "Versilian Community Sample Library (Vibraphone)"
+author = "Versilian Studios"
+license = "CC0-1.0"
+url = "https://github.com/sgossner/VCSL"
+raw = "https://raw.githubusercontent.com/sgossner/VCSL/master/"
+
 # A Knight upright, two layers, every major third from A1 to A6 (the source
 # has every whole tone; every other one keeps the size down).
 [[instrument]]
@@ -347,3 +355,30 @@ drive = 1.3
 release_ms = 80
 # Neighbouring notes are up to 8 dB apart, as plucked basses are.
 even = 0.8
+
+# Vibraphone, soft mallets (VCSL): every third from F3 to E6, its two
+# velocity layers. Two soft notes only have their second round robin.
+[[instrument]]
+name = "vibraphone"
+source = "vcsl-vibes"
+replaces = "vibraphone"
+rate = 22050
+length = 3.5
+fade = 1.2
+drive = 1.2
+release_ms = 250
+# The soft recordings of the low bars are up to 20 dB quieter than the
+# rest, more than the instrument is: even toward a flat level.
+even = 0.8
+even_flat = true
+
+[instrument.pattern]
+path = "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_{note}_v{vl}_rr1_Main.wav"
+vl = ["1", "2"]
+lovel = [1, 64]
+keys = [53, 57, 60, 64, 67, 71, 74, 77, 81, 84, 88]
+octave_offset = -1
+
+[instrument.pattern.files]
+"1 C3" = "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_C3_v1_rr2_Main.wav"
+"1 E3" = "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_E3_v1_rr2_Main.wav"
