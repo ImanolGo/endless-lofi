@@ -14,13 +14,15 @@ Loudness: every mood measures −16 LUFS integrated except sleep, which sits at 
 
 Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
 
-| Mood | Tone scale | Drum low-pass | Noise bed |
-|---|---|---|---|
-| focus | 1.0 | 9–12 kHz | −6 dB |
-| work | 1.05 | 9–12 kHz | +0.5 dB |
-| energize | 1.1 | 6.5–9 kHz | −1.5 dB |
-| relax | 0.7 | 6.5–9 kHz | −6 dB |
-| sleep | 0.8 | — | −10 dB |
+Width (M2): the keys of a share of tracks get a stereo tremolo (e-pianos, drawn first) or the chorus (`keys_tremolo`, `keys_chorus`); the pad always has the chorus.
+
+| Mood | Tone scale | Drum low-pass | Noise bed | Keys tremolo | Keys chorus |
+|---|---|---|---|---|---|
+| focus | 1.0 | 9–12 kHz | −6 dB | 35% | 55% |
+| work | 1.05 | 9–12 kHz | +0.5 dB | 35% | 55% |
+| energize | 1.1 | 6.5–9 kHz | −1.5 dB | 30% | 50% |
+| relax | 0.7 | 6.5–9 kHz | −6 dB | 40% | 55% |
+| sleep | 0.8 | — | −10 dB | 30% | 60% |
 
 Progressions come from the library in `theory.rs` (29, each tagged with the moods that may use it): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, and 8-bar forms. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length (4-bar progressions only, so a loop never passes 8 bars). A track loops its progression (4 or 8 bars); the occasional B section (30% of tracks) plays a contrasting one. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before each new section becomes the dominant of the chord that starts it.
 

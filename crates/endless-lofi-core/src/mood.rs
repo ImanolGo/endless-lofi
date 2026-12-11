@@ -87,6 +87,8 @@ impl Mood {
                 duck_release: (0.15, 0.25),
                 tone: 1.0,
                 texture_db: -6.0,
+                keys_chorus: 0.55,
+                keys_tremolo: 0.35,
                 crackle: 0.5,
                 drum_lpf_hz: (9000.0, 12000.0),
                 crunch: (0.3, 0.7),
@@ -144,6 +146,8 @@ impl Mood {
                 duck_release: (0.15, 0.25),
                 tone: 1.05,
                 texture_db: 0.5,
+                keys_chorus: 0.55,
+                keys_tremolo: 0.35,
                 crackle: 0.45,
                 drum_lpf_hz: (9000.0, 12000.0),
                 crunch: (0.2, 0.6),
@@ -195,6 +199,8 @@ impl Mood {
                 duck_release: (0.15, 0.25),
                 tone: 1.1,
                 texture_db: -1.5,
+                keys_chorus: 0.5,
+                keys_tremolo: 0.3,
                 crackle: 0.35,
                 drum_lpf_hz: (6500.0, 9000.0),
                 crunch: (0.1, 0.5),
@@ -245,6 +251,8 @@ impl Mood {
                 duck_release: (0.15, 0.25),
                 tone: 0.7,
                 texture_db: -6.0,
+                keys_chorus: 0.55,
+                keys_tremolo: 0.4,
                 crackle: 0.6,
                 drum_lpf_hz: (6500.0, 9000.0),
                 crunch: (0.4, 0.8),
@@ -287,6 +295,8 @@ impl Mood {
                 duck_release: (0.15, 0.25),
                 tone: 0.8,
                 texture_db: -10.0,
+                keys_chorus: 0.6,
+                keys_tremolo: 0.3,
                 crackle: 0.4,
                 drum_lpf_hz: (8000.0, 8000.0),
                 crunch: (0.0, 0.0),
@@ -359,6 +369,10 @@ pub struct MoodParams {
     /// so its floor sits 22 to 36 dB under the music (docs/PLAN2.md
     /// section 4).
     pub texture_db: f32,
+    /// Share of tracks whose keys go through the chorus, and (e-pianos
+    /// only, drawn first) through a stereo tremolo instead.
+    pub keys_chorus: f32,
+    pub keys_tremolo: f32,
     /// Vinyl crackle level 0..1.
     pub crackle: f32,
     /// The drum bus's low-pass after the crunch (Hz, rolled per track),
