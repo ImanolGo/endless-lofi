@@ -85,7 +85,10 @@ impl Mood {
                 reverb_decay: (0.5, 0.8),
                 duck_db: (4.0, 7.0),
                 duck_release: (0.15, 0.25),
+                tone: 1.0,
+                texture_db: -6.0,
                 crackle: 0.5,
+                drum_lpf_hz: (9000.0, 12000.0),
                 crunch: (0.3, 0.7),
                 level_db: -1.9,
                 reharm: 0.3,
@@ -139,7 +142,10 @@ impl Mood {
                 reverb_decay: (0.4, 0.7),
                 duck_db: (5.0, 8.0),
                 duck_release: (0.15, 0.25),
+                tone: 1.05,
+                texture_db: 0.5,
                 crackle: 0.45,
+                drum_lpf_hz: (9000.0, 12000.0),
                 crunch: (0.2, 0.6),
                 level_db: -2.4,
                 reharm: 0.4,
@@ -163,7 +169,7 @@ impl Mood {
             Mood::Energize => MoodParams {
                 bpm: (90.0, 106.0),
                 swing: (0.52, 0.57),
-                master_lpf_hz: (10000.0, 14000.0),
+                master_lpf_hz: (8500.0, 11500.0),
                 drums: true,
                 feel: FeelRange {
                     hat_swing: (0.54, 0.58),
@@ -187,9 +193,12 @@ impl Mood {
                 reverb_decay: (0.4, 0.6),
                 duck_db: (6.0, 8.0),
                 duck_release: (0.15, 0.25),
+                tone: 1.1,
+                texture_db: -1.5,
                 crackle: 0.35,
+                drum_lpf_hz: (6500.0, 9000.0),
                 crunch: (0.1, 0.5),
-                level_db: -3.5,
+                level_db: -3.2,
                 reharm: 0.35,
                 walk_ups: 0.5,
                 comping: &[1, 2, 5, 7],
@@ -234,9 +243,12 @@ impl Mood {
                 reverb_decay: (0.6, 0.8),
                 duck_db: (4.0, 6.0),
                 duck_release: (0.15, 0.25),
+                tone: 0.7,
+                texture_db: -6.0,
                 crackle: 0.6,
+                drum_lpf_hz: (6500.0, 9000.0),
                 crunch: (0.4, 0.8),
-                level_db: -2.0,
+                level_db: -1.6,
                 reharm: 0.3,
                 walk_ups: 0.4,
                 comping: &[0, 3, 4, 6],
@@ -257,7 +269,7 @@ impl Mood {
             Mood::Sleep => MoodParams {
                 bpm: (55.0, 65.0),
                 swing: (0.5, 0.55),
-                master_lpf_hz: (3000.0, 4500.0),
+                master_lpf_hz: (4500.0, 6500.0),
                 drums: false,
                 feel: FeelRange::NONE,
                 kit_808: 0.0,
@@ -273,9 +285,12 @@ impl Mood {
                 reverb_decay: (1.0, 1.4),
                 duck_db: (0.0, 0.0),
                 duck_release: (0.15, 0.25),
+                tone: 0.8,
+                texture_db: -10.0,
                 crackle: 0.4,
+                drum_lpf_hz: (8000.0, 8000.0),
                 crunch: (0.0, 0.0),
-                level_db: -4.3,
+                level_db: -3.7,
                 reharm: 0.0,
                 walk_ups: 0.2,
                 comping: &[0, 4, 6],
@@ -337,8 +352,19 @@ pub struct MoodParams {
     /// come back (s), rolled per track.
     pub duck_db: (f32, f32),
     pub duck_release: (f32, f32),
+    /// Scales every instrument's low-pass range (`Inst::tone_range`):
+    /// below 1 darker (relax, sleep), above 1 brighter (energize).
+    pub tone: f32,
+    /// Level of the noise bed (textures and vinyl) against the music (dB),
+    /// so its floor sits 22 to 36 dB under the music (docs/PLAN2.md
+    /// section 4).
+    pub texture_db: f32,
     /// Vinyl crackle level 0..1.
     pub crackle: f32,
+    /// The drum bus's low-pass after the crunch (Hz, rolled per track),
+    /// as a sampler's output filter: the hats and the crackle keep the air,
+    /// but the sampler's images and the saturation's fizz don't.
+    pub drum_lpf_hz: (f32, f32),
     /// Range of the drum bus crunch (12-bit sampler grit), 0..1, per track.
     pub crunch: (f32, f32),
     /// Output level (dB), applied after the bus compressor and before the

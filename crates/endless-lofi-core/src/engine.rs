@@ -72,8 +72,20 @@ const MONO_BELOW_HZ: f32 = 150.0;
 /// brings the drum bus back within about 2.5 dB of the 808 mix (and the
 /// punch back over 6.5 dB); +6 dB only gained 1 dB more, as clipping.
 const SAMPLED_KICK_TRIM_DB: f32 = 3.0;
+/// Melodic voices' own brightness (docs/PLAN2.md M1): a one-pole at this
+/// many times the part's low-pass at full velocity, falling by
+/// `TONE_VEL_OCTAVES` octaves from full to no velocity (soft notes about an
+/// octave darker), and closing by `TONE_CLOSE` octaves as the note rings.
+const TONE_OVER: f32 = 2.0;
+const TONE_VEL_OCTAVES: f32 = 1.5;
+const TONE_CLOSE: f32 = 0.7;
+/// Hats: a one-pole from 6 kHz (soft) to 11 kHz (hard).
+const HAT_TONE_HZ: (f32, f32) = (6000.0, 11_000.0);
 /// Peak limiter ceiling: −1.5 dBFS sample peak keeps true peak under −1 dBTP.
 const LIMIT_DB: f32 = -1.5;
+
+/// Seeds the tone stream (`Engine::tone_rng`) from the engine seed.
+const TONE_SEED: u64 = 0x70E5_D4A2_0001;
 
 const KEY_NAMES: [&str; 12] = [
     "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B",
@@ -229,7 +241,14 @@ struct Track {
     /// Semitones the sampled keys part is "resampled" by on this track
     /// (`MoodParams::resample`), 0 for none. Hashed like `sample_roll`.
     resample: u8,
+    /// Low-pass cutoff (Hz) and Q of the keys, pad, lead and counter
+    /// parts (`TONE_ROLES`), rolled per track from the tone stream.
+    tone_hz: [f32; 4],
+    tone_q: [f32; 4],
 }
+
+/// The parts with a low-pass of their own, in `Track::tone_hz` order.
+const TONE_ROLES: [Role; 4] = [Role::Keys, Role::Pad, Role::Lead, Role::Counter];
 
 /// The buses of one frame before the master stage (see [`Engine::render_stems`]).
 #[derive(Clone, Copy)]
@@ -360,6 +379,16 @@ pub struct Engine {
     vinyl: Vinyl,
     ambience: Ambience,
     kit_rng: Rng,
+    /// The parts' low-passes (`TONE_ROLES`), the noise bed's ceiling and
+    /// its cutoff gliding toward the track's, and the stream their
+    /// per-track choices come from (so they never change what is
+    /// composed).
+    tone: [Lowpass; 4],
+    tex_lpf: Lowpass,
+    tex_lpf_current: f32,
+    /// The drum bus's low-pass (`MoodParams::drum_lpf_hz`).
+    drum_lpf: Lowpass,
+    tone_rng: Rng,
     /// Output gain, gliding toward the mood's `level_db`.
     out_gain: f32,
     /// Gain of the music (not the textures) through the intro and outro
@@ -426,6 +455,8 @@ impl Engine {
                 sample_pick: 0,
                 instruments_ready: 0,
                 resample: 0,
+                tone_hz: [8000.0; 4],
+                tone_q: [0.707; 4],
             },
             track_count: 0,
             recent_progs: [usize::MAX; 4],
@@ -455,6 +486,11 @@ impl Engine {
             vinyl: Vinyl::new(seed ^ 0xABCD),
             ambience: Ambience::new(seed ^ 0x7E87_0001),
             kit_rng: Rng::new(seed ^ 0xD8D8_0808),
+            tone: [(); 4].map(|_| Lowpass::new(sample_rate, 8000.0)),
+            tex_lpf: Lowpass::new(sample_rate, 8000.0),
+            tex_lpf_current: 8000.0,
+            drum_lpf: Lowpass::new(sample_rate, 12_000.0),
+            tone_rng: Rng::new(seed ^ TONE_SEED),
             out_gain: db_to_gain(params.level_db),
             fade: db_to_gain(INTRO_DB),
             fade_target: db_to_gain(INTRO_DB),
@@ -876,6 +912,7 @@ impl Engine {
             self.seed = seed;
             self.rng = Rng::new(seed);
             self.kit_rng = Rng::new(seed ^ 0xD8D8_0808);
+            self.tone_rng = Rng::new(seed ^ TONE_SEED);
             self.voice_seed = seed.wrapping_mul(31);
             self.vinyl.reseed(seed ^ 0xABCD);
             self.ambience.reseed(seed ^ 0x7E87_0001);
@@ -1030,6 +1067,8 @@ impl Engine {
             sample_pick: 0,
             instruments_ready: 0,
             resample: 0,
+            tone_hz: [8000.0; 4],
+            tone_q: [0.707; 4],
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
@@ -1067,6 +1106,20 @@ impl Engine {
         self.track.sample_pick =
             (hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x6C8E_9CF5_7093_2BD5))
                 * 65_536.0) as u32;
+        // Each part's low-pass, from the tone stream: a cutoff in its
+        // instrument's range (scaled by the mood) and a little resonance.
+        for (i, role) in TONE_ROLES.into_iter().enumerate() {
+            let (lo, hi) = self.track.inst[role as usize]
+                .tone_range()
+                .unwrap_or((8000.0, 8000.0));
+            let hz = self.tone_rng.range(lo, hi) * p.tone;
+            let q = self.tone_rng.range(0.7, 1.1);
+            self.track.tone_hz[i] = hz;
+            self.track.tone_q[i] = q;
+            self.tone[i].set(self.sr, hz, q);
+        }
+        let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
+        self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience.new_track(p.textures);
         self.track_count += 1;
@@ -1254,8 +1307,8 @@ impl Engine {
         }
 
         // Voices, summed into their buses.
-        let mut music = [0.0f32; 2];
-        let mut lead = [0.0f32; 2];
+        // Keys, pad, lead and counter (`TONE_ROLES` order), bass, drums.
+        let mut parts = [[0.0f32; 2]; 4];
         let mut bass = [0.0f32; 2];
         let mut drums = [0.0f32; 2];
         for v in &mut self.voices {
@@ -1266,8 +1319,10 @@ impl Engine {
             let gl = (0.5 * (1.0 - v.pan)).sqrt();
             let gr = (0.5 * (1.0 + v.pan)).sqrt();
             let bus = match v.bus {
-                Bus::Music => &mut music,
-                Bus::Lead => &mut lead,
+                Bus::Keys => &mut parts[0],
+                Bus::Pad => &mut parts[1],
+                Bus::Lead => &mut parts[2],
+                Bus::Counter => &mut parts[3],
                 Bus::Bass => &mut bass,
                 Bus::Drums => &mut drums,
             };
@@ -1279,6 +1334,13 @@ impl Engine {
             self.voices.retain(|v| !v.is_done());
             self.update_filter();
         }
+
+        // Each part through its own low-pass: dark keys, bright drums.
+        for (part, f) in parts.iter_mut().zip(&mut self.tone) {
+            *part = f.process(*part);
+        }
+        let music = [parts[0][0] + parts[1][0], parts[0][1] + parts[1][1]];
+        let lead = [parts[2][0] + parts[3][0], parts[2][1] + parts[3][1]];
 
         // The kick ducks keys, pad and bass, not the melody.
         let duck = self.duck.next(self.sr);
@@ -1301,6 +1363,7 @@ impl Engine {
             .crunch
             .process(self.sr, drums)
             .map(|x| drive(x * DRUM_GAIN, DRUM_DRIVE));
+        let drums = self.drum_lpf.process(drums);
         let bass = self.dry_delay[0].process(bass);
         let drums = self.dry_delay[1].process(drums);
         let stems = Stems {
@@ -1318,13 +1381,18 @@ impl Engine {
         self.fade += (self.fade_target - self.fade) / (0.05 * self.sr);
         mix = mix.map(|x| x * self.fade);
 
-        // Vinyl and textures sit after the master filter and the compressor,
-        // so they carry on through a track transition and don't pump.
+        // Vinyl and textures join after the compressor, so they carry on
+        // through a track transition and don't pump, but under a low-pass
+        // of their own at the track's ceiling (the master filter's open
+        // value), so the noise stops where the music does.
         let vin = self.vinyl.process(self.sr);
         let amb = self.ambience.process(self.sr);
-        let tex = 0.7;
-        let l = mix[0] + (vin[0] + amb[0]) * tex;
-        let r = mix[1] + (vin[1] + amb[1]) * tex;
+        let tex = 0.7 * db_to_gain(self.params.texture_db);
+        let bed = self
+            .tex_lpf
+            .process([(vin[0] + amb[0]) * tex, (vin[1] + amb[1]) * tex]);
+        let l = mix[0] + bed[0];
+        let r = mix[1] + bed[1];
 
         // Lows in mono: high-pass the side channel.
         let mid = 0.5 * (l + r);
@@ -1377,6 +1445,12 @@ impl Engine {
         self.lpf_current =
             (self.lpf_current.ln() + k * (target.ln() - self.lpf_current.ln())).exp();
         self.lpf.set(self.sr, self.lpf_current, 0.8);
+        // The noise bed's ceiling glides to the track's over ~2 s.
+        let k = 1.0 - (-256.0 / (2.0 * self.sr)).exp();
+        let t = self.track.lpf_hz.ln();
+        self.tex_lpf_current =
+            (self.tex_lpf_current.ln() + k * (t - self.tex_lpf_current.ln())).exp();
+        self.tex_lpf.set(self.sr, self.tex_lpf_current, 0.707);
     }
 
     // ---------------------------------------------------------------- composer
@@ -1595,8 +1669,10 @@ impl Engine {
             Kind::from_patch(&patch, &mut self.rng)
         };
         let bus = match role {
-            Role::Keys | Role::Pad => Bus::Music,
-            Role::Lead | Role::Counter => Bus::Lead,
+            Role::Keys => Bus::Keys,
+            Role::Pad => Bus::Pad,
+            Role::Lead => Bus::Lead,
+            Role::Counter => Bus::Counter,
             Role::Bass => Bus::Bass,
         };
         let up = if role == Role::Keys {
@@ -1625,6 +1701,15 @@ impl Engine {
         });
         let (kind, gain) = sampled.unwrap_or((kind, patch.gain));
         self.spawn(kind, bus, gain, note, vel, delay, gate_s, pan);
+        // Its own brightness: from the velocity, closing as it rings
+        // (pads hold theirs).
+        if let Some(i) = TONE_ROLES.iter().position(|&r| r == role) {
+            let hz = self.track.tone_hz[i] * TONE_OVER * 2f32.powf(TONE_VEL_OCTAVES * (vel - 1.0));
+            let close = if role == Role::Pad { 0.0 } else { TONE_CLOSE };
+            if let Some(v) = self.voices.last_mut() {
+                v.set_tone(hz, close);
+            }
+        }
     }
 
     /// Play a drum hit.
@@ -1753,6 +1838,14 @@ impl Engine {
             });
             let (kind, gain) = sampled.unwrap_or((kind, 1.0));
             self.hit(kind, gain, v, d, gate, pan);
+            if matches!(lane, Lane::Hat | Lane::OpenHat) {
+                // Hats: darker when soft.
+                let (soft, hard) = HAT_TONE_HZ;
+                let hz = soft * (hard / soft).powf(vel.clamp(0.0, 1.0));
+                if let Some(voice) = self.voices.last_mut() {
+                    voice.set_tone(hz, 0.0);
+                }
+            }
             if lane == Lane::Kick {
                 // Duck when the kick sounds, not on the grid.
                 self.duck.trigger_in(d.max(0) as u32);
@@ -2387,7 +2480,7 @@ mod tests {
             heard |= sampled
                 .voices
                 .iter()
-                .any(|v| matches!(v.kind, Kind::Sample { open: false, .. }) && v.bus == Bus::Music);
+                .any(|v| matches!(v.kind, Kind::Sample { open: false, .. }) && v.bus == Bus::Keys);
             assert!(b.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
         }
         assert!(heard, "no sampled note ever played");
@@ -2446,7 +2539,7 @@ mod tests {
                         ..
                     } = v.kind
                     {
-                        if v.bus == Bus::Music {
+                        if v.bus == Bus::Keys {
                             let natural = e.bank.buffers[buf].rate as f64 / sr as f64;
                             slower[k] += (step < natural * 0.995) as u32;
                             count[k] += 1;
