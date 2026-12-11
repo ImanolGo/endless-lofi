@@ -24,7 +24,7 @@ The keys voice chords in one style per track, and every chord takes the inversio
 | relax | spread, rootless, drop 2 |
 | sleep | spread, close |
 
-The bass plays a pattern of chord degrees from `bassline.rs` while the kick is in, and long roots while it is out. Each track picks a pattern for its mood (section B switches 40% of the time) and an approach style: a semitone below, a semitone above, or the next chord's dominant. Approach notes lead into chord changes. Sections end with a walk-up into the next one with the chance below.
+The bass plays a pattern of chord degrees from `bassline.rs` while the kick is in, and long roots while it is out. Each track picks a pattern for its mood (the B section, when there is one, switches 60% of the time) and an approach style: a semitone below, a semitone above, or the next chord's dominant. Approach notes lead into chord changes. Sections end with a walk-up into the next one with the chance below.
 
 | Mood | Bass patterns | Walk-ups |
 |---|---|---|
@@ -34,7 +34,7 @@ The bass plays a pattern of chord degrees from `bassline.rs` while the kick is i
 | relax | held, breathing, pulse, two-feel, dotted | 40% |
 | sleep | held, breathing | 20% |
 
-Drums come from the groove library in `drums.rs`. Each track picks a groove tagged for its mood, and section B switches to another 40% of the time. Half of the section ends get a snare fill. Calmer moods thin the hats and shaker (relax plays about 75% of them).
+Drums come from the groove library in `drums.rs`. Each track picks a groove tagged for its mood, and the B section switches to another 60% of the time. Which maybe-hits play, and which hats calmer moods leave out (relax plays about 75% of them), is decided once per track, so the beat loops. A section's last bar gets a snare fill (45%), a one-beat drop (25%) or a filter dip (30%).
 
 | Mood | Grooves |
 |---|---|
@@ -78,7 +78,7 @@ Every track arranges its loop into sections (`song.rs`): a 4-bar intro (keys or 
 - **Tempo drives arousal.** Faster tempo fits energize; slow tempo and long chords fit relax and sleep.
 - **Brightness is a mood control.** A darker master low-pass is calmer.
 - **Predictability is calming.** Sleep changes chords every 2 bars and has no transients. Energize changes sections more audibly.
-- **Sleep must never surprise.** No drums, no sudden events, and gradual loudness changes. A timer fades the session out (Phase 1).
+- **Sleep must never surprise.** No drums, no sudden events, and gradual loudness changes. The sleep timer (`Command::SleepTimer`) fades the session out.
 
 ## Evidence (short)
 

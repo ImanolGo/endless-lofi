@@ -8,16 +8,16 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 | Instrument | Now | v2 synth target | Sample option | Sample source → license |
 |---|---|---|---|---|
-| Electric piano | 3 FM operator pairs (body, tine, detuned), velocity → brightness, key scaling, tremolo, bark | — | Yes, as an alternative kit | jRhodes3c → CC BY-NC(-SA) (NC, swappable) · own recording → CC0 |
+| Electric piano | 3 FM operator pairs (body, tine, detuned), velocity → brightness, key scaling, tremolo, bark | — | **Yes, first in S5** | Greg Sullivan E-Pianos (check the licence) · own recording → CC0 · jRhodes3c → CC BY-NC(-SA), never in the default build |
 | Vibraphone, bells | FM presets: vibes (partials 1 : 4, motor tremolo), bells (inharmonic 3.5 ratio) | — | Optional | VCSL → CC0 |
 | Organ, flute | Organ: 3 drawbar sines + percussion + slow tremolo. Flute: sine harmonics + breath noise + delayed vibrato | — | Optional | VCSL → CC0 |
 | Acoustic piano | — | — (hard to synthesize well) | **Yes, primary** | Salamander (trimmed) → CC BY 3.0 · VCSL → CC0 · FreePats small piano → CC0 |
 | Bass | Round (sine + 2nd harmonic), sub (near-pure sine), pluck (polyBLEP saw through a closing filter) | KS "upright" variant | Optional | Karoryfer Meatbass (upright) / Growlybass → CC0 |
 | Pad | 3 polyBLEP saws + LPF with slow LFO: warm pad, brighter string pad | chorus, pan LFOs | No | — |
 | Pluck / guitar | Karplus-Strong with tuning all-pass, pick-position comb and two body resonators: nylon, muted guitar, harp | Dispersion for stiffer strings | Optional | Karoryfer Emilyguitar → CC0 |
-| Kick | 808-style: sine with a fast pitch drop to the key's root or fifth (44–62 Hz), click, drive | — | Layer | Freesound CC0 one-shots, Gogodze Phu → CC0 |
-| Snare / rim | 808-style snare: two tuned head modes + band-passed snappy noise. Rimshot: click + two wooden tones | Brush variant | Layer | Gogodze Phu → CC0, Freesound CC0 |
-| Hats | 808-style: six square oscillators (205–800 Hz) blended with noise, high-passed; open hat choked by the closed one. Shaker: band-passed noise | — | Layer | Gogodze Phu → CC0 |
+| Kick | **Sampled** (S3), from three CC0 kits; the 808-style voice (sine with a fast pitch drop to the key's root or fifth, click, drive) is the alternative | — | Done | Karoryfer Big Rusty, Swirly, Unruly → CC0 |
+| Snare / rim | **Sampled** (S3); the 808-style snare (two tuned head modes + band-passed snappy noise) is the alternative. Rimshot: sampled side stick, or click + two wooden tones where a kit has none | Brush variant | Done | Karoryfer → CC0 |
+| Hats | **Sampled** (S3), open hat choked by the closed one; the 808-style hats (six square oscillators, 205–800 Hz, with noise) are the alternative. Shaker: band-passed noise (no sample yet) | — | Done (shaker open) | Karoryfer → CC0 |
 | Textures | Vinyl hiss + crackle; synthesized rain (band-passed noise, gusts, droplets), tape hiss, room tone, chosen per track and faded over ~4 s | Crackle with dust-density control | **Yes** | Freesound CC0: vinyl, tape, rain, room tone |
 
 ## Synth work (v2)
@@ -36,7 +36,6 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 **Pluck: tuning (fixed)**
 - v1 averaged two delay-line samples in place, which made the loop N − 0.5 samples long with N rounded down. Every note was sharp, and the error grew with pitch: about +27 cents at C6 (44.1 kHz) and up to +139 cents at C7 (48 kHz).
 - Now the loop is an N-sample delay line, a two-point average (0.5 samples) and a first-order all-pass for the remaining fraction Δ ∈ [0.1, 1.1), as in Jaffe & Smith (1983). The all-pass coefficient gives exactly Δ samples of phase delay at the fundamental. The test `pluck_is_in_tune` checks the fundamental (±1 cent) and 2nd harmonic (±2 cents) from C2 to C7 at 44.1 and 48 kHz.
-- Still to do: a pick-position comb and a body filter.
 
 **Oscillators (done)**
 - Pads and the pluck bass use polyBLEP saws (Välimäki & Huovilainen 2007), which removes the aliasing of naive saws when filters open on brighter moods.
@@ -59,13 +58,12 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 **Drums (done, docs/PLAN.md S3).** `sampler::SampleBank` holds `f32` buffers by kit, lane and velocity layer (soft below 0.6, hard above), and plays round robins in turn. Apps hand it over with `Engine::load_samples` before playback; `endless-lofi-assets` builds it from the embedded kits (`drum_bank()`). A `Kind::Sample` voice reads its buffer with linear interpolation at the buffer's rate times the track's tuning (±1 semitone), and a closed hat chokes an open one as before. On load, each buffer gets a gain that matches it to the synthesized voice of its lane over 200 ms (the kick over 400 ms, plus `SAMPLED_KICK_TRIM_DB`), so the mix works with either. Each track picks a kit; energize plays the 808 voices on 35% of its tracks (`MoodParams::kit_808`). Lanes a kit lacks (the shaker everywhere, Swirly's rim) fall back to the synthesized voice. The choice comes from the kit's random stream, so loading samples never changes what is composed. `ENDLESS_LOFI_808=1 cargo run --example render_wav …` renders with the 808 voices only, for A/B.
 
-**Crate boundary (AGENTS.md hard rule 2):** `endless-lofi-core` stays dependency-free and has no threads or I/O. File reading, decoding (`lewton`) and SoundFont parsing (`rustysynth`) live in the apps or in a separate crate such as `endless-lofi-assets`. The core only receives already-decoded `f32` sample buffers, handed over before playback, and plays them back without allocating. Adding any of these dependencies still needs the discussion the rule asks for.
+**Crate boundary (AGENTS.md hard rule 2):** `endless-lofi-core` stays dependency-free and has no threads or I/O. File reading and decoding live in `endless-lofi-assets` or the apps. The core only receives already-decoded `f32` sample buffers, handed over before playback, and plays them back without allocating.
 
-1. **Phase 2a: SF2/SF3 via `rustysynth`/`rustysynth_ext`** (MIT, pure Rust). Fastest route. SF3 stores Ogg Vorbis, so assets stay small.
-2. **Phase 2b: our own SFZ-subset sampler.** Playback (voices, round robins, envelopes) lives in `endless-lofi-core`; SFZ parsing and file loading live outside it, once we need lo-fi tricks such as per-voice pitch drift, random round robins and per-voice filters.
-   - Opcodes to support: `sample`, `lokey`/`hikey`, `pitch_keycenter`, `lovel`/`hivel`, `seq_length`/`seq_position` or `lorand`/`hirand`, `loop_mode`/`loop_start`/`loop_end`, `ampeg_attack`/`ampeg_release`, `tune`, `volume`, `pan`.
-   - Format reference: sfzformat.com.
-3. **Decoding:** `lewton` (pure-Rust Ogg Vorbis, MIT/Apache). Decode at load time on a non-audio thread in the app, never in the callback and never inside `endless-lofi-core`. `symphonia` is an alternative but is MPL-2.0.
+**Melodic instruments (S5, next).** Extend our own `SampleBank` rather than adopt a SoundFont player: pitched zones every minor third, two velocity layers, 3–5 s notes with a release fade at 22–32 kHz mono, an amplitude envelope with release, per-voice pitch drift and the "resample" trick (the whole keys part pitched down a few semitones) as lo-fi options. One instrument per PR, each as a blind A/B against its synth with the same seed (PLAN.md S5). Budget: 8–20 MB in total, loaded per mood on the web.
+
+- **Format and decoding:** the in-house `LOFIKIT1` format (16-bit PCM) keeps `endless-lofi-assets` free of dependencies, but melodic sets are 10× larger than the drums. If they need compression, `lewton` (pure-Rust Ogg Vorbis, MIT/Apache) in `endless-lofi-assets` is the candidate; discuss it as rule 2 asks. Decode at load time, never in the audio callback. `symphonia` is an alternative but is MPL-2.0.
+- **Mapping:** SFZ (sfzformat.com) is the reference for zone and velocity mapping (`lokey`/`hikey`, `pitch_keycenter`, `lovel`/`hivel`, round robins). The earlier idea of playing SF2/SF3 through `rustysynth` is dropped: our own sampler already has the round robins, level matching and lo-fi treatment.
 
 ## Asset pipeline
 
@@ -89,13 +87,13 @@ Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 
 
 - Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).
 - Each mood has an output level (`MoodParams::level_db`, −1.9 to −3.5 dB; sleep −4.3 dB for −20 LUFS; measured with the sampled kits loaded, as the app plays), applied after the compressor and before the limiter, gliding over ~2 s on a mood change. They were set from the average over seeds 1 to 6 at 300 s; songs differ by about ±1 LU, and true peaks sit between −1.4 and −3 dBTP (sleep about −6).
-- **Buses** (`Engine::next_frame`, constants at the top of `engine.rs`). Keys and pad (ducked) plus lead and counter-melody share a bus: reverb send, a barely-bending `fx::drive`, then wow and flutter. The bass is ducked and driven a little. The drums go through the crunch, then the hardest drive (they bend from about 0.3 of full scale). Drums and bass are delayed by the wow line's 8 ms centre so the keys stay in time. The drum bus sits about 1 to 4 dB above the music in RMS (`cargo xtask audit`).
+- **Buses** (`Engine::next_frame`, constants at the top of `engine.rs`). Keys and pad (ducked) plus lead and counter-melody share a bus: reverb send, a barely-bending `fx::drive`, then wow and flutter. The bass is ducked and driven a little. The drums go through the crunch, then the hardest drive (they bend from about 0.3 of full scale). Drums and bass are delayed by the wow line's 8 ms centre so the keys stay in time. Since the sampled kits and the loop-first composer, the drum bus sits between about 4 dB below and 3 dB above the music in RMS, depending on the mood (`cargo xtask audit`).
 - **Sidechain** (`fx::Ducker`): the kick ducks keys, pad and bass, not the melody, by 4 to 8 dB per track (by mood, `MoodParams::duck_db`) with a 5 ms attack and a 150 to 250 ms release, timed to when the kick sounds rather than to the grid.
 - **Bus compressor** (`fx::Compressor`): 2:1, 30 ms attack, 200 ms release, soft knee at −20 dB, with an RMS detector high-passed at 150 Hz so the kick doesn't pump it. About 2 dB of gain reduction on average. Without the high-pass it reacted to the kicks and cost 2 to 3 dB of punch.
 - **Mono lows:** the side channel is high-passed twice at 150 Hz after the textures are added. The wide lows of relax and sleep came from the reverb (the Freeverb combs differ per channel); the reverb send is also band-limited to 250 Hz to 5 kHz.
 - **Reverb decay** per track from the mood (`MoodParams::reverb_decay`): 0.4 to 0.8 s on moods with drums, 1.0 to 1.4 s for sleep.
 - **Limiter** (`fx::Limiter`): 1.5 ms lookahead, ceiling −1.5 dBFS sample peak so the true peak stays under −1 dBTP. It touches the ceiling in under 0.01% of 10 ms blocks.
-- `xtask/tests/mix.rs` checks the mix on 180 s of each mood from seed 1: side/mid below 200 Hz ≤ −15 dB, and on moods with drums crest ≥ 12.5 dB and envelope p95/p50 ≥ 5 dB.
+- `xtask/tests/mix.rs` checks the mix on 300 s of each mood from seed 1 (about two tracks, since intros, breakdowns and outros drop the drums): side/mid below 200 Hz ≤ −15 dB, and on moods with drums crest ≥ 12.5 dB and envelope p95/p50 ≥ 5 dB.
 
 ## How we judge sound
 

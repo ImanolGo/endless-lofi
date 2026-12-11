@@ -64,13 +64,14 @@ Three drum kits (kick, snare, rim, closed and open hat; 2 velocity layers for ki
 
 Earlier candidates that were not used: Sonic Pi's bundled samples (CC0, from Freesound) are a good source of single hits, but have no round robins.
 
-## Folder layout (planned)
+## Where the files are
 
 ```
-assets/
-  instruments/<name>/   samples + instrument.sfz (or .sf3) + LICENSE.txt
-  drums/<kit>/
-  textures/
+assets/manifest.toml                    every sampled source file: repository, author, licence, treatment
+crates/endless-lofi-assets/data/        the built kits, embedded in the binary (drums.lofikit)
+training/data/samples/                  downloaded sources (gitignored; `cargo xtask assets` fills it)
 ```
+
+Melodic instruments (PLAN.md S5) will follow the same path: listed in the manifest, built by the xtask, and loaded per mood on the web.
 
 Sources for everything above: [REFERENCES.md](REFERENCES.md).

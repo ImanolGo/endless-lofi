@@ -9,6 +9,8 @@ The evidence behind [PLAN.md](PLAN.md): measurements of our own renders, and thr
 
 Model versions, licences and platform facts change quickly. Re-read the licence file of anything before using it.
 
+Section 1 is the baseline from before PLAN steps S0–S4. For current numbers run `cargo xtask audit`; each sound PR lists them before and after.
+
 ## 1. Measurements
 
 Method: the first 10 minutes of each `listening/phase0/<mood>-30min-seed2026.wav` (seed 2026, commit after #19), against six Creative Commons lo-fi tracks from Wikimedia Commons: Purrple Cat "Sigh", "Spring Showers" and "Brain Fog", Sappheiros "Perspective", Kuromaru "'laxin", and "Coffee Jelly". The reference audio is not in the repo. Six tracks is a small set.

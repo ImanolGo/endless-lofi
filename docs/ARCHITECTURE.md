@@ -2,7 +2,7 @@
 
 ## Goals
 
-1. **Endless.** Hours of listening without noticeable repetition.
+1. **Endless.** Hours of listening that keep changing. Each track repeats its own loop, as the genre does; no two tracks are alike.
 2. **Local.** No network at runtime. Small download.
 3. **Cross-platform.** Desktop, Android and web from one Rust core.
 4. **Mood-controllable.** Focus, work, energize, relax and sleep, switchable live.
@@ -13,9 +13,9 @@
 | Decision | Choice | Why |
 |---|---|---|
 | Generate audio or notes? | **Notes (symbolic), then render** | On-device neural audio models (Stable Audio Open Small, MusicGen, Magenta RT) need gigabytes of RAM and flagship hardware, and have no long-term coherence. Symbolic generation costs microseconds per bar. |
-| Who composes? | **Rules first, small ML model later (optional)** | Deep symbolic models are known to be weak at long-term structure. Structure stays procedural. ML may later write chords and melodies, if it wins blind tests. |
+| Who composes? | **Rules, with data as tables where it helps** | What makes lo-fi work is timbre, mix, feel and loop structure, not note choice. Deep symbolic models are weak at long-term structure, and the usable datasets have licensing problems. Groove and harmony tables from openly licensed datasets may refine the rules ([ML.md](ML.md)). |
 | How does it sound good? | **Synth voices + samples + lo-fi FX chain** | Perceived quality comes from timbre, voicing, humanization and mixing far more than from the composer. |
-| Where does variety come from? | **Hierarchical randomness** | Different things change at different timescales (see below). |
+| Where does variety come from? | **One loop per track, arranged; everything else changes between tracks** | A loop the listener can learn is what makes background music work (PLAN.md section 2). Within a track, layers come and go; between tracks, key, tempo, progression, instruments and sound change (see below). |
 
 ## Pipeline
 
@@ -54,7 +54,7 @@
           cpal (desktop, Android/AAudio)  │  AudioWorklet + WASM (web)
 ```
 
-Today, composing happens inside the audio callback, one 16th step at a time. That works because rule-based composition is very cheap. When an ML model arrives, composition moves to a separate thread (native) or Web Worker (web) that runs 8–16 bars ahead and sends timestamped events through a lock-free ring buffer.
+Composing happens inside the audio callback, one 16th step at a time (each track's loop is written at its first bar). That works because rule-based composition is very cheap. If composition ever gets expensive, it moves to a separate thread (native) or Web Worker (web) that runs 8–16 bars ahead and sends timestamped events through a lock-free ring buffer.
 
 ## Time structure
 
