@@ -65,7 +65,7 @@
 - [ ] "Save this track": return to a track, not only to a seed's first track (needs a fast way to reach track N)
 - [ ] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 45 s fade), seed and share link, now-playing line, a small animated scene (web #29 and desktop #39 share `crates/endless-lofi-ui`; Android to follow)
 - [x] Desktop app (#9): the same screen in a window (#39), tray icon and media keys (#40: MPRIS on Linux, Now Playing on macOS; SMTC on Windows not done). No packages: install with `cargo install --locked --path apps/endless-lofi-gui` (and `apps/endless-lofi-desktop` for the terminal player)
-- [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal. First part: the shared screen in a WebView and the engine on AAudio, playing in the foreground; next, the media service for background play, the notification and lock-screen controls
+- [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal. The shared screen in a WebView and the engine on AAudio; a Media3 session service for background play, the notification, lock-screen and headset controls, audio focus and becoming-noisy. Left: a test on a real phone
 - [ ] README rewrite with a web demo link and a short video (#11, PLAN section 6)
 
 ## Phase 2: samples, variety and polish
