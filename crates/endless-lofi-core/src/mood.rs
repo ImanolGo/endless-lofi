@@ -70,6 +70,7 @@ impl Mood {
                 kit_808: 0.0,
                 sampled_keys: 0.75,
                 sampled_bass: 0.6,
+                resample: 0.35,
                 hat_density: 0.8,
                 melody_density: 0.30,
                 harmonic_rhythm: &[1, 1, 2],
@@ -122,6 +123,7 @@ impl Mood {
                 kit_808: 0.0,
                 sampled_keys: 0.75,
                 sampled_bass: 0.5,
+                resample: 0.3,
                 hat_density: 0.9,
                 melody_density: 0.45,
                 harmonic_rhythm: &[1],
@@ -168,6 +170,7 @@ impl Mood {
                 kit_808: 0.35,
                 sampled_keys: 0.6,
                 sampled_bass: 0.4,
+                resample: 0.2,
                 hat_density: 1.0,
                 melody_density: 0.55,
                 harmonic_rhythm: &[1],
@@ -213,6 +216,7 @@ impl Mood {
                 kit_808: 0.0,
                 sampled_keys: 0.8,
                 sampled_bass: 0.7,
+                resample: 0.45,
                 hat_density: 0.55,
                 melody_density: 0.22,
                 harmonic_rhythm: &[1, 2],
@@ -250,6 +254,7 @@ impl Mood {
                 kit_808: 0.0,
                 sampled_keys: 0.8,
                 sampled_bass: 0.6,
+                resample: 0.5,
                 hat_density: 0.0,
                 melody_density: 0.10,
                 harmonic_rhythm: &[2],
@@ -298,6 +303,11 @@ pub struct MoodParams {
     /// The same for the bass (the round bass: an upright), rolled apart
     /// from the keys.
     pub sampled_bass: f32,
+    /// Share of tracks whose sampled keys part is "resampled": each note
+    /// plays the recording from 2 to 5 semitones higher, slowed down to
+    /// its pitch, as when producers pitch a bounced keys part down. Darker,
+    /// longer and softer in the attack; the notes stay the same.
+    pub resample: f32,
     pub hat_density: f32,
     pub melody_density: f32,
     /// How long each written chord lasts, picked per track: 1 = as

@@ -42,6 +42,11 @@ fn main() -> std::io::Result<()> {
         Some("synth") => engine.force_sampled(Some(false)),
         Some(_) => engine.force_sampled(Some(true)),
     }
+    // ENDLESS_LOFI_RESAMPLE=<semitones> "resamples" the sampled keys part by
+    // that much on every track (0: never), for A/B.
+    if let Ok(up) = std::env::var("ENDLESS_LOFI_RESAMPLE") {
+        engine.force_resample(Some(up.parse().expect("ENDLESS_LOFI_RESAMPLE: semitones")));
+    }
     let frames = sr * seconds;
     let mut w = BufWriter::new(File::create(&path)?);
     write_header(&mut w, sr, frames)?;
@@ -99,8 +104,12 @@ fn main() -> std::io::Result<()> {
             }
             let [keys, lead, counter, pad, bass] =
                 std::array::from_fn(|i| engine.instrument_name(i));
+            let resampled = match engine.keys_resample() {
+                0 => String::new(),
+                up => format!(" (resampled -{up})"),
+            };
             eprintln!(
-                "         keys {keys} · lead {lead} · counter {counter} · pad {pad} · bass {bass}"
+                "         keys {keys}{resampled} · lead {lead} · counter {counter} · pad {pad} · bass {bass}"
             );
         }
         if st.section != seen_section {

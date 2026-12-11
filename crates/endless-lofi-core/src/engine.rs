@@ -220,6 +220,9 @@ struct Track {
     /// only those play on it, so instruments added mid-track
     /// (`Engine::add_instruments`) don't change its sound halfway.
     instruments_ready: usize,
+    /// Semitones the sampled keys part is "resampled" by on this track
+    /// (`MoodParams::resample`), 0 for none. Hashed like `sample_roll`.
+    resample: u8,
 }
 
 /// The buses of one frame before the master stage (see [`Engine::render_stems`]).
@@ -331,6 +334,8 @@ pub struct Engine {
     bank: SampleBank,
     /// Overrides the mood's `sampled_keys` share (`force_sampled`).
     sampled_force: Option<bool>,
+    /// Overrides each track's `resample` (`force_resample`).
+    resample_force: Option<u8>,
 
     duck: Ducker,
     lpf: Lowpass,
@@ -412,6 +417,7 @@ impl Engine {
                 bass_share: 0.0,
                 sample_pick: 0,
                 instruments_ready: 0,
+                resample: 0,
             },
             track_count: 0,
             recent_progs: [usize::MAX; 4],
@@ -425,6 +431,7 @@ impl Engine {
             voices: Vec::with_capacity(MAX_VOICES),
             bank: SampleBank::new(),
             sampled_force: None,
+            resample_force: None,
             voice_seed: seed.wrapping_mul(31),
             duck: Ducker::new(),
             lpf: Lowpass::new(sample_rate, 8000.0),
@@ -547,6 +554,23 @@ impl Engine {
     /// default). For A/B listening: the music is the same either way.
     pub fn force_sampled(&mut self, force: Option<bool>) {
         self.sampled_force = force;
+    }
+
+    /// "Resample" the sampled keys part by this many semitones on every
+    /// track (`Some(0)` on none), or as the mood rolls it (`None`, the
+    /// default). See `MoodParams::resample`; the notes are the same either
+    /// way.
+    pub fn force_resample(&mut self, semitones: Option<u8>) {
+        self.resample_force = semitones;
+    }
+
+    /// Semitones the sampled keys part is "resampled" by on this track, 0
+    /// for none (or when the keys aren't sampled).
+    pub fn keys_resample(&self) -> u8 {
+        if self.sampled(Role::Keys).is_none() {
+            return 0;
+        }
+        self.resample_force.unwrap_or(self.track.resample)
     }
 
     /// The sampled instrument that plays `role` on this track, if any.
@@ -945,6 +969,7 @@ impl Engine {
             bass_share: 0.0,
             sample_pick: 0,
             instruments_ready: 0,
+            resample: 0,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
@@ -969,6 +994,13 @@ impl Engine {
             hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93));
         self.track.bass_share = p.sampled_bass;
         self.track.instruments_ready = self.bank.instrument_count();
+        let roll = hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x9FB2_1C65_1E98_DF25));
+        self.track.resample = if roll < p.resample {
+            // 2 to 5 semitones, spread evenly over the roll's lower share.
+            2 + (roll / p.resample * 4.0).min(3.0) as u8
+        } else {
+            0
+        };
         self.track.sample_pick =
             (hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x6C8E_9CF5_7093_2BD5))
                 * 65_536.0) as u32;
@@ -1504,8 +1536,13 @@ impl Engine {
             Role::Lead | Role::Counter => Bus::Lead,
             Role::Bass => Bus::Bass,
         };
+        let up = if role == Role::Keys {
+            self.keys_resample() as f32
+        } else {
+            0.0
+        };
         let sampled = self.sampled(role).and_then(|i| {
-            let (buf, shift) = self.bank.pick_note(i, note, vel)?;
+            let (buf, shift) = self.bank.pick_note_from(i, note + up, note, vel)?;
             // A little drift per note, from the voice counter: no random
             // stream is touched.
             let drift = (hash01(self.voice_seed ^ 0x5A17) * 2.0 - 1.0) * SAMPLE_DRIFT_CENTS / 100.0;
@@ -2200,6 +2237,70 @@ mod tests {
         // Forced off, nothing is sampled.
         sampled.force_sampled(Some(false));
         assert_eq!(sampled.instrument_name(Role::Keys as usize), "e-piano");
+    }
+
+    #[test]
+    fn resampled_keys_play_higher_recordings_slower() {
+        let sr = 11_025.0;
+        let seed = (1..200)
+            .find(|&s| {
+                Engine::new(sr, s, Mood::Focus).track.inst[Role::Keys as usize] == Inst::EPiano
+            })
+            .expect("some seed plays the e-piano");
+        let mut engines = [0u8, 4].map(|up| {
+            let mut e = Engine::new(sr, seed, Mood::Focus);
+            let mut bank = SampleBank::new();
+            test_keys(&mut bank, 8000.0);
+            e.load_samples(bank);
+            e.force_sampled(Some(true));
+            e.force_resample(Some(up));
+            e
+        });
+        assert_eq!(engines[0].keys_resample(), 0);
+        assert_eq!(engines[1].keys_resample(), 4);
+        // How each engine's keys notes play their recordings: the share
+        // played slower than recorded. Test zones span ±3 keys, so the plain
+        // ones are about half slower, the resampled ones (from 4 keys up)
+        // all but those above the top zone.
+        let mut out = vec![0.0; 2 * 512];
+        let mut slower = [0u32; 2];
+        let mut count = [0u32; 2];
+        for _ in 0..600 {
+            for (k, e) in engines.iter_mut().enumerate() {
+                e.render(&mut out);
+                assert!(out.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+                for v in &e.voices {
+                    if let Kind::Sample {
+                        buf,
+                        step,
+                        pos: 0.0,
+                        ..
+                    } = v.kind
+                    {
+                        if v.bus == Bus::Music {
+                            let natural = e.bank.buffers[buf].rate as f64 / sr as f64;
+                            slower[k] += (step < natural * 0.995) as u32;
+                            count[k] += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert!(count[0] > 20 && count[1] > 20, "{count:?}");
+        let share = |k: usize| slower[k] as f32 / count[k] as f32;
+        assert!(share(1) > 0.9, "{}", share(1));
+        assert!(share(0) < 0.8, "{}", share(0));
+        // The music is the same.
+        let [plain, resampled] = &engines;
+        assert_eq!(format!("{:?}", plain.rng), format!("{:?}", resampled.rng));
+        // The mood's share rolls it on some tracks, not all.
+        let rolled: Vec<u8> = (1..200)
+            .map(|s| Engine::new(sr, s, Mood::Sleep).track.resample)
+            .collect();
+        assert!(rolled.iter().all(|&u| u == 0 || (2..=5).contains(&u)));
+        let share = rolled.iter().filter(|&&u| u > 0).count() as f32 / rolled.len() as f32;
+        assert!((0.3..0.7).contains(&share), "{share}");
+        assert!((2..=5).all(|u| rolled.contains(&u)));
     }
 
     #[test]
