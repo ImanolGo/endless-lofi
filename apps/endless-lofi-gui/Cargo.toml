@@ -14,13 +14,9 @@ path = "src/main.rs"
 
 [dependencies]
 endless-lofi-core = { path = "../../crates/endless-lofi-core" }
-endless-lofi-assets = { path = "../../crates/endless-lofi-assets", features = ["engine"] }
 endless-lofi-ui = { path = "../../crates/endless-lofi-ui" }
-# For `write_status`: the same status JSON the web worklet posts.
-endless-lofi-wasm = { path = "../../crates/endless-lofi-wasm" }
+endless-lofi-player = { path = "../../crates/endless-lofi-player" }
 dioxus = { version = "0.7.2", default-features = false, features = ["macro", "html", "signals", "hooks", "desktop", "launch"] }
-cpal = "0.18"
-rtrb = "0.4.1"
 futures-channel = "0.3"
 # Media keys and MPRIS (Linux, over zbus), SMTC and Now Playing elsewhere.
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }

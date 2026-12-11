@@ -1,50 +1,55 @@
-//! The engine on a cpal audio thread. Commands reach it through a lock-free
-//! queue (`rtrb`) and its `Status` comes back the same way, about fifteen
-//! times a second; a small thread turns that into the status JSON the
-//! screen reads (`endless_lofi_wasm::write_status`), naming the sampled
-//! instruments and kits from lists taken before playback, so the audio
-//! thread never builds a string.
+//! The engine on a native audio thread (cpal: ALSA or PipeWire, WASAPI,
+//! CoreAudio, AAudio on Android), for the desktop window and the Android
+//! app. Commands reach it through a lock-free queue (`rtrb`) and its
+//! `Status` comes back the same way, about fifteen times a second; a small
+//! thread turns that into the status JSON the screen reads
+//! (`endless_lofi_wasm::write_status`), naming the sampled instruments and
+//! kits from lists taken before playback, so the audio thread never builds
+//! a string.
 
 use std::cell::RefCell;
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use endless_lofi_core::{Command, Engine, Mood, Status};
-use endless_lofi_ui::{Event, Sound};
-use futures_channel::mpsc::UnboundedSender;
 
 /// Frames rendered at a time: host buffers can be any size.
 const CHUNK_FRAMES: usize = 512;
 /// Status updates per second.
 const STATUS_RATE: f32 = 15.0;
 
-pub struct DesktopSound {
+/// The engine playing on the default output. Dropping it stops the sound.
+pub struct Player {
     commands: RefCell<rtrb::Producer<Command>>,
     stream: cpal::Stream,
 }
 
-impl Sound for DesktopSound {
-    fn send(&self, command: Command) {
+impl Player {
+    pub fn send(&self, command: Command) {
         // Dropped only if 64 commands are waiting, which a person can't do.
         let _ = self.commands.borrow_mut().push(command);
     }
 
-    fn resume(&self) {
+    /// Restart the output stream after `suspend`.
+    pub fn resume(&self) {
         let _ = self.stream.play();
     }
 
-    fn suspend(&self) {
+    /// Stop the output stream (the engine keeps its place).
+    pub fn suspend(&self) {
         let _ = self.stream.pause();
     }
 }
 
 /// Open the default output and start the engine at `seed` and `mood`,
-/// with the embedded drum kits and instruments.
+/// with the embedded drum kits and instruments. `on_status` gets the
+/// status JSON on another thread, about fifteen times a second, until it
+/// returns false or the player is dropped.
 pub fn start(
     seed: u64,
     mood: Mood,
-    events: UnboundedSender<Event>,
-) -> Result<DesktopSound, String> {
+    on_status: impl FnMut(String) -> bool + Send + 'static,
+) -> Result<Player, String> {
     let device = cpal::default_host()
         .default_output_device()
         .ok_or("no audio output device")?;
@@ -108,10 +113,10 @@ pub fn start(
 
     std::thread::Builder::new()
         .name("status".into())
-        .spawn(move || forward_status(status_rx, events, kits, instruments))
+        .spawn(move || forward_status(status_rx, on_status, kits, instruments))
         .map_err(|e| e.to_string())?;
 
-    Ok(DesktopSound {
+    Ok(Player {
         commands: RefCell::new(commands),
         stream,
     })
@@ -121,7 +126,7 @@ pub fn start(
 /// side goes away.
 fn forward_status(
     mut rx: rtrb::Consumer<Status>,
-    events: UnboundedSender<Event>,
+    mut on_status: impl FnMut(String) -> bool,
     kits: Vec<String>,
     instruments: Vec<String>,
 ) {
@@ -133,7 +138,7 @@ fn forward_status(
         match latest {
             Some(st) => {
                 let json = status_json(&st, &kits, &instruments);
-                if events.unbounded_send(Event::Status(json)).is_err() {
+                if !on_status(json) {
                     return;
                 }
             }

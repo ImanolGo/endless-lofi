@@ -36,6 +36,10 @@ cargo run --release -p endless-lofi-gui
 cargo install --locked --path apps/endless-lofi-gui
 cargo install --locked --path apps/endless-lofi-desktop
 
+# The Android app (needs the Android SDK and NDK and cargo-ndk), installed
+# on a connected phone or emulator
+cargo xtask android install
+
 # The web app: build it and open http://localhost:8080
 cargo xtask web serve
 
@@ -70,6 +74,8 @@ crates/endless-lofi-wasm/    the engine for the browser (a C ABI for the AudioWo
 crates/endless-lofi-ui/      the one screen in Dioxus, shared by the web and desktop apps
 apps/endless-lofi-web/       the web app: the screen, an AudioWorklet, PWA
 apps/endless-lofi-gui/       the desktop window: the screen in a webview, cpal
+apps/endless-lofi-android/   the Android app: a Kotlin shell, the screen in a WebView, AAudio
+crates/endless-lofi-player/  the engine on a native audio thread (desktop window, Android)
 apps/endless-lofi-desktop/   terminal player using cpal; --json for scripts and plugins
 xtask/                       dev tasks: loudness, audit, building the kits
 assets/manifest.toml         source, author and licence of every sample

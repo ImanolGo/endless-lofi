@@ -162,6 +162,7 @@ Chordonomicon transition tables to weight and extend the progression library. Dr
 
 ### Android
 
+- As built (first part, foreground play): the one screen is the web build of the shared Dioxus screen, shown in a WebView from the APK's assets; a JavaScript bridge (`AndroidLofi`) passes commands to the native engine (`endless-lofi-player` on AAudio, through JNI) and the page polls its status. One screen for web, desktop and Android, and the engine stays native, where a media service can keep it playing. Next: the media service below.
 - A thin Kotlin shell: Compose UI for the one screen, a Media3 `MediaSessionService` with `foregroundServiceType="mediaPlayback"`, audio focus, becoming-noisy handling and Bluetooth controls. Android 14 and later require the service type, and newer versions restrict background audio further.
 - Rust is built with cargo-ndk and reached through UniFFI or JNI. Rust opens AAudio through cpal (its default Android backend); Kotlin exposes a `SimpleBasePlayer` so the session shows state and sends commands.
 - No proprietary dependencies, so F-Droid is possible. Check the Android 16 and 17 behaviour-change pages before release.
@@ -196,7 +197,7 @@ Drop the claim "non-repeating" and say "always changing" instead.
 | 7 | Web app | no | 6 | done, #29 (phones still to test) |
 | 8 | S5 melodic samples, one instrument each | yes | 4 | done, #30–#36 (web loading #33) |
 | 9 | Desktop app | no | 7 | done, #38–#40 (no packages: `cargo install`) |
-| 10 | Android app | no | 6 | **next**, after the listening pass |
+| 10 | Android app | no | 6 | **in progress**: foreground play; the media service next |
 | 11 | README, demo video | no | 7 | open |
 | 12 | S2 tables from Groove MIDI, S6 harmony tables | yes | 3 | S2 tables done, #43; S6 dropped (CC BY-NC) |
 

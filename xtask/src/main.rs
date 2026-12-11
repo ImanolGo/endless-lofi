@@ -7,6 +7,8 @@
 //!   assets/manifest.toml.
 //! - `cargo xtask groove`: the groove templates from the Groove MIDI
 //!   Dataset (xtask/src/groove.rs).
+//! - `cargo xtask android [install]`: build the Android app (and install
+//!   it on the connected device or emulator).
 //! - `cargo xtask web [out]`: build the web app into `out` (target/web);
 //!   `cargo xtask web serve [port]` builds it and serves it on localhost.
 
@@ -18,6 +20,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask audit    [seconds = 600] [seed = 1]
        cargo xtask assets
        cargo xtask groove
+       cargo xtask android [install]
        cargo xtask web [out = target/web]
        cargo xtask web serve [port = 8080]";
 
@@ -38,6 +41,14 @@ fn main() {
         Some("groove") => {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
             if let Err(e) = xtask::groove::build(&root) {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        }
+        Some("android") => {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            let install = args.get(1).is_some_and(|a| a == "install");
+            if let Err(e) = xtask::android::build(&root, install) {
                 eprintln!("error: {e}");
                 std::process::exit(1);
             }

@@ -1,0 +1,6 @@
+# Put in place by `cargo xtask android`.
+/app/src/main/jniLibs/
+/app/src/main/assets/
+.gradle/
+build/
+/local.properties
