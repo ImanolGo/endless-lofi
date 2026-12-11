@@ -100,8 +100,8 @@ jobs:
             if (!(st.rms > 0.001)) throw new Error("silent: " + json);
             console.log(json);
             // The sampled instruments, loaded as the worklet does: copied
-            // in, then a step per block. No step may come near a block's
-            // 2.7 ms (CI machines are slow, so the bound is loose).
+            // in, then a step per block. No step may come near the
+            // 2.7 ms of a block (CI machines are slow: the bound is loose).
             const keys = fs.readFileSync("site/keys.lofikit");
             const ptr = x.lofi_keys_buffer(p, keys.length);
             new Uint8Array(x.memory.buffer, ptr, keys.length).set(keys);
