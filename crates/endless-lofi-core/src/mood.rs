@@ -1,6 +1,7 @@
 //! Moods and the musical parameter ranges they map to.
 //! See `docs/MOODS.md` for the rationale behind the numbers.
 
+use crate::drums::FeelRange;
 use crate::synth::Inst;
 use crate::theory;
 use crate::voicing::Style;
@@ -57,6 +58,15 @@ impl Mood {
                 swing: (0.55, 0.60),
                 master_lpf_hz: (6500.0, 9000.0),
                 drums: true,
+                feel: FeelRange {
+                    hat_swing: (0.56, 0.60),
+                    hat_ms: (-4.0, 6.0),
+                    snare_ms: (12.0, 22.0),
+                    snare_early: 0.2,
+                    snare_early_ms: (5.0, 12.0),
+                    bass_ms: (2.0, 6.0),
+                    offbeat: (0.4, 0.6),
+                },
                 hat_density: 0.8,
                 melody_density: 0.30,
                 harmonic_rhythm: &[1, 1, 2],
@@ -98,6 +108,15 @@ impl Mood {
                 swing: (0.54, 0.60),
                 master_lpf_hz: (8000.0, 11000.0),
                 drums: true,
+                feel: FeelRange {
+                    hat_swing: (0.55, 0.60),
+                    hat_ms: (-4.0, 4.0),
+                    snare_ms: (10.0, 18.0),
+                    snare_early: 0.25,
+                    snare_early_ms: (5.0, 10.0),
+                    bass_ms: (2.0, 5.0),
+                    offbeat: (0.4, 0.6),
+                },
                 hat_density: 0.9,
                 melody_density: 0.45,
                 harmonic_rhythm: &[1],
@@ -133,6 +152,15 @@ impl Mood {
                 swing: (0.52, 0.57),
                 master_lpf_hz: (10000.0, 14000.0),
                 drums: true,
+                feel: FeelRange {
+                    hat_swing: (0.54, 0.58),
+                    hat_ms: (-5.0, 3.0),
+                    snare_ms: (10.0, 16.0),
+                    snare_early: 0.3,
+                    snare_early_ms: (5.0, 10.0),
+                    bass_ms: (1.0, 4.0),
+                    offbeat: (0.4, 0.55),
+                },
                 hat_density: 1.0,
                 melody_density: 0.55,
                 harmonic_rhythm: &[1],
@@ -167,6 +195,15 @@ impl Mood {
                 swing: (0.57, 0.62),
                 master_lpf_hz: (5000.0, 7500.0),
                 drums: true,
+                feel: FeelRange {
+                    hat_swing: (0.58, 0.62),
+                    hat_ms: (0.0, 8.0),
+                    snare_ms: (16.0, 25.0),
+                    snare_early: 0.1,
+                    snare_early_ms: (5.0, 12.0),
+                    bass_ms: (3.0, 8.0),
+                    offbeat: (0.45, 0.6),
+                },
                 hat_density: 0.55,
                 melody_density: 0.22,
                 harmonic_rhythm: &[1, 2],
@@ -201,6 +238,7 @@ impl Mood {
                 swing: (0.5, 0.55),
                 master_lpf_hz: (3000.0, 4500.0),
                 drums: false,
+                feel: FeelRange::NONE,
                 hat_density: 0.0,
                 melody_density: 0.10,
                 harmonic_rhythm: &[2],
@@ -236,6 +274,9 @@ pub struct MoodParams {
     pub swing: (f32, f32),
     pub master_lpf_hz: (f32, f32),
     pub drums: bool,
+    /// Per-instrument timing and velocity shape of the drums and bass,
+    /// rolled per track (`drums::Feel`).
+    pub feel: FeelRange,
     pub hat_density: f32,
     pub melody_density: f32,
     /// How long each written chord lasts, picked per track: 1 = as
