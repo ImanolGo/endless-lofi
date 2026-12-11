@@ -21,7 +21,7 @@
 
 ```
                     UI (desktop / Android / web)
-                         │  set_mood · seed · (later) intensity, timer
+                         │  Command: play/pause · mood · textures · skip · seed · sleep · volume
 ┌────────────────────────▼─────────────────────────────────────────────┐
 │ endless-lofi-core                                                    │
 │                                                                      │
@@ -76,13 +76,13 @@ Today, composing happens inside the audio callback, one 16th step at a time. Tha
 | Android | `cpal` (AAudio backend) | Dioxus mobile, or Slint | Needs a foreground media service and a media session for background playback. Use large buffers to save battery. |
 | Web | Hand-written AudioWorklet that instantiates the WASM module and pulls 128-frame blocks | Dioxus web / Leptos | Avoids `SharedArrayBuffer`, so it works on static hosts (GitHub Pages). Start audio on a user gesture. |
 
-The core exposes a tiny API (`Engine::new`, `render`, `set_mood`, `status`). Shells must not contain musical logic.
+The core exposes a tiny API: `Engine::new`, `load_samples`, `render`, `apply(Command)` and `status`. Every control a UI offers is one `control::Command`: `Play`, `Pause` (a 0.3 s fade, then the engine holds still), `SetMood`, `SetTexture`, `Skip` (to the transition bar), `SetSeed` (after the transition bar, the tracks of a fresh engine with that seed, from track 1), `SleepTimer { seconds, fade_seconds }` and `SetVolume` (after the limiter). Timers and fades run in the engine, sample by sample, so they keep time with the screen off. `Status` gives what a UI shows: mood, seed and track number (enough to find a track again), section, key, tempo, instruments, elapsed time, sleep time left, volume and the output RMS for visuals. Shells must not contain musical logic.
 
 ## Real-time rules
 
 - `Engine::render` must never allocate, lock, block or do I/O.
 - Voices are preallocated (`MAX_VOICES`). When full, the oldest voice is stolen.
-- Commands reach the audio thread through non-blocking channels.
+- Commands reach the audio thread through a lock-free single-producer queue (`rtrb` in the desktop app; `postMessage` into the worklet on the web), and `Engine::apply` never allocates or blocks.
 
 ## Sound engine plan
 

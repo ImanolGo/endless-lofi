@@ -15,3 +15,4 @@ path = "src/main.rs"
 endless-lofi-core = { path = "../../crates/endless-lofi-core" }
 cpal = "0.18"
 endless-lofi-assets = { path = "../../crates/endless-lofi-assets", features = ["engine"] }
+rtrb = "0.4.1"

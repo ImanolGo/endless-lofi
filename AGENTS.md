@@ -45,11 +45,12 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/voicing.rs` | Chord voicings: styles (close, drop 2, rootless, shell, spread), voice leading, registers |
 | `src/harmony.rs` | Harmony: the chords of a track's loop per half bar (harmonic rhythm, tritone subs), and approach chords into sections |
 | `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: e-piano (3 FM pairs), FM vibraphone and bells, organ, Karplus-Strong plucks (pick position, body), flute, polyBLEP pads, basses, an 808-style drum kit (kick, snare, hats) varied per track, rimshot, shaker |
+| `src/control.rs` | `Command`: every control a UI has (play, pause, mood, textures, skip, seed, sleep timer, volume), applied with `Engine::apply` |
 | `src/fx.rs` | Filters, saturation (`drive`), sidechain ducker, bus compressor, lookahead limiter, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
 | `src/rng.rs` | Deterministic xorshift PRNG |
 | `src/sampler.rs` | `SampleBank`: sampled drum kits by lane, velocity layer and round robin, handed over with `Engine::load_samples` |
 | `crates/endless-lofi-assets` | The embedded drum kits (`data/drums.lofikit`, built by `cargo xtask assets` from `assets/manifest.toml`), their file format, `drum_bank()` (feature `engine`). No dependencies |
-| `apps/endless-lofi-desktop` | cpal terminal player; commands sent to the audio thread over `mpsc` |
+| `apps/endless-lofi-desktop` | cpal terminal player; `Command`s go to the audio thread and `Status` comes back over lock-free `rtrb` queues |
 | `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask assets` (`src/kits.rs`: downloads, treats and packs the drum kits); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
 
 ## Conventions

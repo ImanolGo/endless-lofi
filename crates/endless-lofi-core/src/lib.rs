@@ -14,6 +14,7 @@
 
 pub mod arrange;
 pub mod bassline;
+pub mod control;
 pub mod drums;
 pub mod engine;
 pub mod fx;
@@ -27,6 +28,7 @@ pub mod synth;
 pub mod theory;
 pub mod voicing;
 
+pub use control::Command;
 pub use engine::{Engine, Status};
 pub use mood::Mood;
 pub use sampler::SampleBank;

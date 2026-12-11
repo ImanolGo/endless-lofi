@@ -53,7 +53,8 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [ ] Web: WASM build, AudioWorklet pull model, UI, static hosting (GitHub Pages)
 - [ ] Android: cpal/AAudio, foreground media service, media session, notification controls
 - [ ] Shared UI crate (Dioxus or egui; Slint only if its license fits)
-- [ ] Sleep timer with gradual fade
+- [x] Control layer (docs/PLAN.md, Apps): `Command` and `Engine::apply` for play, pause (fade), mood, textures, skip, seed, sleep timer (with a fade, in the engine) and volume; `Status` with seed, elapsed time, sleep time left and output RMS; the desktop player uses `rtrb` queues both ways
+- [ ] Sleep timer in the UIs: 15, 30, 60 minutes with a 30–60 s fade (the engine side is done)
 
 ## Phase 2: samples, variety and polish
 

@@ -93,7 +93,7 @@ Licenses checked on crates.io.
 | rustysynth_ext | Fork with SF3 (Ogg-compressed SoundFont) support | see docs | https://docs.rs/rustysynth-ext/latest/rustysynth_ext/ |
 | OxiSynth | Rust port of FluidSynth | **LGPL-2.1** (static linking needs care) | https://github.com/PolyMeilex/oxisynth |
 | ferraus-synth | Rust SFZ sampler on top of rustysynth | see docs | https://docs.rs/ferraus-synth/latest/ferraus_synth/ |
-| rtrb | Real-time-safe lock-free ring buffer (composer → audio thread) | MIT OR Apache-2.0 | https://github.com/mgeier/rtrb |
+| rtrb | Real-time-safe lock-free ring buffer: commands to the audio thread and status back in the desktop app (later: composer → audio thread) | MIT OR Apache-2.0 | https://github.com/mgeier/rtrb |
 | crcbl_audio | AudioWorklet pull model without SharedArrayBuffer | see docs | https://docs.rs/crcbl-audio/latest/crcbl_audio/ |
 | lewton | Pure-Rust Ogg Vorbis decoder (sample loading) | MIT OR Apache-2.0 | https://github.com/RustAudio/lewton |
 | ebur128 | EBU R128 loudness measurement (`xtask`: loudness test and `cargo xtask loudness`; later the asset pipeline) | MIT | https://github.com/sdroege/ebur128 |
