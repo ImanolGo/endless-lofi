@@ -1,6 +1,6 @@
 [package]
 name = "endless-lofi-gui"
-description = "endless-lofi in a desktop window: the shared Dioxus screen, the engine on a cpal audio thread."
+description = "Endless lo-fi music, composed on your device as it plays (desktop window)."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -25,3 +25,42 @@ futures-channel = "0.3"
 # Media keys and MPRIS (Linux, over zbus), SMTC and Now Playing elsewhere.
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+
+# The macOS .dmg and the Windows installer (`cargo packager`; see
+# .github/workflows/release.yml). Linux packages use packaging/linux.
+[package.metadata.packager]
+product-name = "endless-lofi"
+identifier = "io.github.ImanolGo.endless_lofi"
+description = "Endless lo-fi music, composed on your device as it plays."
+authors = ["Imanol Gomez"]
+publisher = "Imanol Gomez"
+homepage = "https://github.com/ImanolGo/endless-lofi"
+category = "Music"
+icons = ["../../packaging/linux/io.github.ImanolGo.endless_lofi.png"]
+before-packaging-command = "cargo build --release -p endless-lofi-gui"
+binaries = [{ path = "endless-lofi-gui", main = true }]
+
+# The Debian package (`cargo deb -p endless-lofi-gui --no-build`): both
+# players, with the desktop entry, metainfo and icons. Built after
+# `cargo build --release -p endless-lofi-gui -p endless-lofi-desktop`.
+[package.metadata.deb]
+name = "endless-lofi"
+maintainer = "Imanol Gomez"
+copyright = "Imanol Gomez"
+license-file = ["../../LICENSE-MIT", "0"]
+extended-description = "Endless lo-fi music for focus, work, energy, relaxation and sleep, composed and played on your device. Includes the window (endless-lofi-gui) and the terminal player (endless-lofi)."
+section = "sound"
+depends = "$auto"
+assets = [
+    ["target/release/endless-lofi-gui", "usr/bin/", "755"],
+    ["target/release/endless-lofi", "usr/bin/", "755"],
+    ["../../packaging/linux/io.github.ImanolGo.endless_lofi.desktop", "usr/share/applications/", "644"],
+    ["../../packaging/linux/io.github.ImanolGo.endless_lofi.metainfo.xml", "usr/share/metainfo/", "644"],
+    ["../../packaging/linux/io.github.ImanolGo.endless_lofi.png", "usr/share/icons/hicolor/512x512/apps/", "644"],
+    ["../../packaging/linux/io.github.ImanolGo.endless_lofi.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Only to name the program, which GTK uses as the Wayland app id. The same
+# version as the GTK under Dioxus.
+glib = "0.18"

@@ -34,7 +34,11 @@ cargo run --release -p endless-lofi-gui                       # the desktop wind
 cargo check -p endless-lofi-core --target wasm32-unknown-unknown
 cargo xtask web                                  # build the web app into target/web
 cargo xtask web serve                            # build it and serve it at http://localhost:8080
+cargo deb -p endless-lofi-gui --no-build         # Debian package, after a release build of both players
+cargo packager -p endless-lofi-gui --release --formats dmg   # macOS (nsis on Windows)
 ```
+
+Releases: pushing a `v*` tag runs `.github/workflows/release.yml`, which builds every platform and attaches the files to a **draft** release, published by hand. Pull requests that touch packaging run the same builds without a release. Linux packages take their desktop entry, metainfo and icons from `packaging/linux`, named by the app id `io.github.ImanolGo.endless_lofi` (also the window's Wayland app id, set in `apps/endless-lofi-gui/src/main.rs`). The AUR package is `packaging/aur/endless-lofi-git`.
 
 On Linux, the desktop apps need `libasound2-dev`, and the window (`endless-lofi-gui`) also needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and `libxdo-dev` (Arch: `webkit2gtk-4.1`, `gtk3`, `xdotool`). The tray icon loads `libayatana-appindicator3` at run time; without it the window runs with no tray. The tray menu and MPRIS can be driven over D-Bus for testing (`busctl --user`, `com.canonical.dbusmenu` `Event … clicked`; `org.mpris.MediaPlayer2.endless_lofi`).
 
@@ -87,7 +91,8 @@ On Linux, the desktop apps need `libasound2-dev`, and the window (`endless-lofi-
 | `apps/endless-lofi-desktop` | cpal terminal player; `Command`s go to the audio thread and `Status` comes back over lock-free `rtrb` queues. `--json` turns it into a pipe for scripts and plugins: commands on stdin, the web app's status JSON (plus `ok` and `error` events) on stdout |
 | `crates/endless-lofi-core/examples/render_wav.rs` | Render a mood to a WAV file and print the timeline (tracks, sections, kits, feel); `ENDLESS_LOFI_808=1` plays the 808 voices |
 | `tools/analysis` | Python scripts behind `docs/RESEARCH.md` (development only) |
-| `tools/icon.py` | Draws the web app's icons (SVG and PNG) from one list of pixels |
+| `tools/icon.py` | Draws the app's icons (SVG and PNG) from one list of pixels: the web app's and the copies in `packaging/linux` |
+| `packaging` | Desktop packaging: `linux/` (desktop entry, AppStream metainfo, icons) and `aur/endless-lofi-git/PKGBUILD`. The `.deb` and the macOS / Windows packages are configured in `apps/endless-lofi-gui/Cargo.toml` |
 | `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask assets` (`src/kits.rs`: downloads, treats and packs the drum kits); `cargo xtask web` (`src/web.rs`: builds both wasm modules, runs wasm-bindgen, writes the site and its service worker list; `serve` for local testing); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
 
 ## Conventions

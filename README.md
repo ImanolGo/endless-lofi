@@ -4,7 +4,7 @@
 
 endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, energy, relaxation and sleep. It runs entirely on your device, with no streaming, no account and no network. Each track writes a loop from music theory rules (chords, bass, a groove and a hook) and arranges it for two to three minutes. It is played by built-in synthesizers and sampled CC0 drum kits, then run through a tape-and-vinyl effects chain.
 
-> Status: **prototype**. All five moods play in the browser (the web app) and in a terminal player on desktop. The Android app is next. What is done and what comes next is on the [roadmap](docs/ROADMAP.md); the reasoning is in the [plan](docs/PLAN.md).
+> Status: **prototype**. All five moods play in the browser (the web app), in a desktop window and in a terminal player. The Android app is next. What is done and what comes next is on the [roadmap](docs/ROADMAP.md); the reasoning is in the [plan](docs/PLAN.md).
 
 ## Features
 
@@ -15,6 +15,10 @@ endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, ener
 - **Pure Rust core:** zero dependencies, deterministic (same seed, same music), and real-time safe.
 - **Cross-platform:** one engine crate for desktop (cpal), Android (cpal/AAudio) and web (WASM + AudioWorklet).
 - **Lo-fi sound:** FM electric piano, plucked strings, warm pads, sampled CC0 drum kits (or 808-style synthesized drums), swing, humanization, tape saturation, wow and flutter, vinyl crackle, reverb and sidechain.
+
+## Install
+
+From the first release on, packages for Linux (`.deb` and a tarball), macOS (`.dmg`) and Windows (installer) are attached to each [release](https://github.com/ImanolGo/endless-lofi/releases); each has the window and the terminal player. On Arch, build `packaging/aur/endless-lofi-git` with `makepkg -si`. The macOS and Windows builds are not signed yet, so the system warns before the first start.
 
 ## Quick start
 
@@ -68,6 +72,7 @@ crates/endless-lofi-ui/      the one screen in Dioxus, shared by the web and des
 apps/endless-lofi-web/       the web app: the screen, an AudioWorklet, PWA
 apps/endless-lofi-gui/       the desktop window: the screen in a webview, cpal
 apps/endless-lofi-desktop/   terminal player using cpal; --json for scripts and plugins
+packaging/                   desktop entry, metainfo and icons for Linux; the AUR package
 xtask/                       dev tasks: loudness, audit, building the kits
 assets/manifest.toml         source, author and licence of every sample
 docs/                        roadmap (status), plan, architecture, moods, sound, assets

@@ -1,0 +1,57 @@
+# Maintainer: Imanol Gomez
+# The AUR package endless-lofi-git: both players, built from the latest
+# commit. Kept in the repository; to publish, copy this folder to the AUR
+# repository with a fresh .SRCINFO (makepkg --printsrcinfo > .SRCINFO).
+
+pkgname=endless-lofi-git
+pkgver=r0
+pkgrel=1
+pkgdesc='Endless lo-fi music, composed on your device as it plays'
+arch=('x86_64' 'aarch64')
+url='https://github.com/ImanolGo/endless-lofi'
+license=('MIT OR Apache-2.0')
+depends=('alsa-lib' 'gtk3' 'webkit2gtk-4.1' 'xdotool' 'gcc-libs' 'glibc')
+optdepends=('libayatana-appindicator: tray icon')
+makedepends=('git' 'cargo')
+provides=('endless-lofi')
+conflicts=('endless-lofi')
+options=('!lto')
+source=("$pkgname::git+$url.git")
+sha256sums=('SKIP')
+
+_id=io.github.ImanolGo.endless_lofi
+
+pkgver() {
+  cd "$pkgname"
+  printf 'r%s.%s' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+prepare() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc -vV | sed -n 's/host: //p')"
+}
+
+build() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  export CARGO_TARGET_DIR=target
+  cargo build --frozen --release -p endless-lofi-desktop -p endless-lofi-gui
+}
+
+check() {
+  cd "$pkgname"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo test --frozen --release -p endless-lofi-ui -p endless-lofi-gui
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm755 target/release/endless-lofi target/release/endless-lofi-gui -t "$pkgdir/usr/bin"
+  install -Dm644 "packaging/linux/$_id.desktop" -t "$pkgdir/usr/share/applications"
+  install -Dm644 "packaging/linux/$_id.metainfo.xml" -t "$pkgdir/usr/share/metainfo"
+  install -Dm644 "packaging/linux/$_id.png" -t "$pkgdir/usr/share/icons/hicolor/512x512/apps"
+  install -Dm644 "packaging/linux/$_id.svg" -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+  install -Dm644 LICENSE-MIT LICENSE-APACHE -t "$pkgdir/usr/share/licenses/$pkgname"
+  install -Dm644 README.md CREDITS.md -t "$pkgdir/usr/share/doc/$pkgname"
+}

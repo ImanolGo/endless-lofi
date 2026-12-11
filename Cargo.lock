@@ -1783,6 +1783,7 @@ dependencies = [
  "endless-lofi-ui",
  "endless-lofi-wasm",
  "futures-channel",
+ "glib",
  "rtrb",
  "souvlaki",
 ]

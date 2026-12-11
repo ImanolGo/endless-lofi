@@ -1,3 +1,6 @@
+// No console window behind the app on Windows (release builds).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 //! endless-lofi in a desktop window: the shared screen (`endless-lofi-ui`)
 //! in a Dioxus desktop webview, on the desktop's `Host` (`host.rs`), with
 //! the engine on a cpal audio thread (`sound.rs`). The terminal player
@@ -18,10 +21,19 @@ use endless_lofi_ui::{App, HostRef, STYLE};
 /// The page's background, also the window's before the page paints.
 const BACKGROUND: (u8, u8, u8, u8) = (0x1b, 0x20, 0x30, 0xff);
 
+/// The app's id: the name of its desktop entry, metainfo and icon
+/// (`packaging/linux`), and on Wayland the window's app id.
+pub const APP_ID: &str = "io.github.ImanolGo.endless_lofi";
+
 /// The web app's icon, for the window and the tray.
 pub const ICON: &[u8] = include_bytes!("../../endless-lofi-web/static/icon-192.png");
 
 fn main() {
+    // GTK 3 names the Wayland window after the program, so the desktop
+    // finds its entry and icon. (Dioxus builds the GTK application itself,
+    // without an id.)
+    #[cfg(target_os = "linux")]
+    glib::set_prgname(Some(APP_ID));
     let window = WindowBuilder::new()
         .with_title("endless-lofi")
         .with_inner_size(LogicalSize::new(960.0, 640.0))

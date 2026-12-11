@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=endless-lofi
+GenericName=Lo-fi music generator
+Comment=Endless lo-fi music, composed on your device as it plays
+Exec=endless-lofi-gui
+Icon=io.github.ImanolGo.endless_lofi
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=lofi;music;focus;study;relax;sleep;ambient;generative;
+StartupWMClass=io.github.ImanolGo.endless_lofi
+SingleMainWindow=true

@@ -1,7 +1,8 @@
 """Draw the web app's icon: a pixel-art cassette on a 16 x 16 grid.
 
-Writes apps/endless-lofi-web/static/icon.svg, icon-192.png and icon-512.png
-from one list of rectangles, so the three always match. The picture keeps
+Writes apps/endless-lofi-web/static/icon.svg, icon-192.png and icon-512.png,
+and the desktop packages' copies in packaging/linux, from one list of
+rectangles, so they always match. The picture keeps
 inside the central 80% so it also works as a maskable icon.
 
     python3 tools/icon.py
@@ -20,7 +21,10 @@ RECTS = [  # x, y, w, h on the 16 x 16 grid, colour
     (9, 9, 2, 1, "#f6d7a7"),  # right reel
     (4, 6, 5, 1, "#c9785a"),  # a line on the label
 ]
-OUT = Path(__file__).resolve().parent.parent / "apps/endless-lofi-web/static"
+ROOT = Path(__file__).resolve().parent.parent
+OUT = ROOT / "apps/endless-lofi-web/static"
+PACKAGING = ROOT / "packaging/linux"
+APP_ID = "io.github.ImanolGo.endless_lofi"
 
 
 def svg() -> str:
@@ -44,3 +48,5 @@ if __name__ == "__main__":
     (OUT / "icon.svg").write_text(svg())
     for size in (192, 512):
         png(size).save(OUT / f"icon-{size}.png", optimize=True)
+    (PACKAGING / f"{APP_ID}.svg").write_text(svg())
+    png(512).save(PACKAGING / f"{APP_ID}.png", optimize=True)
