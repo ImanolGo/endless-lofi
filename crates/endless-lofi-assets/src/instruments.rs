@@ -1,6 +1,10 @@
 //! Sampled melodic instruments (docs/PLAN.md S5): zones of recorded notes
-//! by key range and velocity layer, stored in the `LOFIINS1` format next to
+//! by key range and velocity layer, stored in the `LOFIINS2` format next to
 //! the drum kits. `cargo xtask assets` builds `data/keys.lofikit`.
+//!
+//! Native apps embed it ([`KEYS`]). The web app fetches it after the engine
+//! starts and loads it a recording at a time between audio blocks
+//! ([`KeysLoader`]), so the first download stays small.
 
 use crate::{Error, Reader};
 
@@ -20,6 +24,11 @@ pub struct Instrument {
     pub release_ms: u16,
     /// Lowest velocity (1–127) of each layer, softest first.
     pub layers: Vec<u8>,
+    /// Each layer's level-matching gain against the synthesized instrument
+    /// (`endless_lofi_core::sampler::instrument_level`), worked out by
+    /// `cargo xtask assets`; NaN if not known, and then the engine works it
+    /// out when loading.
+    pub levels: Vec<f32>,
     /// The recordings, mono in −1..1. Zones may share one.
     pub samples: Vec<Vec<f32>>,
     pub zones: Vec<Zone>,
@@ -43,15 +52,15 @@ pub struct Zone {
     pub gain_db: f32,
 }
 
-const MAGIC: &[u8; 8] = b"LOFIINS1";
+const MAGIC: &[u8; 8] = b"LOFIINS2";
 
 /// Encode instruments. Samples are clamped to −1..1 and stored as 16-bit PCM.
 ///
-/// Layout, little-endian: `LOFIINS1`, instrument count (u16); per
+/// Layout, little-endian: `LOFIINS2`, instrument count (u16); per
 /// instrument: name and `replaces` (each a u8 length and UTF-8), rate
-/// (u32), release (u16 ms), layer count (u8) and each layer's lowest
-/// velocity (u8), sample count (u16) and per sample its frame count (u32)
-/// and i16 samples, zone count (u16) and per zone lo, hi, layer (u8),
+/// (u32), release (u16 ms), layer count (u8), each layer's lowest velocity
+/// (u8) and level (f32), sample count (u16) and per sample its frame count
+/// (u32) and i16 samples, zone count (u16) and per zone lo, hi, layer (u8),
 /// sample (u16), root (i32 cents), gain (i16, hundredths of a dB).
 pub fn encode(instruments: &[Instrument]) -> Vec<u8> {
     let mut out = MAGIC.to_vec();
@@ -66,6 +75,10 @@ pub fn encode(instruments: &[Instrument]) -> Vec<u8> {
         out.extend(ins.release_ms.to_le_bytes());
         out.push(ins.layers.len() as u8);
         out.extend(&ins.layers);
+        for l in 0..ins.layers.len() {
+            let level = ins.levels.get(l).copied().unwrap_or(f32::NAN);
+            out.extend(level.to_le_bytes());
+        }
         out.extend((ins.samples.len() as u16).to_le_bytes());
         for s in &ins.samples {
             out.extend((s.len() as u32).to_le_bytes());
@@ -85,14 +98,59 @@ pub fn encode(instruments: &[Instrument]) -> Vec<u8> {
     out
 }
 
-/// Decode instruments written by [`encode`].
-pub fn decode(bytes: &[u8]) -> Result<Vec<Instrument>, Error> {
-    let mut r = Reader { bytes, at: 0 };
-    if r.take(MAGIC.len())? != MAGIC {
-        return Err(Error::BadMagic);
+/// What precedes an instrument's recordings.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Header {
+    pub name: String,
+    pub replaces: String,
+    pub rate: u32,
+    pub release_ms: u16,
+    pub layers: Vec<u8>,
+    pub levels: Vec<f32>,
+    /// How many recordings follow.
+    pub samples: u16,
+}
+
+/// Reads a `LOFIINS2` file a piece at a time: an instrument's header, then
+/// its recordings one by one, then its zones.
+pub struct Stream<B> {
+    bytes: B,
+    at: usize,
+    left: u16,
+}
+
+impl<B: AsRef<[u8]>> Stream<B> {
+    pub fn new(bytes: B) -> Result<Self, Error> {
+        let mut s = Stream {
+            bytes,
+            at: 0,
+            left: 0,
+        };
+        if s.read(|r| r.take(MAGIC.len()).map(|m| m == MAGIC))? {
+            s.left = s.read(|r| r.u16())?;
+            Ok(s)
+        } else {
+            Err(Error::BadMagic)
+        }
     }
-    (0..r.u16()?)
-        .map(|_| {
+
+    fn read<T>(&mut self, f: impl FnOnce(&mut Reader) -> Result<T, Error>) -> Result<T, Error> {
+        let mut r = Reader {
+            bytes: self.bytes.as_ref(),
+            at: self.at,
+        };
+        let v = f(&mut r)?;
+        self.at = r.at;
+        Ok(v)
+    }
+
+    /// The next instrument's header, or `None` after the last.
+    pub fn header(&mut self) -> Result<Option<Header>, Error> {
+        if self.left == 0 {
+            return Ok(None);
+        }
+        self.left -= 1;
+        self.read(|r| {
             let mut text = || -> Result<String, Error> {
                 let n = r.u8()? as usize;
                 Ok(String::from_utf8_lossy(r.take(n)?).into_owned())
@@ -103,22 +161,42 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Instrument>, Error> {
             let release_ms = r.u16()?;
             let n = r.u8()? as usize;
             let layers = r.take(n)?.to_vec();
-            let samples = (0..r.u16()?)
-                .map(|_| {
-                    let frames = r.u32()? as usize;
-                    Ok(r.take(frames.checked_mul(2).ok_or(Error::Truncated)?)?
-                        .chunks_exact(2)
-                        .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / i16::MAX as f32)
-                        .collect())
-                })
-                .collect::<Result<Vec<_>, Error>>()?;
-            let zones = (0..r.u16()?)
+            let levels = (0..n)
+                .map(|_| r.u32().map(f32::from_bits))
+                .collect::<Result<_, _>>()?;
+            Ok(Some(Header {
+                name,
+                replaces,
+                rate,
+                release_ms,
+                layers,
+                levels,
+                samples: r.u16()?,
+            }))
+        })
+    }
+
+    /// The next recording.
+    pub fn sample(&mut self) -> Result<Vec<f32>, Error> {
+        self.read(|r| {
+            let frames = r.u32()? as usize;
+            Ok(r.take(frames.checked_mul(2).ok_or(Error::Truncated)?)?
+                .chunks_exact(2)
+                .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / i16::MAX as f32)
+                .collect())
+        })
+    }
+
+    /// The zones of the instrument whose recordings were just read.
+    pub fn zones(&mut self, h: &Header) -> Result<Vec<Zone>, Error> {
+        self.read(|r| {
+            (0..r.u16()?)
                 .map(|_| {
                     let (lo, hi, layer) = (r.u8()?, r.u8()?, r.u8()?);
                     let sample = r.u16()?;
                     let root_cents = r.u32()? as i32;
                     let gain_db = r.u16()? as i16 as f32 / 100.0;
-                    if sample as usize >= samples.len() || layer as usize >= layers.len() {
+                    if sample >= h.samples || layer as usize >= h.layers.len() {
                         return Err(Error::BadZone);
                     }
                     Ok(Zone {
@@ -130,23 +208,105 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Instrument>, Error> {
                         gain_db,
                     })
                 })
-                .collect::<Result<_, _>>()?;
-            Ok(Instrument {
-                name,
-                replaces,
-                rate,
-                release_ms,
-                layers,
-                samples,
-                zones,
-            })
+                .collect()
         })
-        .collect()
+    }
+}
+
+/// Decode instruments written by [`encode`].
+pub fn decode(bytes: &[u8]) -> Result<Vec<Instrument>, Error> {
+    let mut s = Stream::new(bytes)?;
+    let mut out = Vec::new();
+    while let Some(h) = s.header()? {
+        let samples = (0..h.samples)
+            .map(|_| s.sample())
+            .collect::<Result<_, _>>()?;
+        let zones = s.zones(&h)?;
+        out.push(Instrument {
+            name: h.name,
+            replaces: h.replaces,
+            rate: h.rate,
+            release_ms: h.release_ms,
+            layers: h.layers,
+            levels: h.levels,
+            samples,
+            zones,
+        });
+    }
+    Ok(out)
 }
 
 /// Decode the embedded default instruments.
 pub fn default_instruments() -> Vec<Instrument> {
     decode(KEYS).expect("the embedded instruments are valid")
+}
+
+/// Loads a `LOFIINS2` file into a playing engine a little at a time: each
+/// [`step`](KeysLoader::step) decodes one recording (a few hundred
+/// kilobytes at most, well under a millisecond), and each instrument is
+/// handed to the engine once complete, with its stored levels, so no step
+/// runs the synth. The web app calls it between audio blocks.
+#[cfg(feature = "engine")]
+pub struct KeysLoader<B> {
+    stream: Stream<B>,
+    current: Option<(Header, endless_lofi_core::SampleBank, Vec<usize>)>,
+}
+
+#[cfg(feature = "engine")]
+impl<B: AsRef<[u8]>> KeysLoader<B> {
+    pub fn new(bytes: B) -> Result<Self, Error> {
+        Ok(KeysLoader {
+            stream: Stream::new(bytes)?,
+            current: None,
+        })
+    }
+
+    /// Do one piece of the work. `Ok(true)` while there is more to do.
+    pub fn step(&mut self, engine: &mut endless_lofi_core::Engine) -> Result<bool, Error> {
+        use endless_lofi_core::{synth::Inst, SampleBank};
+        let Some((h, bank, buffers)) = &mut self.current else {
+            let Some(h) = self.stream.header()? else {
+                return Ok(false);
+            };
+            let mut bank = SampleBank::new();
+            // An instrument for a synth this build doesn't know is read and
+            // dropped.
+            if let Some(replaces) = Inst::from_name(&h.replaces) {
+                let layers: Vec<f32> = h.layers.iter().map(|&v| v as f32 / 127.0).collect();
+                bank.add_instrument(&h.name, replaces, &layers, h.release_ms as f32 / 1000.0);
+                for (l, &level) in h.levels.iter().enumerate() {
+                    if level.is_finite() {
+                        bank.set_level(0, l as u8, level);
+                    }
+                }
+            }
+            self.current = Some((h, bank, Vec::new()));
+            return Ok(true);
+        };
+        if buffers.len() < h.samples as usize {
+            let data = self.stream.sample()?;
+            buffers.push(bank.add_note_sample(h.rate as f32, data));
+            return Ok(true);
+        }
+        let zones = self.stream.zones(h)?;
+        let (_, mut bank, buffers) = self.current.take().unwrap();
+        if bank.instrument_count() == 1 {
+            for z in zones {
+                let root = z.root_cents as f32 / 100.0;
+                bank.add_zone(
+                    0,
+                    z.lo,
+                    z.hi,
+                    z.layer,
+                    buffers[z.sample as usize],
+                    root,
+                    z.gain_db,
+                );
+            }
+            engine.add_instruments(bank);
+        }
+        Ok(true)
+    }
 }
 
 #[cfg(test)]
@@ -160,6 +320,7 @@ mod tests {
             rate: 26_040,
             release_ms: 120,
             layers: vec![1, 64],
+            levels: vec![0.8, f32::NAN],
             samples: vec![vec![0.0, 0.5, -1.0], vec![0.25]],
             zones: vec![Zone {
                 lo: 40,
@@ -177,6 +338,8 @@ mod tests {
         let back = decode(&encode(&[example()])).unwrap();
         assert_eq!(back[0].zones, example().zones);
         assert_eq!(back[0].layers, [1, 64]);
+        assert_eq!(back[0].levels[0], 0.8);
+        assert!(back[0].levels[1].is_nan());
         assert_eq!(back[0].replaces, "e-piano");
         assert!((back[0].samples[0][1] - 0.5).abs() < 1e-4);
     }
@@ -211,6 +374,61 @@ mod tests {
         }
         // Budget: docs/PLAN.md S5 asks for 8 to 20 MB for every instrument.
         assert!(KEYS.len() < 20 << 20, "{} bytes", KEYS.len());
+    }
+
+    /// The stored levels are what the synth gives now. If this fails, the
+    /// synth changed: run `cargo xtask assets` to store new levels.
+    #[cfg(feature = "engine")]
+    #[test]
+    fn stored_levels_match_the_synth() {
+        for ins in default_instruments() {
+            let mut fresh = ins.clone();
+            fresh.levels = vec![f32::NAN; ins.layers.len()];
+            let mut bank = endless_lofi_core::SampleBank::new();
+            crate::add_instruments(&mut bank, vec![fresh]);
+            for (l, &stored) in ins.levels.iter().enumerate() {
+                let now = endless_lofi_core::sampler::instrument_level(&bank, 0, l as u8);
+                let db = 20.0 * (now / stored).log10();
+                assert!(db.abs() < 0.05, "{} layer {l}: {db:+.2} dB", ins.name);
+            }
+        }
+    }
+
+    /// Loading a step at a time ends where loading at once does.
+    #[cfg(feature = "engine")]
+    #[test]
+    fn the_loader_plays_like_the_embedded_bank() {
+        use endless_lofi_core::{Engine, Mood};
+        let mut at_once = Engine::new(22_050.0, 3, Mood::Relax);
+        at_once.load_samples(crate::bank());
+        let mut stepped = Engine::new(22_050.0, 3, Mood::Relax);
+        stepped.load_samples(crate::drum_bank());
+        let mut loader = KeysLoader::new(KEYS).unwrap();
+        let mut steps = 0;
+        while loader.step(&mut stepped).unwrap() {
+            steps += 1;
+        }
+        assert!(steps > 80, "{steps} steps");
+        // Loaded mid-track: they play from the next track on.
+        for e in [&mut at_once, &mut stepped] {
+            e.force_sampled(Some(true));
+            e.apply(endless_lofi_core::Command::Skip);
+            while e.status().track < 2 {
+                e.render(&mut vec![0.0; 2 * 512]);
+            }
+        }
+        let mut a = vec![0.0; 2 * 22_050];
+        let mut b = vec![0.0; 2 * 22_050];
+        for _ in 0..20 {
+            at_once.render(&mut a);
+            stepped.render(&mut b);
+        }
+        let names = |e: &Engine| {
+            (0..5)
+                .map(|r| e.instrument_name(r).to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(&stepped), names(&at_once));
     }
 
     #[test]

@@ -24,7 +24,7 @@ wasm-bindgen-futures = "0.4"
 web-sys = { version = "0.3", features = [
   "AudioContext", "AudioContextOptions", "AudioContextLatencyCategory", "AudioContextState",
   "AudioDestinationNode", "AudioNode", "AudioWorklet", "AudioWorkletNode", "AudioWorkletNodeOptions",
-  "BaseAudioContext", "Document", "HtmlAudioElement", "HtmlMediaElement", "History", "KeyboardEvent",
+  "BaseAudioContext", "console", "Document", "HtmlAudioElement", "HtmlMediaElement", "History", "KeyboardEvent",
   "Location", "MediaStream", "MediaStreamAudioDestinationNode", "MessageEvent", "MessagePort",
   "Navigator", "Response", "ServiceWorkerContainer", "Window", "Worklet",
 ] }

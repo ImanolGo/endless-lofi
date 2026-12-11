@@ -2,7 +2,9 @@
 //! (`static/worklet.js`), which instantiates `engine.wasm`, the C ABI build
 //! of `endless-lofi-wasm`, and pulls 128-frame blocks from it. This side
 //! creates the audio graph, posts commands to the worklet as
-//! `control::Words` and receives its status JSON.
+//! `control::Words` and receives its status JSON. Once the music plays, it
+//! fetches the sampled instruments (`keys.lofikit`) and hands them to the
+//! worklet, which loads them between blocks.
 //!
 //! The worklet's output goes through a `MediaStreamAudioDestinationNode`
 //! into an `<audio>` element, so the browser treats the page as playing
@@ -135,6 +137,20 @@ impl Audio {
         if let Ok(port) = self.node.port() {
             let _ = port.post_message(&words);
         }
+    }
+
+    /// Fetch the sampled instruments and give them to the worklet, which
+    /// loads them a recording at a time between blocks. Until then, and if
+    /// the fetch fails, tracks play their synth voices; the notes are the
+    /// same.
+    pub async fn load_keys(&self) -> Result<(), JsValue> {
+        let bytes = crate::web::fetch_bytes("keys.lofikit").await?;
+        let message = Object::new();
+        Reflect::set(&message, &"keys".into(), &bytes)?;
+        // Transferred, not copied.
+        self.node
+            .port()?
+            .post_message_with_transferable(&message, &Array::of1(&bytes))
     }
 
     /// Tell the worklet whether the page is hidden: it then posts its status

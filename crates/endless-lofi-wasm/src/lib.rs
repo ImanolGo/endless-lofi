@@ -4,9 +4,15 @@
 //!
 //! The worklet calls `lofi_new` once, then `lofi_render` for every 128-frame
 //! block, `lofi_apply` for every command the UI posts, and `lofi_status` a
-//! few times a second. Only `lofi_new` allocates: the output and status
-//! buffers live in the `Player` it returns, so the audio path keeps the
-//! core's real-time rules (AGENTS.md rule 3).
+//! few times a second. `lofi_render` doesn't allocate: the output and status
+//! buffers live in the `Player`, so the audio path keeps the core's
+//! real-time rules (AGENTS.md rule 3).
+//!
+//! The module embeds only the drum kits. The melodic instruments
+//! (`keys.lofikit`, about 8 MB) are fetched by the page once the music has
+//! started: the worklet copies them in with `lofi_keys_buffer` and loads them
+//! with `lofi_keys_step`, one recording per call between blocks. Tracks
+//! play their synth voices until then, with the same notes.
 //!
 //! # Safety
 //!
@@ -30,22 +36,88 @@ pub struct Player {
     /// Interleaved stereo output of the last `lofi_render`.
     out: [f32; 2 * BLOCK_FRAMES],
     status: Text,
+    /// `keys.lofikit`, as the worklet copies it in, then its loader.
+    keys: Keys,
+}
+
+enum Keys {
+    None,
+    Bytes(Vec<u8>),
+    Loading(Box<endless_lofi_assets::KeysLoader<Vec<u8>>>),
 }
 
 /// Create a player at `sample_rate` with the seed `seed_hi << 32 | seed_lo`
 /// and the mood at index `mood` of `Mood::ALL` (focus if out of range), with
-/// the embedded drum kits loaded. It allocates; call it before playback.
+/// the embedded drum kits loaded (the instruments come later: see the crate
+/// docs). It allocates; call it before playback.
 #[no_mangle]
 pub extern "C" fn lofi_new(sample_rate: f32, seed_hi: u32, seed_lo: u32, mood: u32) -> *mut Player {
     let mood = Mood::ALL.get(mood as usize).copied().unwrap_or(Mood::Focus);
     let seed = (u64::from(seed_hi) << 32) | u64::from(seed_lo);
     let mut engine = Engine::new(sample_rate, seed, mood);
-    engine.load_samples(endless_lofi_assets::bank());
+    engine.load_samples(endless_lofi_assets::drum_bank());
     Box::into_raw(Box::new(Player {
         engine,
         out: [0.0; 2 * BLOCK_FRAMES],
         status: Text::new(),
+        keys: Keys::None,
     }))
+}
+
+/// Room for `len` bytes of `keys.lofikit`: the worklet copies the file to
+/// the returned address (it may do so over several blocks), then calls
+/// `lofi_keys_step` until it returns 0. Allocates, once.
+///
+/// # Safety
+/// `player` is null or a live pointer from `lofi_new` (see the crate docs).
+#[no_mangle]
+pub unsafe extern "C" fn lofi_keys_buffer(player: *mut Player, len: u32) -> *mut u8 {
+    with(player, |p| {
+        p.keys = Keys::Bytes(vec![0; len as usize]);
+        match &mut p.keys {
+            Keys::Bytes(b) => b.as_mut_ptr(),
+            _ => core::ptr::null_mut(),
+        }
+    })
+    .unwrap_or(core::ptr::null_mut())
+}
+
+/// Load a piece of the instruments copied in with `lofi_keys_buffer`: one
+/// recording (well under a millisecond), or hand a finished instrument to
+/// the engine. Returns 1 while there is more to do, 0 when done (or when
+/// there was nothing to load) and -1 if the file is not valid, which leaves
+/// the synth voices playing.
+///
+/// # Safety
+/// `player` is null or a live pointer from `lofi_new` (see the crate docs).
+#[no_mangle]
+pub unsafe extern "C" fn lofi_keys_step(player: *mut Player) -> i32 {
+    with(player, |p| {
+        if let Keys::Bytes(_) = p.keys {
+            let Keys::Bytes(b) = core::mem::replace(&mut p.keys, Keys::None) else {
+                unreachable!()
+            };
+            match endless_lofi_assets::KeysLoader::new(b) {
+                Ok(l) => p.keys = Keys::Loading(Box::new(l)),
+                Err(_) => return -1,
+            }
+        }
+        let Keys::Loading(loader) = &mut p.keys else {
+            return 0;
+        };
+        match loader.step(&mut p.engine) {
+            Ok(true) => 1,
+            Ok(false) => {
+                p.keys = Keys::None;
+                0
+            }
+            Err(_) => {
+                p.keys = Keys::None;
+                -1
+            }
+        }
+    })
+    .unwrap_or(0)
 }
 
 /// Where `lofi_render` writes: `2 * BLOCK_FRAMES` interleaved stereo
@@ -286,9 +358,37 @@ mod tests {
     }
 
     #[test]
+    fn instruments_load_a_step_at_a_time() {
+        let p = lofi_new(16000.0, 0, 1, 0);
+        let keys = endless_lofi_assets::KEYS;
+        unsafe {
+            let dst = lofi_keys_buffer(p, keys.len() as u32);
+            core::ptr::copy_nonoverlapping(keys.as_ptr(), dst, keys.len());
+            let mut steps = 0;
+            loop {
+                lofi_render(p, 128);
+                match lofi_keys_step(p) {
+                    1 => steps += 1,
+                    0 => break,
+                    e => panic!("{e}"),
+                }
+            }
+            assert!(steps > 80);
+            assert_eq!(lofi_keys_step(p), 0, "nothing left");
+            // Garbage leaves the synth voices playing.
+            let dst = lofi_keys_buffer(p, 4);
+            core::ptr::copy_nonoverlapping(b"nope".as_ptr(), dst, 4);
+            assert_eq!(lofi_keys_step(p), -1);
+            lofi_free(p);
+        }
+    }
+
+    #[test]
     fn a_null_player_is_ignored() {
         let p = core::ptr::null_mut();
         unsafe { lofi_render(p, 128) };
+        assert_eq!(unsafe { lofi_keys_step(p) }, 0);
+        assert!(unsafe { lofi_keys_buffer(p, 8) }.is_null());
         assert_eq!(unsafe { lofi_apply(p, 0, 0, 0, 0.0, 0.0) }, 0);
         assert!(unsafe { lofi_status(p) }.is_null());
         unsafe { lofi_free(p) };

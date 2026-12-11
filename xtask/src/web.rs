@@ -7,7 +7,8 @@
 //!   AudioWorklet (`static/worklet.js`). No wasm-bindgen.
 //! - `app.js` + `app_bg.wasm`: the Dioxus UI, through wasm-bindgen.
 //!
-//! and the files in `apps/endless-lofi-web/static`. The service worker gets
+//! with `keys.lofikit`, the sampled instruments, which the page fetches once
+//! the music plays, and the files in `apps/endless-lofi-web/static`. The service worker gets
 //! a version from a hash of everything else, so each build replaces the
 //! cache of the one before.
 
@@ -79,6 +80,12 @@ pub fn build(root: &Path, out: &Path) -> Result<Vec<String>, String> {
             .join("release")
             .join("endless_lofi_wasm.wasm"),
         &out.join("engine.wasm"),
+    )?;
+    // The sampled instruments: fetched by the page once the music plays,
+    // not embedded in engine.wasm, so the first download stays small.
+    copy(
+        &root.join("crates/endless-lofi-assets/data/keys.lofikit"),
+        &out.join("keys.lofikit"),
     )?;
     let statics = root.join("apps/endless-lofi-web/static");
     let mut entries: Vec<_> = fs::read_dir(&statics)

@@ -14,7 +14,9 @@
 use std::fmt;
 
 mod instruments;
-pub use instruments::{default_instruments, Instrument, Zone, KEYS};
+#[cfg(feature = "engine")]
+pub use instruments::KeysLoader;
+pub use instruments::{default_instruments, Header, Instrument, Stream, Zone, KEYS};
 /// Encode and decode melodic instruments (the `LOFIINS1` format).
 pub mod ins_format {
     pub use crate::instruments::{decode, encode};
@@ -89,6 +91,11 @@ pub fn add_instruments(bank: &mut endless_lofi_core::SampleBank, instruments: Ve
         };
         let layers: Vec<f32> = ins.layers.iter().map(|&v| v as f32 / 127.0).collect();
         let i = bank.add_instrument(&ins.name, replaces, &layers, ins.release_ms as f32 / 1000.0);
+        for (l, &level) in ins.levels.iter().enumerate() {
+            if level.is_finite() {
+                bank.set_level(i, l as u8, level);
+            }
+        }
         let buffers: Vec<usize> = ins
             .samples
             .into_iter()

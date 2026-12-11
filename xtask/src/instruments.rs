@@ -334,12 +334,34 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
         replaces: spec.replaces.clone(),
         rate: spec.rate,
         release_ms: spec.release_ms,
+        levels: vec![f32::NAN; layers.len()],
         layers,
         samples,
         zones,
     };
     split_shared(&mut ins);
     Ok(ins)
+}
+
+/// Work out each layer's level-matching gain against the synth, as the
+/// engine would from these very bytes (16-bit), and store it.
+pub fn set_levels(instruments: &mut [Instrument]) {
+    let stored = endless_lofi_assets::ins_format::decode(&endless_lofi_assets::ins_format::encode(
+        instruments,
+    ))
+    .expect("our own encoding decodes");
+    for (ins, as_stored) in instruments.iter_mut().zip(stored) {
+        let mut one = as_stored.clone();
+        one.levels = vec![f32::NAN; one.layers.len()];
+        let mut bank = endless_lofi_core::SampleBank::new();
+        endless_lofi_assets::add_instruments(&mut bank, vec![one]);
+        if bank.instrument_count() == 0 {
+            continue;
+        }
+        ins.levels = (0..ins.layers.len() as u8)
+            .map(|l| endless_lofi_core::sampler::instrument_level(&bank, 0, l))
+            .collect();
+    }
 }
 
 /// Move each zone's gain `amount` of the way from its level to a least-
@@ -536,6 +558,7 @@ mod tests {
             rate: 1,
             release_ms: 1,
             layers: vec![1],
+            levels: vec![f32::NAN],
             samples: vec![vec![0.1], vec![0.2]],
             zones: vec![z(0, -3.0), z(0, -3.0), z(0, -5.0), z(1, 0.0)],
         };

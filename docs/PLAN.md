@@ -115,10 +115,12 @@ One instrument per PR, each as a blind A/B against its synth (same seed), as `do
 
 1. Electric piano: the biggest gap. Done (#30): Greg Sullivan's Wurlitzer EP200 (CC BY 3.0), two layers, on 60–80% of the tracks that use an e-piano.
 2. Upright piano: done (#31). The VCSL Knight upright (CC0), as a second stand-in for the e-piano: each sampled track picks one.
-3. Upright bass: done, pending the listening pass. Karoryfer Meatbass (CC0), pizzicato, for the round bass on its own share of tracks.
+3. Upright bass: done (#32). Karoryfer Meatbass (CC0), pizzicato, for the round bass on its own share of tracks.
+
+On the web the instruments load after the music starts, between audio blocks, so the first download is about 1.2 MB (see ASSETS.md).
 4. Vibraphone (VCSL, CC0), nylon guitar (Karoryfer Emilyguitar, CC0).
 
-Zones every minor third, two velocity layers, 22 to 32 kHz mono, 3 to 5 s with a release fade. Budget: 8 to 20 MB in total, loaded per mood on the web. Add per-voice pitch drift and the "resample" trick (pitch the whole keys part down a few semitones) as lo-fi options.
+Zones every minor third, two velocity layers, 22 to 32 kHz mono, 3 to 5 s with a release fade. Budget: 8 to 20 MB in total, loaded after start on the web. Add per-voice pitch drift and the "resample" trick (pitch the whole keys part down a few semitones) as lo-fi options.
 
 ### S6. Harmony from data (optional)
 
