@@ -73,7 +73,7 @@
 Sound steps go one at a time and wait for the owner's ears; screen and tool steps can run alongside. The order is in PLAN2.md section 6.
 
 **Tools:**
-- [ ] T0: the round-2 columns in `cargo xtask audit` (width per band, pump, flux, noise floor, octave bands) with target bands per mood, and `cargo xtask variety`
+- [x] T0: the round-2 columns in `cargo xtask audit` (width per band, pump, flux, noise floor, octave bands) with target bands per mood, and `cargo xtask variety`
 
 **Mix and tone:**
 - [ ] M1 dark keys, shaped noise: a low-pass per melodic instrument, textures filtered like tape and vinyl and moved inside the master filter, velocity to brightness
