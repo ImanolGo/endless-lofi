@@ -11,7 +11,7 @@ The rule-based composer is the product. This document follows [PLAN.md](PLAN.md)
 ## Where data helps: tables
 
 1. **Groove** (S2, second half). The Groove MIDI Dataset (CC BY 4.0) has human drum performances with microtiming and velocity. `cargo xtask groove` reads it from `training/data/gmd` (never committed) and writes 58 templates (hip-hop, soul and funk beats at 60–100 bpm) as a `const` table, `groove_table.rs`: per step, a velocity and a timing push for the kick, snare and hats. Details in docs/ASSETS.md.
-2. **Harmony** (S6, optional). Chordonomicon (MIT) gives chord-transition counts. Filtered for jazz, soul and R&B, they can weight or extend `theory::PROGRESSIONS`.
+2. **Harmony** (S6, dropped). Chordonomicon has chord-transition counts that could weight or extend `theory::PROGRESSIONS`, but its data on Hugging Face is CC BY-NC 4.0 (checked 2026-12-11; an earlier note said MIT, from an unrelated repository; the authors' GitHub repository is Apache-2.0 but holds only code), so it can't be used (decision 4). No permissively licensed replacement was looked for: harmony is not the complaint.
 
 ## Later, only if needed
 

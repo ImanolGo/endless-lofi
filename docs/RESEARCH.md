@@ -151,7 +151,7 @@ For generating assets offline, Magenta RealTime 2 has the cleanest terms and ACE
 | Dataset | Licence | Note |
 |---|---|---|
 | Groove MIDI, E-GMD | CC BY 4.0 | Human drum performances with microtiming and velocity. The safest one (https://magenta.tensorflow.org/datasets/groove) |
-| Chordonomicon | MIT | Progressions of 666k songs, scraped from chord sites (https://huggingface.co/datasets/ailsntua/Chordonomicon) |
+| Chordonomicon | CC BY-NC 4.0 (not MIT, as first noted; so not usable) | Progressions of 666k songs, scraped from chord sites (https://huggingface.co/datasets/ailsntua/Chordonomicon) |
 | PDMX | Public-domain MusicXML | Cleaner than Lakh; mostly not this genre (https://arxiv.org/abs/2409.10831) |
 | Lakh MIDI | Labelled CC BY 4.0 | Contains copyrighted works. Risky |
 | MAESTRO | CC BY-NC-SA 4.0 | Avoid |

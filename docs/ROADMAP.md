@@ -2,11 +2,11 @@
 
 **This is the status page.** Every piece of work is a checkbox here. The reasoning behind the current work and its order are in [PLAN.md](PLAN.md) (section 7 lists the same steps with their PRs). Details of the sound work are in [SOUND.md](SOUND.md), and sources in [REFERENCES.md](REFERENCES.md).
 
-**Now (December 2026):** Phase 0 sound work is done through PLAN step S5 (audit tool, mix, groove, sampled drum kits, loop-first composer, sampled melodic instruments). The control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume. The web app (#29) and the desktop window (#39, #40) share one screen and play all five moods; the terminal player stays, with a JSON mode for scripts (#38).
+**Now (December 2026):** Phase 0 sound work is done through PLAN step S5 (audit tool, mix, groove with drummers' templates, sampled drum kits, loop-first composer, sampled melodic instruments). The control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume. The web app (#29) and the desktop window (#39, #40) share one screen and play all five moods; the terminal player stays, with a JSON mode for scripts (#38).
 
-**Still open in Phase 0:** the second half of S2 (groove tables), the optional S6 (harmony tables) and the listening pass on every mood, which decides the exit criterion. Every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
+**Still open in Phase 0:** the listening pass on every mood, which decides the exit criterion. S6 (harmony tables) was dropped: its dataset is non-commercial. Every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
 
-**Next:** Android (PLAN order #10). Testing the web app on phones (Android Chrome, iOS Safari) is open.
+**Next:** Android (PLAN order #10), after the listening pass. Testing the web app on phones (Android Chrome, iOS Safari) is open.
 
 ## Phase 0: sound and core (desktop)
 
@@ -48,11 +48,11 @@
 - [x] S0 audit tool (#21): `Engine::render_stems` and `cargo xtask audit`, the measurements of RESEARCH.md per mood
 - [x] S1 mix and dynamics (#22): buses saturated separately, kick sidechain timed to the hit, 2:1 bus compressor with a detector high-pass, mono lows, band-limited reverb, wow on the keys only, lookahead limiter
 - [x] S2 groove, first half (#23): per-track `Feel` (kick on the grid, hats swung with their own offset, snare fixed late or early, bass behind the kick, ±2 ms jitter, hat accents); pitched jitter centred
-- [x] S2 groove, second half: per-instrument timing and velocity tables from the Groove MIDI Dataset (`cargo xtask groove`; PLAN order #12): 58 drummers' templates; each track with drums plays one, on top of the mood's swing and lateness
+- [x] S2 groove, second half (#43): per-instrument timing and velocity tables from the Groove MIDI Dataset (`cargo xtask groove`; PLAN order #12): 58 drummers' templates; each track with drums plays one, on top of the mood's swing and lateness
 - [x] S3 sampler and drum kits (#24): `SampleBank` in the core (velocity layers, round robins, level-matched to the synth voices); `endless-lofi-assets` with three embedded CC0 kits from Karoryfer (1.25 MB); `cargo xtask assets`; the 808 kit stays for energize and A/B
 - [x] S4 loop-first composer (#25): one 4- or 8-bar loop per track with a hook written once, arranged as intro → groove → hook → (B) → breakdown → return → outro over 130–170 s; fades, filter moves, fills and drops at section ends
 - [x] S5 melodic samples, one instrument per PR with a blind A/B against its synth: electric piano (sampled Wurlitzer, #30), upright piano (VCSL, #31), upright bass (Meatbass, #32), vibraphone (VCSL, #34), nylon guitar (FreePats, #35), and the "resample" trick (#36) (PLAN order #8). On the web they load after the music starts (first download about 1.2 MB)
-- [ ] S6 harmony tables from Chordonomicon (optional; PLAN order #12)
+- ~~S6 harmony tables from Chordonomicon~~: dropped, the dataset is CC BY-NC 4.0 (PLAN decision 4)
 - [ ] Listening pass on every mood; tune levels and timbres
 
 **Exit criterion:** 30 minutes of any mood that friends would leave on while working.
