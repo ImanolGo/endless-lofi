@@ -167,6 +167,7 @@ pub fn build(root: &Path) -> Result<(), String> {
         );
         instruments.push(ins);
     }
+    crate::instruments::set_levels(&mut instruments);
     let bytes = endless_lofi_assets::ins_format::encode(&instruments);
     let out = root.join("crates/endless-lofi-assets/data/keys.lofikit");
     std::fs::write(&out, &bytes).map_err(|e| e.to_string())?;

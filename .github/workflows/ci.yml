@@ -99,4 +99,23 @@ jobs:
             const st = JSON.parse(json);
             if (!(st.rms > 0.001)) throw new Error("silent: " + json);
             console.log(json);
+            // The sampled instruments, loaded as the worklet does: copied
+            // in, then a step per block. No step may come near a block's
+            // 2.7 ms (CI machines are slow, so the bound is loose).
+            const keys = fs.readFileSync("site/keys.lofikit");
+            const ptr = x.lofi_keys_buffer(p, keys.length);
+            new Uint8Array(x.memory.buffer, ptr, keys.length).set(keys);
+            let worst = 0, more = 1, steps = 0;
+            while (more === 1) {
+              x.lofi_render(p, 128);
+              const t = performance.now();
+              more = x.lofi_keys_step(p);
+              worst = Math.max(worst, performance.now() - t);
+              steps++;
+            }
+            if (more !== 0) throw new Error("keys.lofikit did not load");
+            console.log(`keys: ${steps} steps, the longest ${worst.toFixed(2)} ms`);
+            if (worst > 2) throw new Error("a loading step is too long");
           '
+      - name: The engine embeds no instruments
+        run: test "$(stat -c %s site/engine.wasm)" -lt 3000000

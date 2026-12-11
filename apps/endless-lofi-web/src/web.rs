@@ -68,6 +68,11 @@ pub fn random_seed() -> u64 {
     1 + (js_sys::Math::random() * 999_999.0) as u64
 }
 
+/// A line in the browser console.
+pub fn log(message: &str) {
+    web_sys::console::warn_1(&JsValue::from_str(message));
+}
+
 /// Fetch a file as bytes.
 pub async fn fetch_bytes(url: &str) -> Result<ArrayBuffer, JsValue> {
     let w = window().ok_or("no window")?;

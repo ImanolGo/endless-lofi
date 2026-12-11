@@ -62,14 +62,15 @@ Three drum kits (kick, snare, rim, closed and open hat; 2 velocity layers for ki
 - **Format:** a small in-house one (`LOFIKIT1`: a header, then 16-bit mono PCM per round robin), so `endless-lofi-assets` needs no decoder dependency. The source FLAC and WAV files are decoded only by the xtask (`claxon`, `hound`).
 - **Treatment** (offline, in the xtask): mics mixed, pitched down 2 to 4 semitones by resampling, trimmed to the onset, low-passed at 5 to 6 kHz for hats, tape-saturated, a 1.5 ms softened attack, a fade-out, and quantized to 12 bits at 26.04 kHz (the SP-1200's rate).
 
-Three sampled instruments (PLAN.md S5, steps 1 to 3), 8.4 MB in `crates/endless-lofi-assets/data/keys.lofikit`, embedded. The Wurlitzer and the piano stand in for the synthesized e-piano on most tracks that use one (`MoodParams::sampled_keys`), each such track picking one of them; the upright bass stands in for the round bass (`MoodParams::sampled_bass`, rolled apart).
+Three sampled instruments (PLAN.md S5, steps 1 to 3), 8.4 MB in `crates/endless-lofi-assets/data/keys.lofikit`: embedded in the native apps; on the web, fetched after the music starts (below). The Wurlitzer and the piano stand in for the synthesized e-piano on most tracks that use one (`MoodParams::sampled_keys`), each such track picking one of them; the upright bass stands in for the round bass (`MoodParams::sampled_bass`, rolled apart).
 
 - Greg Sullivan's **Wurlitzer EP200** (CC BY 3.0, SFZ mapping by kinwie): 24 zones, 24 kHz, 3.5 s notes, 2.2 MB.
 - The **Knight upright piano** from VCSL (CC0, recorded by Simon Dalzell): 32 zones, 22.05 kHz, 3 s notes, 4.1 MB. VCSL has no SFZ file for it, so the manifest maps it with a file-name pattern (note and velocity layer). Its recordings are 4–6 dB uneven from note to note; the xtask moves each 80% of the way to a straight line of level against key per layer (`even`), keeping the treble's natural fall.
 - Karoryfer's **Meatbass** (CC0), pizzicato: zones every minor third, the middle two of its four velocity layers, the first of four round robins, 16 kHz, 2.5 s notes, 80 ms release, levels evened like the piano's (neighbours were up to 8 dB apart). 2.2 MB.
 
 - **Mapping:** the xtask reads the source's SFZ file (a subset: groups by `lovel`, regions with key range, key centre, `tune` and `volume`, `#define` and `default_path`), or builds zones from a file-name pattern, each recorded key playing up to halfway to its neighbours. For the Wurlitzer the mp and f layers are kept (24 zones, about every third to sixth key); velocities below the f layer play mp.
-- **Format:** `LOFIINS1`, next to `LOFIKIT1`: the instrument, its layers, 16-bit mono recordings and its zones (key range, layer, root in cents, level).
+- **Format:** `LOFIINS2`, next to `LOFIKIT1`: the instrument, its layers with their level-matching gains, 16-bit mono recordings and its zones (key range, layer, root in cents, level). The gains are worked out by `cargo xtask assets` (`sampler::instrument_level`, which runs the synth), so loading only decodes; the test `stored_levels_match_the_synth` fails if the synth changes without a rebuild.
+- **On the web:** `engine.wasm` embeds only the drums (1.5 MB; the first download is about 1.2 MB gzipped). Once the music plays, the page fetches `keys.lofikit` and transfers it to the AudioWorklet, which copies it in 512 KB a block and then loads one recording a block (`lofi_keys_step`, at most 0.4 ms against the block's 2.7 ms); all of it takes about 0.3 s. Each instrument plays from the next track that starts after it is in, so no track changes sound halfway; the notes are the same either way. The service worker keeps the file for offline use.
 - **Treatment:** resampled, trimmed to the onset, cut to length with a 1 s fade, scaled as a whole (so the layers keep their levels) and gently tape-saturated.
 - **Playback** (core): the zone nearest the key in the velocity's layer, repitched by resampling with up to ±4 cents of drift per note, a release (90 ms Wurlitzer, 150 ms piano, 80 ms bass), and one gain per velocity layer that matches notes at the layer's middle velocity to the synthesized instrument: around middle C over 300 ms, or for basses around E2 over a second (a plucked note decays where the synth sustains). Velocity sets the level as on the synth, and the layer the timbre.
 
@@ -79,10 +80,10 @@ Earlier candidates that were not used: Sonic Pi's bundled samples (CC0, from Fre
 
 ```
 assets/manifest.toml                    every sampled source file: repository, author, licence, treatment
-crates/endless-lofi-assets/data/        the built kits and instruments, embedded in the binary (drums.lofikit, keys.lofikit)
+crates/endless-lofi-assets/data/        the built kits and instruments (drums.lofikit, keys.lofikit), embedded in native builds
 training/data/samples/                  downloaded sources (gitignored; `cargo xtask assets` fills it)
 ```
 
-Further melodic instruments (PLAN.md S5) follow the same path. Loading them per mood on the web, instead of embedding them in `engine.wasm`, is still to do.
+Further melodic instruments (PLAN.md S5) follow the same path.
 
 Sources for everything above: [REFERENCES.md](REFERENCES.md).

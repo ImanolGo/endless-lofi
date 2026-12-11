@@ -17,7 +17,7 @@ use crate::harmony::{self, Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
-use crate::sampler::{SampleBank, Zone};
+use crate::sampler::SampleBank;
 use crate::song::{Part, Section, Song};
 use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
@@ -216,6 +216,10 @@ struct Track {
     /// Which stand-in plays when several could (`SampleBank::instrument_for`),
     /// hashed like `sample_roll`.
     sample_pick: u32,
+    /// How many sampled instruments were loaded when the track started:
+    /// only those play on it, so instruments added mid-track
+    /// (`Engine::add_instruments`) don't change its sound halfway.
+    instruments_ready: usize,
 }
 
 /// The buses of one frame before the master stage (see [`Engine::render_stems`]).
@@ -407,6 +411,7 @@ impl Engine {
                 bass_roll: 1.0,
                 bass_share: 0.0,
                 sample_pick: 0,
+                instruments_ready: 0,
             },
             track_count: 0,
             recent_progs: [usize::MAX; 4],
@@ -518,29 +523,23 @@ impl Engine {
                 0.0
             };
         }
-        // Melodic instruments: one gain per velocity layer, so the zones of
-        // a layer keep their levels against each other, set so that notes
-        // around middle C at the layer's middle velocity match the
-        // synthesized instrument over their first 300 ms. The layers then
-        // change the timbre, and the velocity the level, as on the synth.
-        // (`add_zone` keeps each buffer to one layer.)
-        for i in 0..bank.instrument_count() {
-            for layer in 0..bank.layer_velocities(i).len() as u8 {
-                let gain = sampled_gain(&bank, i, layer, self.sr);
-                let mut bufs: Vec<usize> = bank
-                    .zones(i)
-                    .iter()
-                    .filter(|z| z.layer == layer)
-                    .map(|z| z.buffer)
-                    .collect();
-                bufs.sort_unstable();
-                bufs.dedup();
-                for b in bufs {
-                    bank.buffers[b].gain *= gain;
-                }
-            }
-        }
+        level_instruments(&mut bank, 0);
+        // Loaded before playback: the first track has them too.
+        self.track.instruments_ready = bank.instrument_count();
         self.bank = bank;
+    }
+
+    /// Add the melodic instruments of `from` to the loaded samples, keeping
+    /// the drum kits and any instruments already there. Tracks that start
+    /// afterwards can play them (the one playing keeps its sound); the
+    /// music is the same either way. Cheap
+    /// when the instruments' levels are stored (`SampleBank::set_level`):
+    /// it moves buffers, so the web app can call it on the audio thread
+    /// once it has decoded them. `from`'s drum kits are ignored.
+    pub fn add_instruments(&mut self, from: SampleBank) {
+        let first = self.bank.instruments.len();
+        self.bank.append_instruments(from);
+        level_instruments(&mut self.bank, first);
     }
 
     /// Play loaded sampled instruments on every track (`Some(true)`), on
@@ -561,8 +560,11 @@ impl Engine {
         if !on {
             return None;
         }
-        self.bank
-            .instrument_for(self.track.inst[role as usize], self.track.sample_pick)
+        self.bank.instrument_for(
+            self.track.inst[role as usize],
+            self.track.sample_pick,
+            self.track.instruments_ready,
+        )
     }
 
     /// What plays role `role` (keys, lead, counter-melody, pad, bass, as
@@ -942,6 +944,7 @@ impl Engine {
             bass_roll: 1.0,
             bass_share: 0.0,
             sample_pick: 0,
+            instruments_ready: 0,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
@@ -965,6 +968,7 @@ impl Engine {
         self.track.bass_roll =
             hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93));
         self.track.bass_share = p.sampled_bass;
+        self.track.instruments_ready = self.bank.instrument_count();
         self.track.sample_pick =
             (hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x6C8E_9CF5_7093_2BD5))
                 * 65_536.0) as u32;
@@ -1885,49 +1889,31 @@ fn hash01(x: u64) -> f32 {
     (z >> 40) as f32 / (1u64 << 24) as f32
 }
 
-/// The gain that matches velocity layer `layer` of instrument `ins` of
-/// `bank` to the synthesized instrument it stands in for: at the layer's
-/// middle velocity, the median over the layer's zones with roots within an
-/// octave of the instrument's home register (middle C, or E2 for basses; or
-/// all its zones, if none are) of the synth's level over the zone's, both
-/// over their first 300 ms (a second for basses).
-fn sampled_gain(bank: &SampleBank, ins: usize, layer: u8, sr: f32) -> f32 {
-    let inst = bank.instrument(ins);
-    // Bass notes ring longer, and a plucked one decays where the synth's
-    // sustains: match them over a second, around E2.
-    let bass = matches!(
-        inst.replaces,
-        Inst::RoundBass | Inst::SubBass | Inst::PluckBass
-    );
-    let (window_s, home) = if bass { (1.0, 40.0) } else { (0.3, 60.0) };
-    let lows = bank.layer_velocities(ins);
-    let lo = if layer == 0 {
-        0.0
-    } else {
-        lows[layer as usize]
-    };
-    let hi = lows.get(layer as usize + 1).copied().unwrap_or(1.0);
-    let vel = ((lo + hi) / 2.0).max(0.1);
-    let level = |z: &Zone| {
-        let b = &bank.buffers[z.buffer];
-        let n = ((window_s * b.rate) as usize).max(1);
-        let m = n.min(b.data.len());
-        let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * vel;
-        (rms > 1e-6).then(|| synth::note_rms(inst.replaces, z.root, vel, sr, window_s) / rms)
-    };
-    let in_layer = || bank.zones(ins).iter().filter(|z| z.layer == layer);
-    let mut ratios: Vec<f32> = in_layer()
-        .filter(|z| (home - 12.0..=home + 12.0).contains(&z.root))
-        .filter_map(level)
-        .collect();
-    if ratios.is_empty() {
-        ratios = in_layer().filter_map(level).collect();
+/// Level-match the melodic instruments of `bank` from index `first` on:
+/// one gain per velocity layer, so the zones of a layer keep their levels
+/// against each other, set so that notes at the layer's middle velocity
+/// match the synthesized instrument (`sampler::instrument_level`). The
+/// layers then change the timbre, and the velocity the level, as on the
+/// synth. (`add_zone` keeps each buffer to one layer.)
+fn level_instruments(bank: &mut SampleBank, first: usize) {
+    for i in first..bank.instrument_count() {
+        for layer in 0..bank.layer_velocities(i).len() as u8 {
+            let gain = bank
+                .level(i, layer)
+                .unwrap_or_else(|| crate::sampler::instrument_level(bank, i, layer));
+            let mut bufs: Vec<usize> = bank
+                .zones(i)
+                .iter()
+                .filter(|z| z.layer == layer)
+                .map(|z| z.buffer)
+                .collect();
+            bufs.sort_unstable();
+            bufs.dedup();
+            for b in bufs {
+                bank.buffers[b].gain *= gain;
+            }
+        }
     }
-    if ratios.is_empty() {
-        return 1.0;
-    }
-    ratios.sort_by(f32::total_cmp);
-    ratios[ratios.len() / 2]
 }
 
 #[cfg(test)]
@@ -2281,6 +2267,76 @@ mod tests {
             (buf.data[..n].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * buf.gain * 0.5;
         let want = synth::note_rms(Inst::RoundBass, 40.0, 0.5, sr, 1.0);
         assert!((20.0 * (rms / want).log10()).abs() < 0.5, "{rms} vs {want}");
+    }
+
+    #[test]
+    fn instruments_added_later_play_as_if_loaded_at_once() {
+        let sr = 11_025.0;
+        let seed = (1..200)
+            .find(|&s| {
+                Engine::new(sr, s, Mood::Focus).track.inst[Role::Keys as usize] == Inst::EPiano
+            })
+            .unwrap();
+        // At once: drums and keys together.
+        let mut at_once = Engine::new(sr, seed, Mood::Focus);
+        let mut all = test_bank();
+        test_keys(&mut all, 8000.0);
+        at_once.load_samples(all);
+        // Later: drums first, keys added after a second of music.
+        let mut later = Engine::new(sr, seed, Mood::Focus);
+        later.load_samples(test_bank());
+        let mut keys = SampleBank::new();
+        test_keys(&mut keys, 8000.0);
+        // Their levels stored in advance, as the web app's are.
+        for layer in 0..2 {
+            let gain = crate::sampler::instrument_level(&keys, 0, layer);
+            keys.set_level(0, layer, gain);
+        }
+        let mut a = vec![0.0; 2 * 11_025];
+        let mut b = vec![0.0; 2 * 11_025];
+        at_once.render(&mut a);
+        later.render(&mut b);
+        assert_eq!(
+            a, b,
+            "the first second, before any e-piano note, is the same"
+        );
+        later.add_instruments(keys);
+        assert_eq!(later.drum_kit(), "test kit", "the drums stay");
+        // Same gains, same buffers.
+        let gains = |e: &Engine| {
+            let mut g: Vec<u32> = e.bank.buffers.iter().map(|b| b.gain.to_bits()).collect();
+            g.sort_unstable();
+            g
+        };
+        assert_eq!(gains(&at_once), gains(&later));
+        at_once.force_sampled(Some(true));
+        later.force_sampled(Some(true));
+        // The track playing keeps its sound: the e-piano stays synthesized.
+        assert_eq!(at_once.instrument_name(Role::Keys as usize), "test keys");
+        assert_eq!(later.instrument_name(Role::Keys as usize), "e-piano");
+        // From the next track on, the two play alike.
+        for e in [&mut at_once, &mut later] {
+            e.apply(crate::Command::Skip);
+            while e.status().track < 2 {
+                e.render(&mut vec![0.0; 2 * 512]);
+            }
+        }
+        let (sa, sb) = (at_once.status(), later.status());
+        assert_eq!((sa.track, sa.bar), (sb.track, sb.bar));
+        assert_eq!(
+            later.instrument_name(Role::Keys as usize),
+            at_once.instrument_name(Role::Keys as usize)
+        );
+        let mut heard = false;
+        for _ in 0..20 {
+            at_once.render(&mut a);
+            later.render(&mut b);
+            heard |= later
+                .voices
+                .iter()
+                .any(|v| matches!(v.kind, Kind::Sample { open: false, .. }));
+        }
+        assert!(heard, "the added instrument plays on the next track");
     }
 
     #[test]

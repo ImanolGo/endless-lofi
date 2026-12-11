@@ -194,8 +194,13 @@ impl Ui {
                     if self.sleep.peek().is_some() {
                         a.send(sleep_command(*self.sleep.peek()));
                     }
-                    self.audio.set(Some(Rc::new(a)));
+                    let a = Rc::new(a);
+                    self.audio.set(Some(a.clone()));
                     self.phase.set(Phase::Running);
+                    // The sampled instruments, after the music has started.
+                    if let Err(e) = a.load_keys().await {
+                        web::log(&format!("sampled instruments not loaded: {}", describe(&e)));
+                    }
                 }
                 Err(e) => self.phase.set(Phase::Failed(describe(&e))),
             }

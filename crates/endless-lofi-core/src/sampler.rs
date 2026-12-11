@@ -5,7 +5,7 @@
 //! stays real-time safe.
 
 use crate::drums::Lane;
-use crate::synth::Inst;
+use crate::synth::{self, Inst};
 
 /// Velocity at and above which a hit plays the hard layer.
 pub const HARD_LAYER_FROM: f32 = 0.6;
@@ -32,6 +32,9 @@ pub struct SampledInst {
     zones: Vec<Zone>,
     /// Release time constant after the note ends (s).
     pub release_s: f32,
+    /// Each layer's level-matching gain, if known in advance (see
+    /// [`instrument_level`]); otherwise `Engine::load_samples` works it out.
+    levels: Vec<Option<f32>>,
 }
 
 /// The keys one recording plays at one velocity layer.
@@ -103,6 +106,7 @@ impl SampleBank {
             layers: layers.to_vec(),
             zones: Vec::new(),
             release_s,
+            levels: vec![None; layers.len()],
         });
         self.instruments.len() - 1
     }
@@ -164,6 +168,25 @@ impl SampleBank {
         });
     }
 
+    /// Move the melodic instruments of `from`, and the recordings they
+    /// use, to the end of this bank. Its drum kits are dropped.
+    pub(crate) fn append_instruments(&mut self, from: SampleBank) {
+        let mut map = vec![usize::MAX; from.buffers.len()];
+        let mut buffers: Vec<Option<Buffer>> = from.buffers.into_iter().map(Some).collect();
+        for mut ins in from.instruments {
+            for z in &mut ins.zones {
+                if map[z.buffer] == usize::MAX {
+                    if let Some(b) = buffers[z.buffer].take() {
+                        self.buffers.push(b);
+                        map[z.buffer] = self.buffers.len() - 1;
+                    }
+                }
+                z.buffer = map[z.buffer];
+            }
+            self.instruments.push(ins);
+        }
+    }
+
     pub fn instrument_count(&self) -> usize {
         self.instruments.len()
     }
@@ -175,6 +198,18 @@ impl SampleBank {
     /// The zones of instrument `ins`.
     pub fn zones(&self, ins: usize) -> &[Zone] {
         &self.instruments[ins].zones
+    }
+
+    /// Set the level-matching gain of `layer` of instrument `ins`, worked out
+    /// in advance with [`instrument_level`] (`cargo xtask assets` stores it
+    /// with the instrument), so loading needn't run the synth.
+    pub fn set_level(&mut self, ins: usize, layer: u8, gain: f32) {
+        self.instruments[ins].levels[layer as usize] = Some(gain);
+    }
+
+    /// The stored level-matching gain of `layer` of instrument `ins`.
+    pub fn level(&self, ins: usize, layer: u8) -> Option<f32> {
+        self.instruments[ins].levels[layer as usize]
     }
 
     /// The lowest velocity (0..1) of each layer of instrument `ins`.
@@ -191,16 +226,18 @@ impl SampleBank {
             .unwrap_or(0) as u8
     }
 
-    /// One of the instruments that stand in for `inst`, if any: the
-    /// `pick`-th of them, counting round. No allocation.
-    pub fn instrument_for(&self, inst: Inst, pick: u32) -> Option<usize> {
+    /// One of the instruments that stand in for `inst`, among the first
+    /// `among` of the bank, if any: the `pick`-th of them, counting round.
+    /// No allocation.
+    pub fn instrument_for(&self, inst: Inst, pick: u32, among: usize) -> Option<usize> {
         let fits = |i: &&SampledInst| i.replaces == inst && !i.zones.is_empty();
-        let n = self.instruments.iter().filter(fits).count();
+        let first = &self.instruments[..among.min(self.instruments.len())];
+        let n = first.iter().filter(fits).count();
         if n == 0 {
             return None;
         }
         let nth = pick as usize % n;
-        self.instruments
+        first
             .iter()
             .enumerate()
             .filter(|(_, i)| fits(i))
@@ -262,6 +299,58 @@ impl SampleBank {
     }
 }
 
+/// The rate the synth is run at to match levels: the result hardly depends
+/// on it (within 0.01 dB of 48 kHz), and it is a third of the work.
+const LEVEL_RATE: f32 = 16_000.0;
+
+/// The gain that matches velocity layer `layer` of instrument `ins` of
+/// `bank` to the synthesized instrument it stands in for: at the layer's
+/// middle velocity, the median over the layer's zones with roots within an
+/// octave of the instrument's home register (middle C, or E2 for basses; or
+/// all its zones, if none are) of the synth's level over the zone's, both
+/// over their first 300 ms (a second for basses). It runs the synth for
+/// each zone (about a millisecond each), so `cargo xtask assets` stores
+/// the result with the instrument. It does not depend on the output rate.
+pub fn instrument_level(bank: &SampleBank, ins: usize, layer: u8) -> f32 {
+    let inst = bank.instrument(ins);
+    // Bass notes ring longer, and a plucked one decays where the synth's
+    // sustains: match them over a second, around E2.
+    let bass = matches!(
+        inst.replaces,
+        Inst::RoundBass | Inst::SubBass | Inst::PluckBass
+    );
+    let (window_s, home) = if bass { (1.0, 40.0) } else { (0.3, 60.0) };
+    let lows = bank.layer_velocities(ins);
+    let lo = if layer == 0 {
+        0.0
+    } else {
+        lows[layer as usize]
+    };
+    let hi = lows.get(layer as usize + 1).copied().unwrap_or(1.0);
+    let vel = ((lo + hi) / 2.0).max(0.1);
+    let level = |z: &Zone| {
+        let b = &bank.buffers[z.buffer];
+        let n = ((window_s * b.rate) as usize).max(1);
+        let m = n.min(b.data.len());
+        let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * vel;
+        (rms > 1e-6)
+            .then(|| synth::note_rms(inst.replaces, z.root, vel, LEVEL_RATE, window_s) / rms)
+    };
+    let in_layer = || bank.zones(ins).iter().filter(|z| z.layer == layer);
+    let mut ratios: Vec<f32> = in_layer()
+        .filter(|z| (home - 12.0..=home + 12.0).contains(&z.root))
+        .filter_map(level)
+        .collect();
+    if ratios.is_empty() {
+        ratios = in_layer().filter_map(level).collect();
+    }
+    if ratios.is_empty() {
+        return 1.0;
+    }
+    ratios.sort_by(f32::total_cmp);
+    ratios[ratios.len() / 2]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -301,15 +390,21 @@ mod tests {
         b.add_zone(i, 48, 59, 0, soft, 52.0, 0.0);
         b.add_zone(i, 48, 59, 1, hard, 53.5, -6.0);
         b.add_zone(i, 60, 72, 1, high, 66.0, 0.0);
-        assert_eq!(b.instrument_for(Inst::EPiano, 0), Some(i));
-        assert_eq!(b.instrument_for(Inst::Vibes, 0), None);
+        assert_eq!(b.instrument_for(Inst::EPiano, 0, usize::MAX), Some(i));
+        assert_eq!(b.instrument_for(Inst::Vibes, 0, usize::MAX), None);
         // A second stand-in: picks alternate between the two.
         let j = b.add_instrument("piano", Inst::EPiano, &[0.0], 0.1);
-        assert_eq!(b.instrument_for(Inst::EPiano, 0), Some(i), "no zones yet");
+        assert_eq!(
+            b.instrument_for(Inst::EPiano, 0, usize::MAX),
+            Some(i),
+            "no zones yet"
+        );
         b.add_zone(j, 0, 127, 0, soft, 60.0, 0.0);
-        assert_eq!(b.instrument_for(Inst::EPiano, 0), Some(i));
-        assert_eq!(b.instrument_for(Inst::EPiano, 1), Some(j));
-        assert_eq!(b.instrument_for(Inst::EPiano, 7), Some(j));
+        assert_eq!(b.instrument_for(Inst::EPiano, 0, usize::MAX), Some(i));
+        assert_eq!(b.instrument_for(Inst::EPiano, 1, usize::MAX), Some(j));
+        assert_eq!(b.instrument_for(Inst::EPiano, 7, usize::MAX), Some(j));
+        // Only the first one counts if `among` is 1.
+        assert_eq!(b.instrument_for(Inst::EPiano, 7, 1), Some(i));
         assert_eq!(b.pick_note(i, 50.0, 0.3), Some((soft, -2.0)));
         assert_eq!(b.pick_note(i, 50.0, 0.8), Some((hard, -3.5)));
         assert_eq!(b.pick_note(i, 70.0, 0.9), Some((high, 4.0)));
