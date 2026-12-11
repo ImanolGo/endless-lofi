@@ -209,6 +209,10 @@ struct Track {
     /// same with or without samples loaded.
     sample_roll: f32,
     sampled_share: f32,
+    /// The same for the bass, rolled apart from the other roles, against
+    /// the mood's `sampled_bass`.
+    bass_roll: f32,
+    bass_share: f32,
     /// Which stand-in plays when several could (`SampleBank::instrument_for`),
     /// hashed like `sample_roll`.
     sample_pick: u32,
@@ -400,6 +404,8 @@ impl Engine {
                 kit_pitch: 1.0,
                 sample_roll: 1.0,
                 sampled_share: 0.0,
+                bass_roll: 1.0,
+                bass_share: 0.0,
                 sample_pick: 0,
             },
             track_count: 0,
@@ -546,9 +552,12 @@ impl Engine {
 
     /// The sampled instrument that plays `role` on this track, if any.
     fn sampled(&self, role: Role) -> Option<usize> {
-        let on = self
-            .sampled_force
-            .unwrap_or(self.track.sample_roll < self.track.sampled_share);
+        let (roll, share) = if role == Role::Bass {
+            (self.track.bass_roll, self.track.bass_share)
+        } else {
+            (self.track.sample_roll, self.track.sampled_share)
+        };
+        let on = self.sampled_force.unwrap_or(roll < share);
         if !on {
             return None;
         }
@@ -930,6 +939,8 @@ impl Engine {
             kit_pitch: 1.0,
             sample_roll: 1.0,
             sampled_share: 0.0,
+            bass_roll: 1.0,
+            bass_share: 0.0,
             sample_pick: 0,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
@@ -951,6 +962,9 @@ impl Engine {
         self.track.sample_roll =
             hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0xA24B_AED4_963E_E407));
         self.track.sampled_share = p.sampled_keys;
+        self.track.bass_roll =
+            hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93));
+        self.track.bass_share = p.sampled_bass;
         self.track.sample_pick =
             (hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x6C8E_9CF5_7093_2BD5))
                 * 65_536.0) as u32;
@@ -1874,11 +1888,18 @@ fn hash01(x: u64) -> f32 {
 /// The gain that matches velocity layer `layer` of instrument `ins` of
 /// `bank` to the synthesized instrument it stands in for: at the layer's
 /// middle velocity, the median over the layer's zones with roots within an
-/// octave of middle C (or all its zones, if none are) of the synth's level
-/// over the zone's, both over their first 300 ms.
+/// octave of the instrument's home register (middle C, or E2 for basses; or
+/// all its zones, if none are) of the synth's level over the zone's, both
+/// over their first 300 ms (a second for basses).
 fn sampled_gain(bank: &SampleBank, ins: usize, layer: u8, sr: f32) -> f32 {
-    const WINDOW_S: f32 = 0.3;
     let inst = bank.instrument(ins);
+    // Bass notes ring longer, and a plucked one decays where the synth's
+    // sustains: match them over a second, around E2.
+    let bass = matches!(
+        inst.replaces,
+        Inst::RoundBass | Inst::SubBass | Inst::PluckBass
+    );
+    let (window_s, home) = if bass { (1.0, 40.0) } else { (0.3, 60.0) };
     let lows = bank.layer_velocities(ins);
     let lo = if layer == 0 {
         0.0
@@ -1889,14 +1910,14 @@ fn sampled_gain(bank: &SampleBank, ins: usize, layer: u8, sr: f32) -> f32 {
     let vel = ((lo + hi) / 2.0).max(0.1);
     let level = |z: &Zone| {
         let b = &bank.buffers[z.buffer];
-        let n = ((WINDOW_S * b.rate) as usize).max(1);
+        let n = ((window_s * b.rate) as usize).max(1);
         let m = n.min(b.data.len());
         let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * vel;
-        (rms > 1e-6).then(|| synth::note_rms(inst.replaces, z.root, vel, sr, WINDOW_S) / rms)
+        (rms > 1e-6).then(|| synth::note_rms(inst.replaces, z.root, vel, sr, window_s) / rms)
     };
     let in_layer = || bank.zones(ins).iter().filter(|z| z.layer == layer);
     let mut ratios: Vec<f32> = in_layer()
-        .filter(|z| (48.0..=72.0).contains(&z.root))
+        .filter(|z| (home - 12.0..=home + 12.0).contains(&z.root))
         .filter_map(level)
         .collect();
     if ratios.is_empty() {
@@ -2193,6 +2214,73 @@ mod tests {
         // Forced off, nothing is sampled.
         sampled.force_sampled(Some(false));
         assert_eq!(sampled.instrument_name(Role::Keys as usize), "e-piano");
+    }
+
+    #[test]
+    fn a_sampled_bass_plays_and_the_music_stays_the_same() {
+        let sr = 11_025.0;
+        let seed = (1..200)
+            .find(|&s| {
+                Engine::new(sr, s, Mood::Focus).track.inst[Role::Bass as usize] == Inst::RoundBass
+            })
+            .expect("some seed plays the round bass");
+        let mut plain = Engine::new(sr, seed, Mood::Focus);
+        let mut sampled = Engine::new(sr, seed, Mood::Focus);
+        let mut bank = SampleBank::new();
+        let i = bank.add_instrument("test bass", Inst::RoundBass, &[0.0], 0.05);
+        for root in [28u8, 40, 52] {
+            let hz = crate::theory::midi_to_hz(root as f32);
+            let data = (0..8000)
+                .map(|n| {
+                    let t = n as f32 / 8000.0;
+                    0.6 * (core::f32::consts::TAU * hz * t).sin() * (-t * 2.0).exp()
+                })
+                .collect();
+            let buf = bank.add_note_sample(8000.0, data);
+            bank.add_zone(
+                i,
+                root.saturating_sub(6),
+                root + 5,
+                0,
+                buf,
+                root as f32,
+                0.0,
+            );
+        }
+        sampled.load_samples(bank);
+        sampled.force_sampled(Some(true));
+        assert_eq!(sampled.instrument_name(Role::Bass as usize), "test bass");
+        let mut a = vec![0.0; 11_025 * 2];
+        let mut b = vec![0.0; 11_025 * 2];
+        let mut heard = false;
+        for _ in 0..20 {
+            plain.render(&mut a);
+            sampled.render(&mut b);
+            heard |= sampled
+                .voices
+                .iter()
+                .any(|v| matches!(v.kind, Kind::Sample { .. }) && v.bus == Bus::Bass);
+            assert!(b.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+        }
+        assert!(heard, "no sampled bass note ever played");
+        assert_eq!(format!("{:?}", plain.rng), format!("{:?}", sampled.rng));
+        assert_eq!(
+            format!("{:?}", plain.kit_rng),
+            format!("{:?}", sampled.kit_rng)
+        );
+        // Matched around E2, not middle C, over a second.
+        let z = *sampled
+            .bank
+            .zones(0)
+            .iter()
+            .find(|z| z.root == 40.0)
+            .unwrap();
+        let buf = &sampled.bank.buffers[z.buffer];
+        let n = (1.0 * buf.rate) as usize;
+        let rms =
+            (buf.data[..n].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * buf.gain * 0.5;
+        let want = synth::note_rms(Inst::RoundBass, 40.0, 0.5, sr, 1.0);
+        assert!((20.0 * (rms / want).log10()).abs() < 0.5, "{rms} vs {want}");
     }
 
     #[test]
