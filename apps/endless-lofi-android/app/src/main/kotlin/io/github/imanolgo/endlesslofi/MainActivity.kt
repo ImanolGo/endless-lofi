@@ -2,6 +2,7 @@ package io.github.imanolgo.endlesslofi
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ComponentName
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowInsets
@@ -9,6 +10,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.widget.FrameLayout
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 
@@ -18,6 +21,8 @@ import androidx.webkit.WebViewClientCompat
  */
 class MainActivity : Activity() {
     private lateinit var web: WebView
+    /** Keeps the media service bound while the screen is up. */
+    private var controller: com.google.common.util.concurrent.ListenableFuture<MediaController>? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,12 +60,27 @@ class MainActivity : Activity() {
             }
         }
         setContentView(frame)
+        // Media commands reach the page as calls to its `lofiMedia`.
+        Playback.toPage = { command ->
+            web.evaluateJavascript("window.lofiMedia && lofiMedia('$command')", null)
+        }
+        // Start the media service, which keeps the music playing in the
+        // background.
+        val token = SessionToken(this, ComponentName(this, PlaybackService::class.java))
+        controller = MediaController.Builder(this, token).buildAsync()
+    }
+
+    /** Back leaves the music playing: the page stays, behind it. */
+    @Deprecated("Called on Android versions without predictive back, and with it off")
+    override fun onBackPressed() {
+        moveTaskToBack(true)
     }
 
     override fun onDestroy() {
-        // Leaving the app stops the music, for now: playing in the
-        // background comes with the media service.
-        if (isFinishing) Native.stop()
+        controller?.let { MediaController.releaseFuture(it) }
+        Playback.toPage = null
+        // The page that plays the music is going: stop it.
+        Native.stop()
         web.destroy()
         super.onDestroy()
     }

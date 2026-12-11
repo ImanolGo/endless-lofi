@@ -129,7 +129,22 @@ impl Host for AndroidHost {
         bridge_now_playing(&st.title(), &st.details(), st.playing)
     }
 
-    fn listen(&self, _events: UnboundedSender<Event>) {}
+    fn listen(&self, events: UnboundedSender<Event>) {
+        // The app's media session (notification, lock screen, headset)
+        // calls `lofiMedia("play" | "pause" | "next")`.
+        let media = Closure::<dyn Fn(String)>::new(move |command: String| {
+            let event = match command.as_str() {
+                "play" => Event::MediaPlay,
+                "pause" => Event::MediaPause,
+                "next" => Event::MediaNext,
+                _ => return,
+            };
+            let _ = events.unbounded_send(event);
+        });
+        let _ = js_sys::Reflect::set(&js_sys::global(), &"lofiMedia".into(), media.as_ref());
+        // Lives as long as the page.
+        media.forget();
+    }
 
     fn keys_from_page(&self) -> bool {
         false

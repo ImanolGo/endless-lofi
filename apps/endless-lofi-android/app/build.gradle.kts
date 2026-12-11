@@ -7,7 +7,8 @@ plugins {
 
 android {
     namespace = "io.github.imanolgo.endlesslofi"
-    compileSdk = 35
+    // Media3 needs 36 to compile against; the app still targets 35.
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "io.github.imanolgo.endlesslofi"
@@ -33,4 +34,6 @@ android {
 dependencies {
     // Serves the screen's files from the APK at an https address.
     implementation("androidx.webkit:webkit:1.18.0")
+    // The media session: notification, lock screen, headset and Bluetooth.
+    implementation("androidx.media3:media3-session:1.11.1")
 }

@@ -129,7 +129,13 @@ mod jni_api {
         _class: JClass<'a>,
         context: JObject<'a>,
     ) {
+        // The process can outlive the screen (the media service keeps it),
+        // so a new screen calls this again: ndk-context takes one context.
+        static DONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
         env.with_env(|env| -> jni::errors::Result<()> {
+            if DONE.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                return Ok(());
+            }
             let vm = env.get_java_vm()?;
             // Kept for the life of the process, as ndk-context expects.
             let context = env.new_global_ref(context)?;

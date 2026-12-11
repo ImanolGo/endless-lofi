@@ -62,6 +62,19 @@ pub fn build(root: &Path, install: bool) -> Result<(), String> {
         .args(["ndk", "-P", "26", "-t", "arm64-v8a", "-t", "x86_64", "-o"])
         .arg(app.join("app/src/main/jniLibs"))
         .args(["build", "--release", "-p", "endless-lofi-android"]))?;
+    // cargo-ndk copies every library built, the wasm crate's included.
+    for abi in ["arm64-v8a", "x86_64"] {
+        let dir = app.join("app/src/main/jniLibs").join(abi);
+        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+            let path = entry.map_err(|e| e.to_string())?.path();
+            if path
+                .file_name()
+                .is_some_and(|n| n != "libendless_lofi_android.so")
+            {
+                std::fs::remove_file(&path).map_err(|e| e.to_string())?;
+            }
+        }
+    }
 
     let web = root.join("target/android-web");
     crate::web::build(root, &web)?;

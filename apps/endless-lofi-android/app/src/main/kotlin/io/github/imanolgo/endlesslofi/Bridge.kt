@@ -38,7 +38,8 @@ class Bridge(private val activity: Activity) {
         }
     }
 
-    /** What plays: for the media notification (to come). */
+    /** What plays: for the media session and its notification. */
     @JavascriptInterface
-    fun nowPlaying(title: String, detail: String, playing: Boolean) {}
+    fun nowPlaying(title: String, detail: String, playing: Boolean) =
+        Playback.show(title, detail, playing)
 }
