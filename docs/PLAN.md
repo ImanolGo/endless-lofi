@@ -158,7 +158,7 @@ Chordonomicon transition tables to weight and extend the progression library. Do
 
 - The same Dioxus UI in a desktop window, with the engine on a cpal thread. As built: the screen moved to `crates/endless-lofi-ui` behind a `Host` trait, implemented by the web app and by `apps/endless-lofi-gui` (Dioxus desktop: WebKitGTK on Linux, WebView2 on Windows, WKWebView on macOS). Dioxus was kept over iced (2026-12-11) so web, desktop and Android share one screen.
 - Tray icon with play, mood and quit; media keys and MPRIS / SMTC / Now Playing through `souvlaki` (check that it is still maintained; `playwire` is the alternative). As built: `souvlaki` 0.9 (released 2026-10) over zbus; the tray menu shows what plays, play/pause, next, the moods, show window and quit, and with a tray, closing the window keeps the music. Windows' SMTC needs the window handle and is still to do.
-- Keep the terminal player. Package with cargo-dist (terminal) and cargo-packager (GUI); AUR and Flatpak for Linux.
+- Keep the terminal player. Package with cargo-dist (terminal) and cargo-packager (GUI); AUR and Flatpak for Linux. Dropped (2026-12-11): no desktop packages for now; `cargo install` is enough while the app is being tested.
 
 ### Android
 
