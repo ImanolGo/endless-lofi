@@ -2,7 +2,7 @@
 
 **This is the status page.** Every piece of work is a checkbox here. The reasoning behind the current work and its order are in [PLAN.md](PLAN.md) (section 7 lists the same steps with their PRs). Details of the sound work are in [SOUND.md](SOUND.md), and sources in [REFERENCES.md](REFERENCES.md).
 
-**Now (December 2026):** Phase 0 sound work is done through PLAN step S4 (audit tool, mix, groove, sampled drum kits, loop-first composer), and the control layer is in review (#26). All five moods play in the terminal player.
+**Now (December 2026):** Phase 0 sound work is done through PLAN step S4 (audit tool, mix, groove, sampled drum kits, loop-first composer), and the control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume. All five moods play in the terminal player.
 
 **Next:** the web app (PLAN order of work #7), then S5 melodic samples (#8). The listening pass on every mood stays open, and every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
 
