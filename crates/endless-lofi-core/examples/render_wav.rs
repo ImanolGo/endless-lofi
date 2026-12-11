@@ -34,18 +34,17 @@ fn main() -> std::io::Result<()> {
 
     let mut buf = vec![0.0f32; 1024 * 2];
     let mut written = 0;
-    // Timeline for listening notes: when each track starts, and its solos.
+    // Timeline for listening notes: when each track and section starts.
     let mut seen_track = 0;
-    let mut seen_prog = "";
+    let mut seen_section = u32::MAX;
     let mut seen_drums = "";
-    let mut in_solo = false;
     while written < frames {
         let st = engine.status();
         let t = written / sr;
         let at = format!("{:2}:{:02}", t / 60, t % 60);
         if st.track != seen_track {
             seen_track = st.track;
-            seen_prog = st.progression;
+            seen_section = u32::MAX;
             seen_drums = st.drums;
             let rate = if st.harmonic_rhythm > 1 {
                 " (slow)"
@@ -53,12 +52,14 @@ fn main() -> std::io::Result<()> {
                 ""
             };
             eprintln!(
-                "  {at} track {}: {}{rate}, {} bpm, key {}, {}, drums: {}, voicing: {}, bass: {}",
+                "  {at} track {}: {}{rate}, {}-bar loop, {} bars, {} bpm, key {}, hook: {}, drums: {}, voicing: {}, bass: {}",
                 st.track,
                 st.progression,
+                st.loop_bars,
+                st.bars,
                 st.bpm,
                 st.key,
-                st.arrangement,
+                st.melody,
                 st.drums,
                 st.voicing,
                 st.bass
@@ -86,17 +87,14 @@ fn main() -> std::io::Result<()> {
             eprintln!(
                 "         keys {keys} · lead {lead} · counter {counter} · pad {pad} · bass {bass}"
             );
-        } else if st.progression != seen_prog {
-            seen_prog = st.progression;
-            eprintln!("  {at}   progression: {}", st.progression);
+        }
+        if st.section != seen_section {
+            seen_section = st.section;
+            eprintln!("  {at}   {} (bar {})", st.arrangement, st.bar + 1);
         }
         if st.drums != seen_drums {
             seen_drums = st.drums;
             eprintln!("  {at}   drums: {}", st.drums);
-        }
-        if (st.melody == "solo") != in_solo {
-            in_solo = !in_solo;
-            eprintln!("  {at}   solo {}", if in_solo { "starts" } else { "ends" });
         }
         let n = (frames - written).min(1024) as usize;
         engine.render(&mut buf[..n * 2]);

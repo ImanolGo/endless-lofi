@@ -1,14 +1,6 @@
-//! Arrangement: which layers play in each 4-bar phrase of a track, and how
-//! the keys accompany the harmony (comping).
-//!
-//! A track is 8 phrases of 4 bars (4 sections × 2 halves). Each track picks
-//! an arrangement template, adapts it to the mood (no drums in sleep, no pad
-//! where the mood has none) and sprinkles in a little randomness, so layers
-//! enter and leave the way they do in a produced lo-fi track: intros, builds,
-//! breakdowns and full choruses.
-
-use crate::mood::MoodParams;
-use crate::rng::Rng;
+//! Arrangement: the instrument layers a section can switch on and off
+//! (which ones play where is `song`'s job), and how the keys accompany the
+//! harmony (comping).
 
 /// A set of instrument layers, as a bit mask.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,140 +25,6 @@ impl Layers {
     /// True if any layer in `mask` is on.
     pub fn any(self, mask: u8) -> bool {
         self.0 & mask != 0
-    }
-}
-
-/// Phrases per track: 4 sections × 2 halves of 4 bars.
-pub const PHRASES: usize = 8;
-pub const BARS_PER_PHRASE: u32 = 4;
-
-pub struct Template {
-    pub name: &'static str,
-    pub phrases: [u8; PHRASES],
-}
-
-const K: u8 = Layers::KEYS;
-const B: u8 = Layers::BASS;
-const KI: u8 = Layers::KICK;
-const SN: u8 = Layers::SNARE;
-const HT: u8 = Layers::HATS;
-const DR: u8 = Layers::DRUMS;
-const P: u8 = Layers::PAD;
-const L: u8 = Layers::LEAD;
-const C: u8 = Layers::COUNTER;
-
-/// Arrangement templates, written for the full ensemble. Sections are
-/// A (phrases 0–1), A' (2–3), B (4–5) and A'' (6–7).
-pub const TEMPLATES: &[Template] = &[
-    Template {
-        // Keys and pad alone, then hats, then the full beat. B drops the drums.
-        name: "slow build",
-        phrases: [
-            K | P,
-            K | B | HT | P,
-            K | B | DR | L,
-            K | B | DR | L | C,
-            K | B | P | L,
-            K | B | HT | SN | L | C,
-            K | B | DR | L,
-            K | B | DR | L | C,
-        ],
-    },
-    Template {
-        // The beat comes in alone, the band joins. B is a pad-and-counter breakdown.
-        name: "beat first",
-        phrases: [
-            DR,
-            K | B | DR,
-            K | B | DR | L,
-            K | B | DR | L | C,
-            K | P | C,
-            K | B | HT | SN | P | C,
-            K | B | DR | L | C,
-            K | B | DR | L,
-        ],
-    },
-    Template {
-        // The counter-line carries the first half; the lead arrives in B.
-        name: "late lead",
-        phrases: [
-            K,
-            K | B | HT | SN,
-            K | B | DR | C,
-            K | B | DR | C,
-            K | B | HT | L | P,
-            K | B | DR | L,
-            K | B | DR | L | C,
-            K | B | DR | L | P,
-        ],
-    },
-    Template {
-        // Close to the original engine: full band, kick-less first half of B.
-        name: "straight",
-        phrases: [
-            K | B | DR | L,
-            K | B | DR | L,
-            K | B | DR | L | C,
-            K | B | DR | L,
-            K | B | HT | SN | L,
-            K | B | DR | L | C,
-            K | B | DR | L,
-            K | B | DR | L | C,
-        ],
-    },
-    Template {
-        // A sparse duet up front, a stripped-down B, and the biggest ending.
-        name: "duet",
-        phrases: [
-            K | L,
-            K | B | L | C,
-            K | B | DR | L,
-            K | B | DR | C,
-            K | B | KI | P | L,
-            K | B | DR | L,
-            K | B | DR | L | C,
-            K | B | DR | L | C | P,
-        ],
-    },
-];
-
-/// Plan the layers of a track: pick a template and adapt it to the mood.
-pub fn plan(rng: &mut Rng, p: &MoodParams) -> (usize, [Layers; PHRASES]) {
-    let t = rng.below(TEMPLATES.len());
-    let counter_ok = rng.chance(p.counter);
-    let mut out = [Layers::default(); PHRASES];
-    for (i, &bits) in TEMPLATES[t].phrases.iter().enumerate() {
-        let mut l = bits;
-        // Small per-phrase variation: sometimes add or drop the counter-line.
-        if rng.chance(0.15) {
-            l ^= C;
-        }
-        if !p.drums {
-            l &= !DR;
-        }
-        if !counter_ok {
-            l &= !C;
-        }
-        if p.pad <= 0.0 {
-            l &= !P;
-        } else if p.pad >= 0.9 {
-            // Pad-led moods (sleep) keep the pad as a constant bed.
-            l |= P;
-        }
-        // Never leave a phrase without harmony unless the drums carry it.
-        if l & (K | P | DR) == 0 || (l & (K | P) == 0 && i > 0) {
-            l |= K;
-        }
-        out[i] = Layers(l);
-    }
-    (t, out)
-}
-
-/// Turn `section` (0..4) into a solo: the lead plays both phrases and the
-/// counter-melody steps aside.
-pub fn add_solo(plan: &mut [Layers; PHRASES], section: usize) {
-    for l in &mut plan[section * 2..section * 2 + 2] {
-        l.0 = (l.0 | L) & !C;
     }
 }
 
@@ -287,46 +145,6 @@ pub fn arp_index(pos: u32, n: usize, updown: bool) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mood::Mood;
-
-    #[test]
-    fn plans_fit_the_mood() {
-        let mut rng = Rng::new(3);
-        for mood in Mood::ALL {
-            let p = mood.params();
-            for _ in 0..200 {
-                let (t, phrases) = plan(&mut rng, &p);
-                assert!(t < TEMPLATES.len());
-                for (i, l) in phrases.iter().enumerate() {
-                    if !p.drums {
-                        assert!(!l.any(Layers::DRUMS), "{mood:?} got drums");
-                    }
-                    if p.pad <= 0.0 {
-                        assert!(!l.any(Layers::PAD), "{mood:?} got a pad");
-                    }
-                    if p.pad >= 0.9 {
-                        assert!(l.has(Layers::PAD), "{mood:?} lost its pad");
-                    }
-                    // Something always plays, and after the intro there is harmony.
-                    assert!(l.0 != 0);
-                    if i > 0 {
-                        assert!(l.any(Layers::KEYS | Layers::PAD), "{mood:?}: {l:?}");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn every_template_has_a_lead_line() {
-        for t in TEMPLATES {
-            assert!(
-                t.phrases.iter().any(|&l| l & (L | C) != 0),
-                "{} has no melody",
-                t.name
-            );
-        }
-    }
 
     #[test]
     fn comp_hits_stay_in_the_bar() {

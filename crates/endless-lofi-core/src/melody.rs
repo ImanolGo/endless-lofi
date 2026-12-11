@@ -1,5 +1,6 @@
-//! Melody: motifs, how they develop over a phrase, call and response
-//! between the lead and the counter-melody, and solos.
+//! Melody: motifs, how they develop over a phrase, and call and response
+//! between the lead and the counter-melody. The engine writes a track's hook
+//! from them once (see `song`), so the hook repeats as written.
 //!
 //! A motif is one bar of rhythm and contour, written in scale steps from an
 //! anchor. Each bar the anchor lands on a chord tone of the current chord, so
@@ -263,64 +264,6 @@ impl Motif {
         }
         m
     }
-
-    /// One bar of a solo, built around `motif`: fragments of it, scale runs
-    /// in 16ths and leaps between them. `heat` (0..1) is how busy the bar is.
-    pub fn solo(motif: &Motif, rng: &mut Rng, heat: f32) -> Motif {
-        let mut m = Motif::EMPTY;
-        let mut step: u8 = if rng.chance(0.7) { 0 } else { 2 };
-        let mut degree: i8 = 0;
-        if rng.chance(0.4) {
-            // Quote the motif's opening.
-            for n in motif.notes().iter().take(3) {
-                if n.step >= 8 {
-                    break;
-                }
-                m.push(*n);
-                step = n.step + 2;
-                degree = n.degree;
-            }
-        }
-        while step < STEPS {
-            let roll = rng.f32();
-            if roll < 0.25 + 0.3 * heat {
-                // A run: 3–5 16ths in one direction.
-                let dir: i8 = if degree > 3 || (degree > -3 && rng.chance(0.5)) {
-                    -1
-                } else {
-                    1
-                };
-                let n = 3 + rng.below(3) as u8;
-                for _ in 0..n {
-                    if step >= STEPS {
-                        break;
-                    }
-                    m.push(Note {
-                        step,
-                        degree,
-                        len: 1,
-                    });
-                    degree = (degree + dir).clamp(-7, 9);
-                    step += 1;
-                }
-                // Land the run on an 8th.
-                step += step % 2;
-            } else if roll < 0.8 {
-                m.push(Note {
-                    step,
-                    degree,
-                    len: 2,
-                });
-                degree = (degree + *rng.pick(&[-3i8, -2, -1, 1, 2, 3])).clamp(-7, 9);
-                step += 2;
-            } else {
-                // Space.
-                step += 2;
-            }
-        }
-        m.fit_lengths(3);
-        m
-    }
 }
 
 /// A bar of melody in MIDI notes, ready to play.
@@ -358,6 +301,11 @@ impl Line {
 
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    /// The highest note, if any.
+    pub fn highest(&self) -> Option<i32> {
+        self.notes().iter().map(|n| n.1).max()
     }
 }
 
@@ -470,8 +418,6 @@ mod tests {
                 ] {
                     check(&m.develop(dev, &mut rng));
                 }
-                let heat = rng.f32();
-                check(&Motif::solo(&m, &mut rng, heat));
             }
         }
     }

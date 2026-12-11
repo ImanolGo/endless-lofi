@@ -1,5 +1,8 @@
-//! Mix targets of docs/PLAN.md S1, checked on 180 s of every mood from
+//! Mix targets of docs/PLAN.md S1, checked on 300 s of every mood from
 //! seed 1: transient punch and crest (moods with drums), and mono lows.
+//! 300 s spans about two tracks: since the loop-first form (S4) intros,
+//! breakdowns and outros drop the drums, a shorter window can land mostly
+//! in drumless sections.
 //! The bounds sit a little under what the mix measures today, so they catch
 //! regressions; `cargo xtask audit` gives the full picture.
 
@@ -11,7 +14,7 @@ fn every_mood_meets_the_mix_targets() {
     let results: Vec<_> = std::thread::scope(|s| {
         let handles: Vec<_> = Mood::ALL
             .iter()
-            .map(|&mood| s.spawn(move || (mood, audit(mood, 1, 180.0, 44_100))))
+            .map(|&mood| s.spawn(move || (mood, audit(mood, 1, 300.0, 44_100))))
             .collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });

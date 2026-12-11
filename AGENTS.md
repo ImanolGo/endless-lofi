@@ -34,15 +34,16 @@ On Linux, the desktop app needs `libasound2-dev`.
 
 | File | Responsibility |
 |---|---|
-| `crates/endless-lofi-core/src/engine.rs` | Conductor (track and section planning, transitions), composers (chords, bass, melody, counter-melody, drums), performer (drum feel, swing, centred jitter), mixer |
-| `src/melody.rs` | Melody: motifs and their variations, phrase forms, call and response, solo lines, realizing scale steps over a chord |
+| `crates/endless-lofi-core/src/engine.rs` | Conductor (a loop per track and its sections, transitions), composers (chords, bass, the hook and its answers, drums), performer (drum feel, swing, centred jitter), mixer |
+| `src/melody.rs` | Melody: motifs and their variations, phrase forms, call and response, realizing scale steps over a chord |
 | `src/drums.rs` | Drum grooves as step strings per instrument (accents, ghost notes, maybe-hits), tagged by mood; section-end fills; `Feel`: per-track timing and accent shape per instrument (ranges per mood in `mood.rs`) |
 | `src/bassline.rs` | Bass lines: patterns of chord degrees per bar, approach notes, walk-ups into sections |
-| `src/arrange.rs` | Arrangement: layers per 4-bar phrase (templates adapted to the mood), comping styles for the keys |
+| `src/arrange.rs` | Layers (keys, bass, drums, pad, lead, counter) and comping styles for the keys |
+| `src/song.rs` | Song form: a track's sections (intro, groove, hook, B, breakdown, return, outro), their layers and lengths |
 | `src/mood.rs` | `Mood` enum and the per-mood parameter ranges (keep in sync with `docs/MOODS.md`) |
 | `src/theory.rs` | Chord qualities, progression library (tagged by mood), scales, chord scales |
 | `src/voicing.rs` | Chord voicings: styles (close, drop 2, rootless, shell, spread), voice leading, registers |
-| `src/harmony.rs` | Harmony plan: the chord in every half bar of a track (section B progression, harmonic rhythm, tritone subs, approach chords) |
+| `src/harmony.rs` | Harmony: the chords of a track's loop per half bar (harmonic rhythm, tritone subs), and approach chords into sections |
 | `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: e-piano (3 FM pairs), FM vibraphone and bells, organ, Karplus-Strong plucks (pick position, body), flute, polyBLEP pads, basses, an 808-style drum kit (kick, snare, hats) varied per track, rimshot, shaker |
 | `src/fx.rs` | Filters, saturation (`drive`), sidechain ducker, bus compressor, lookahead limiter, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
 | `src/rng.rs` | Deterministic xorshift PRNG |
@@ -54,7 +55,7 @@ On Linux, the desktop app needs `libasound2-dev`.
 ## Conventions
 
 - Audio is `f32` with interleaved stereo `[L, R, ...]` at any sample rate. Never hardcode 44.1/48 kHz; derive from `sr`.
-- Musical time: 16 steps per bar, 8 bars per section, 4 sections per track (see the constants in `engine.rs`).
+- Musical time: 16 steps per bar; a loop of 4 or 8 bars; sections of 4 to 32 bars, planned per track in `song.rs` (2–3 minutes).
 - Keep musical numbers (tempo ranges, densities) in `mood.rs`, not scattered through code.
 - Prefer small, readable DSP over clever DSP. Comment the math (cutoffs, time constants).
 - Write tests for theory and logic. For sound, add a render-based smoke test.

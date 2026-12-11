@@ -1,30 +1,36 @@
-//! The engine: conductor (track/section planning, arrangement), composers
-//! (chords, bass, melody, counter-melody, drums), performer (swing, humanize)
-//! and renderer (voices + FX).
+//! The engine: conductor (a loop per track, arranged into sections, see
+//! `song`), composers (chords, bass, the hook and its answers, drums),
+//! performer (feel, swing, humanize) and renderer (voices + FX).
 //!
 //! Everything here is deliberately simple and rule-based. It is the baseline
 //! that any ML model must beat (see docs/ROADMAP.md, Phase 3).
 
-use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
+use crate::arrange::{self, Comp, Layers, Pick, COMPS};
 use crate::bassline::{self, Approach, WalkUp, WALK_NOTES};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS};
 use crate::fx::{
     drive, Ambience, Biquad, Compressor, Crunch, Delay, Ducker, Limiter, Lowpass, Reverb, Texture,
     Vinyl, WowFlutter,
 };
-use crate::harmony::{Harmony, Reharm};
+use crate::harmony::{self, Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
 use crate::sampler::SampleBank;
+use crate::song::{Part, Section, Song};
 use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
 
 const STEPS_PER_BAR: u32 = 16;
-const BARS_PER_SECTION: u32 = 8;
-const SECTIONS_PER_TRACK: u32 = 4;
-const TRACK_BARS: u32 = BARS_PER_SECTION * SECTIONS_PER_TRACK;
+/// Most bars in a loop.
+const MAX_LOOP_BARS: usize = 8;
+/// The music fades in over the intro from this level (dB), and out over
+/// the outro to `OUTRO_DB`, over the steady noise bed.
+const INTRO_DB: f32 = -8.0;
+const OUTRO_DB: f32 = -10.0;
+/// How long a track lasts (s), rolled per track.
+const TRACK_SECONDS: (f32, f32) = (130.0, 170.0);
 const MAX_VOICES: usize = 96;
 /// Every note is scheduled this far behind its step, so a part can also sit
 /// ahead of the grid (an early snare, jitter in both directions). It shifts
@@ -62,8 +68,6 @@ const SAMPLED_KICK_TRIM_DB: f32 = 3.0;
 /// Peak limiter ceiling: −1.5 dBFS sample peak keeps true peak under −1 dBTP.
 const LIMIT_DB: f32 = -1.5;
 
-/// How busy each bar of an 8-bar solo is: it builds, peaks, and settles.
-const SOLO_HEAT: [f32; 8] = [0.2, 0.35, 0.45, 0.6, 0.7, 0.9, 0.8, 0.4];
 const KEY_NAMES: [&str; 12] = [
     "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B",
 ];
@@ -88,7 +92,8 @@ pub struct Status {
     pub progression: &'static str,
     /// How long each written chord lasts (1 = as written, 2 = twice as long).
     pub harmonic_rhythm: u32,
-    /// Arrangement template of the current track.
+    /// Section of the form playing now: intro, groove, hook, B,
+    /// breakdown, return or outro.
     pub arrangement: &'static str,
     /// How the keys are comping right now.
     pub comping: &'static str,
@@ -114,7 +119,7 @@ pub struct Status {
     /// Sampled drum kit (index into the loaded bank), or `None` for the
     /// 808 voices. `Engine::drum_kit` gives its name.
     pub sample_kit: Option<usize>,
-    /// Phrase form of the melody right now, or "solo".
+    /// Phrase form of the track's hook.
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
     pub instruments: [&'static str; ROLES],
@@ -123,37 +128,45 @@ pub struct Status {
     pub textures: [f32; 3],
     pub track: u64,
     pub bar: u32,
+    /// Index of the section playing now, in the track's form.
     pub section: u32,
+    /// Bars in the loop (4 or 8), and in the whole track.
+    pub loop_bars: u32,
+    pub bars: u32,
 }
 
 struct Track {
     key: i32,
     bpm: f32,
     swing: f32,
-    /// Chords for every half bar of the track.
-    harmony: Harmony,
+    /// The loop's chords, and the B section's contrasting ones.
+    harmony: [Harmony; 2],
+    reharm: Reharm,
+    /// The form: sections and their layers.
+    song: Song,
+    /// The hook and the counter's answers, written once.
+    hook: Hook,
     lpf_hz: f32,
     /// Instrument per `Role`, and this track's varied patch of each.
     inst: [Inst; ROLES],
     patch: [Patch; ROLES],
-    /// Indices into `drums::PATTERNS`: for most sections, and for section B.
+    /// Indices into `drums::PATTERNS`: for the loop, and for section B.
     drums: [usize; 2],
+    /// Which of each groove's hits play, per lane, over its two bars (bit
+    /// = step 0..32). Chance hits are decided once, so the beat loops.
+    keep: [[u32; 6]; 2],
+    /// Loop bars in which held chords get a re-stab on the "and" of 3.
+    restab: u8,
     /// The drum sounds.
     kit: DrumKit,
-    /// Index into `arrange::TEMPLATES`.
-    template: usize,
-    /// Active layers for each 4-bar phrase.
-    plan: [Layers; PHRASES],
-    /// Indices into `arrange::COMPS`: for most sections, and for section B.
+    /// Indices into `arrange::COMPS`: for the loop, and for section B.
     comp: [usize; 2],
     /// How the keys voice chords.
     voicing: Style,
-    /// Indices into `bassline::PATTERNS`: for most sections, and section B.
+    /// Indices into `bassline::PATTERNS`: for the loop, and section B.
     bass: [usize; 2],
     /// How the bass leads into chord changes.
     approach: Approach,
-    /// Section where the lead takes a solo, if any.
-    solo: Option<u32>,
     /// Per-instrument timing and velocity shape of drums and bass.
     feel: Feel,
     /// Drums: the 808 voices, or a sampled kit. `kit_pick` chooses among
@@ -169,6 +182,46 @@ struct Track {
 struct Stems {
     music: [f32; 2],
     drums: [f32; 2],
+}
+
+/// The track's hook, written once over the loop: a line per loop bar
+/// (empty where it rests), the counter's answers in those rests, and a
+/// closing variant of the last bar for the end of the return.
+#[derive(Clone, Copy)]
+struct Hook {
+    lines: [Line; MAX_LOOP_BARS],
+    answers: [Line; MAX_LOOP_BARS],
+    ending: Line,
+    /// Index into `melody::FORMS`.
+    form: usize,
+    /// Semitones for a section that plays it an octave away.
+    octave: i32,
+}
+
+impl Hook {
+    const EMPTY: Hook = Hook {
+        lines: [Line::EMPTY; MAX_LOOP_BARS],
+        answers: [Line::EMPTY; MAX_LOOP_BARS],
+        ending: Line::EMPTY,
+        form: 0,
+        octave: 12,
+    };
+
+    fn has_answers(&self) -> bool {
+        self.answers.iter().any(|l| !l.is_empty())
+    }
+}
+
+/// How the last bar of a section marks the boundary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Mark {
+    None,
+    /// A snare fill (index into `drums::FILLS`) over the last two beats.
+    Fill(usize),
+    /// Drums, bass and keys drop out for the last beat.
+    Drop,
+    /// The master filter dips over the last two beats.
+    Filter,
 }
 
 /// A drum hit as the tests see it: lane, bar, step, delay, velocity.
@@ -189,27 +242,13 @@ pub struct Engine {
     step: u32,
     samples_to_step: f64,
 
-    /// The track's motif, and a contrasting one for section B.
-    motif: [Motif; 2],
-    /// Index into `melody::FORMS` for the current phrase.
-    form: usize,
-    /// Chord tone the lead's current bar is anchored on.
-    lead_anchor: i32,
-    /// The motif as the lead last played it, for the counter to answer.
-    last_call: Motif,
     /// A bass walk-up into the next section, in this bar.
     walk: Option<[(u32, i32); WALK_NOTES]>,
     /// The last chord voicings of the keys and the pad, to lead from.
     keys_voicing: Voicing,
     pad_voicing: Voicing,
-    /// Index into `drums::FILLS` when this bar ends a section with a fill.
-    fill: Option<usize>,
-    /// This bar's notes for the lead, and for the counter when it answers.
-    lead_line: Line,
-    answer_line: Line,
-    counter_prev: i32,
-    counter_dir: i32,
-    counter_rhythm: [bool; 8],
+    /// How this bar marks the end of its section, if it does.
+    mark: Mark,
 
     voices: Vec<Voice>,
     voice_seed: u64,
@@ -233,11 +272,18 @@ pub struct Engine {
     kit_rng: Rng,
     /// Output gain, gliding toward the mood's `level_db`.
     out_gain: f32,
+    /// Gain of the music (not the textures) through the intro and outro
+    /// fades, and where it is heading.
+    fade: f32,
+    fade_target: f32,
     crunch: Crunch,
     frame: u64,
     /// Every drum hit as (lane, bar, step, delay, velocity), for tests.
     #[cfg(test)]
     hit_log: Vec<LoggedHit>,
+    /// Every lead and counter note as (role, bar, step, note), for tests.
+    #[cfg(test)]
+    note_log: Vec<(Role, u32, u32, i32)>,
 }
 
 impl Engine {
@@ -253,19 +299,21 @@ impl Engine {
                 key: 0,
                 bpm: 80.0,
                 swing: 0.56,
-                harmony: Harmony::empty(),
+                harmony: [Harmony::empty(); 2],
+                reharm: Reharm::default(),
+                song: Song::empty(),
+                hook: Hook::EMPTY,
                 lpf_hz: 8000.0,
                 inst: [Inst::EPiano; ROLES],
                 patch: [Inst::EPiano.preset(); ROLES],
                 drums: [0; 2],
+                keep: [[0; 6]; 2],
+                restab: 0,
                 kit: DrumKit::default(),
-                template: 0,
-                plan: [Layers::default(); PHRASES],
                 comp: [0; 2],
                 voicing: Style::Close,
                 bass: [0; 2],
                 approach: Approach::Below,
-                solo: None,
                 feel: Feel::STRAIGHT,
                 use_808: true,
                 kit_pick: 0,
@@ -276,19 +324,10 @@ impl Engine {
             bar: 0,
             step: 0,
             samples_to_step: 0.0,
-            motif: [Motif::EMPTY; 2],
-            form: 0,
-            lead_anchor: 74,
-            last_call: Motif::EMPTY,
             walk: None,
             keys_voicing: Voicing::EMPTY,
             pad_voicing: Voicing::EMPTY,
-            fill: None,
-            lead_line: Line::EMPTY,
-            answer_line: Line::EMPTY,
-            counter_prev: 79,
-            counter_dir: 1,
-            counter_rhythm: [false; 8],
+            mark: Mark::None,
             voices: Vec::with_capacity(MAX_VOICES),
             bank: SampleBank::new(),
             voice_seed: seed.wrapping_mul(31),
@@ -306,10 +345,14 @@ impl Engine {
             ambience: Ambience::new(seed ^ 0x7E87_0001),
             kit_rng: Rng::new(seed ^ 0xD8D8_0808),
             out_gain: db_to_gain(params.level_db),
+            fade: db_to_gain(INTRO_DB),
+            fade_target: db_to_gain(INTRO_DB),
             crunch: Crunch::new(),
             frame: 0,
             #[cfg(test)]
             hit_log: Vec::new(),
+            #[cfg(test)]
+            note_log: Vec::new(),
         };
         e.track.key = e.rng.below(12) as i32;
         e.new_track();
@@ -389,8 +432,8 @@ impl Engine {
             bpm: self.track.bpm,
             key: KEY_NAMES[self.track.key.rem_euclid(12) as usize],
             progression: self.progression().name,
-            harmonic_rhythm: self.track.harmony.rate,
-            arrangement: TEMPLATES[self.track.template].name,
+            harmonic_rhythm: self.track.harmony[0].rate,
+            arrangement: self.section().part.name(),
             comping: COMPS[self.comp_index()].name,
             drums: if self.params.drums {
                 PATTERNS[self.groove()].name
@@ -412,16 +455,14 @@ impl Engine {
             snare_ms: self.track.feel.snare_ms,
             bass_ms: self.track.feel.bass_ms,
             sample_kit: self.sample_kit(),
-            melody: if self.in_solo() {
-                "solo"
-            } else {
-                FORMS[self.form].name
-            },
+            melody: FORMS[self.track.hook.form].name,
             instruments: self.track.inst.map(Inst::name),
             textures: Texture::ALL.map(|t| self.ambience.target(t)),
             track: self.track_count,
             bar: self.bar,
-            section: self.bar / BARS_PER_SECTION,
+            section: self.track.song.index(self.bar) as u32,
+            loop_bars: self.track.harmony[0].bars(),
+            bars: self.track.song.bars,
         }
     }
 
@@ -468,8 +509,84 @@ impl Engine {
 
     /// The progression of the current section.
     fn progression(&self) -> &'static Progression {
-        let section = (self.bar / BARS_PER_SECTION) as usize;
-        &PROGRESSIONS[self.track.harmony.progression(section)]
+        &PROGRESSIONS[self.harmony().progression]
+    }
+
+    /// The section playing now.
+    fn section(&self) -> &Section {
+        self.track.song.at(self.bar)
+    }
+
+    /// The harmony of the section holding `bar`, and that section.
+    fn harmony_of(&self, bar: u32) -> (&Harmony, &Section) {
+        let sec = self.track.song.at(bar);
+        (&self.track.harmony[usize::from(sec.is_b())], sec)
+    }
+
+    /// The harmony of the section playing now.
+    fn harmony(&self) -> &Harmony {
+        self.harmony_of(self.bar).0
+    }
+
+    /// The last bar of the track: the transition into the next one.
+    fn last_bar(&self) -> u32 {
+        self.track.song.bars - 1
+    }
+
+    /// Bar of the loop playing now (each section starts the loop afresh).
+    fn loop_bar(&self) -> usize {
+        let (h, sec) = self.harmony_of(self.bar);
+        ((self.bar - sec.start) % h.bars()) as usize
+    }
+
+    /// The approach chord in half bar `h` of the track, if it is the last
+    /// half bar of a section that leads into another and the track
+    /// reharmonises that way.
+    fn approach_at(&self, h: usize) -> Option<theory::Chord> {
+        if !self.track.reharm.approach {
+            return None;
+        }
+        let (hm, sec) = self.harmony_of((h / 2) as u32);
+        let end = sec.end();
+        if h + 1 != end as usize * 2 || end >= self.track.song.bars {
+            return None;
+        }
+        let current = hm.chord(h - sec.start as usize * 2);
+        let target = self.harmony_of(end).0.chord(0);
+        let a = harmony::approach(target, self.track.reharm.tritone);
+        (current != a && current != target).then_some(a)
+    }
+
+    /// The chord in half bar `h` of the track.
+    fn chord_at(&self, h: usize) -> theory::Chord {
+        if let Some(a) = self.approach_at(h) {
+            return a;
+        }
+        let (hm, sec) = self.harmony_of((h / 2) as u32);
+        hm.chord(h - sec.start as usize * 2)
+    }
+
+    /// True if a chord starts in half bar `h` of the track.
+    fn onset_at(&self, h: usize) -> bool {
+        let (hm, sec) = self.harmony_of((h / 2) as u32);
+        hm.is_onset(h - sec.start as usize * 2) || self.approach_at(h).is_some()
+    }
+
+    /// First half bar and length (half bars) of the chord sounding in half
+    /// bar `h`. Chords end with their section.
+    fn span_at(&self, h: usize) -> (usize, usize) {
+        if self.approach_at(h).is_some() {
+            return (h, 1);
+        }
+        let (hm, sec) = self.harmony_of((h / 2) as u32);
+        let base = sec.start as usize * 2;
+        let (start, len) = hm.span(h - base);
+        let start = start + base;
+        let mut end = (start + len).min(sec.end() as usize * 2);
+        if self.approach_at(end - 1).is_some() {
+            end -= 1;
+        }
+        (start, end - start)
     }
 
     fn step_samples(&self) -> f64 {
@@ -493,14 +610,12 @@ impl Engine {
         }
         self.recent_progs.rotate_right(1);
         self.recent_progs[0] = prog;
-        // Section B switches to a contrasting progression half of the time.
+        // A contrasting progression for the B section, when there is one.
         let mut prog_b = prog;
-        if self.rng.chance(0.5) {
-            for _ in 0..8 {
-                prog_b = self.pick_progression(bit);
-                if prog_b != prog {
-                    break;
-                }
+        for _ in 0..8 {
+            prog_b = self.pick_progression(bit);
+            if prog_b != prog {
+                break;
             }
         }
         let rate = *self.rng.pick(p.harmonic_rhythm);
@@ -508,22 +623,13 @@ impl Engine {
             tritone: self.rng.chance(p.reharm),
             approach: self.rng.chance(p.reharm),
         };
-        let harmony = Harmony::plan(&mut self.rng, prog, prog_b, rate, reharm);
+        let harmony = [prog, prog_b].map(|q| Harmony::plan(&mut self.rng, q, rate, reharm));
 
         // Key: usually move by a fourth or fifth, sometimes jump.
         let key = if self.track_count == 0 || self.rng.chance(0.25) {
             self.rng.below(12) as i32
         } else {
             self.track.key + if self.rng.chance(0.5) { 5 } else { 7 }
-        };
-
-        let (template, mut plan) = arrange::plan(&mut self.rng, &p);
-        let solo = if self.rng.chance(p.solo) {
-            let section = 2 + self.rng.below(2);
-            arrange::add_solo(&mut plan, section);
-            Some(section as u32)
-        } else {
-            None
         };
 
         // Ensemble: one instrument per role, and a counter-melody voice
@@ -553,18 +659,18 @@ impl Engine {
         ];
         let patch = inst.map(|i| i.patch(&mut self.rng));
 
-        // Drums: a groove for the track; section B may switch to another.
+        // Drums: a groove for the loop; section B may switch to another.
         let drums_a = self.pick_groove();
-        let drums_b = if self.rng.chance(0.4) {
+        let drums_b = if self.rng.chance(0.6) {
             self.pick_groove()
         } else {
             drums_a
         };
 
         let voicing = *self.rng.pick(p.voicings);
-        // Bass line: a pattern for the track; section B may switch.
+        // Bass line: a pattern for the loop; section B may switch.
         let bass_a = self.pick_bass_pattern();
-        let bass_b = if self.rng.chance(0.4) {
+        let bass_b = if self.rng.chance(0.6) {
             self.pick_bass_pattern()
         } else {
             bass_a
@@ -584,23 +690,50 @@ impl Engine {
             comp_a
         };
 
+        let bpm = self.rng.range(p.bpm.0, p.bpm.1).round();
+        let swing = self.rng.range(p.swing.0, p.swing.1);
+        let lpf_hz = self.rng.range(p.master_lpf_hz.0, p.master_lpf_hz.1);
+        let approach = *self.rng.pick(&Approach::ALL);
+
+        // The loop: the hook over its chords, then the form around it.
+        let counter = self.rng.chance(p.counter);
+        let hook = self.write_hook(&harmony[0], key.rem_euclid(12), counter);
+        let seconds = self.rng.range(TRACK_SECONDS.0, TRACK_SECONDS.1);
+        let target = (seconds * bpm / 240.0) as u32;
+        let song = Song::plan(
+            &mut self.rng,
+            &p,
+            harmony[0].bars(),
+            target,
+            hook.has_answers(),
+        );
+        let keep = [drums_a, drums_b].map(|g| self.roll_groove(g));
+        let mut restab = 0u8;
+        for bar in 0..MAX_LOOP_BARS {
+            if self.rng.chance(0.3) {
+                restab |= 1 << bar;
+            }
+        }
+
         self.track = Track {
             key: key.rem_euclid(12),
-            bpm: self.rng.range(p.bpm.0, p.bpm.1).round(),
-            swing: self.rng.range(p.swing.0, p.swing.1),
+            bpm,
+            swing,
             harmony,
-            lpf_hz: self.rng.range(p.master_lpf_hz.0, p.master_lpf_hz.1),
+            reharm,
+            song,
+            hook,
+            lpf_hz,
             inst,
             patch,
             drums: [drums_a, drums_b],
+            keep,
+            restab,
             kit,
-            template,
-            plan,
             comp: [comp_a, comp_b],
             voicing,
             bass: [bass_a, bass_b],
-            approach: *self.rng.pick(&Approach::ALL),
-            solo,
+            approach,
             feel: Feel::STRAIGHT,
             use_808: true,
             kit_pick: 0,
@@ -624,8 +757,6 @@ impl Engine {
         self.track.kit_pitch = 2f32.powf(self.kit_rng.range(-1.0, 1.0) / 12.0);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience.new_track(p.textures);
-        let n = self.motif_notes(1.0);
-        self.motif[0] = Motif::generate(&mut self.rng, n);
         self.track_count += 1;
         self.bar = 0;
     }
@@ -649,32 +780,17 @@ impl Engine {
         c
     }
 
-    /// About how many notes a motif has: the mood's melody density, scaled.
-    fn motif_notes(&mut self, scale: f32) -> usize {
-        let n = self.params.melody_density * 12.8 * scale + self.rng.range(-0.8, 0.8);
-        n.round().clamp(1.0, 7.0) as usize
+    /// About how many notes a bar of the hook has (1 to 4): the mood's
+    /// melody density.
+    fn motif_notes(&mut self) -> usize {
+        let n = self.params.melody_density * 12.8 + self.rng.range(-0.8, 0.8);
+        n.round().clamp(1.0, 4.0) as usize
     }
 
-    fn new_section(&mut self) {
-        if self.bar / BARS_PER_SECTION == 2 {
-            // Section B gets its own, sparser motif.
-            let n = self.motif_notes(0.7);
-            self.motif[1] = Motif::generate(&mut self.rng, n);
-        }
-        for slot in 0..8 {
-            let p = if slot % 2 == 0 { 0.55 } else { 0.35 };
-            self.counter_rhythm[slot] = self.rng.chance(p);
-        }
-    }
-
-    fn in_solo(&self) -> bool {
-        self.track.solo == Some(self.bar / BARS_PER_SECTION)
-    }
-
-    /// A phrase form. With a counter-melody to talk to, the lead mostly
-    /// leaves room for answers; alone, the calmer moods rest more often.
-    fn pick_form(&mut self, layers: Layers) -> usize {
-        let answering = if layers.has(Layers::LEAD | Layers::COUNTER) {
+    /// The hook's phrase form. With a counter-melody to talk to, the hook
+    /// mostly leaves room for answers; alone, the calmer moods rest more.
+    fn pick_form(&mut self, counter: bool) -> usize {
+        let answering = if counter {
             0.65
         } else {
             (0.6 - self.params.melody_density).clamp(0.2, 0.5)
@@ -686,64 +802,96 @@ impl Engine {
         }
     }
 
-    /// Write this bar's lead line, and the counter's answer if the lead
-    /// rests while the counter plays.
-    fn compose_bar(&mut self) {
-        self.lead_line = Line::EMPTY;
-        self.answer_line = Line::EMPTY;
-        if self.bar >= TRACK_BARS - 1 {
-            return;
+    /// Write the hook over the loop `h`, once: the bars of a phrase form
+    /// developed from one motif, realized to fixed pitches over the loop's
+    /// chords (an 8-bar loop plays the 4-bar form twice, as a sequence);
+    /// the counter's answers in its rests, when the track has a counter;
+    /// and a closing variant of the last bar.
+    fn write_hook(&mut self, h: &Harmony, key: i32, counter: bool) -> Hook {
+        let n = self.motif_notes();
+        let motif = Motif::generate(&mut self.rng, n);
+        let form = self.pick_form(counter);
+        let bars = FORMS[form].bars;
+        let mut calls = [None; 4];
+        let mut echoes = [Dev::Repeat; 4];
+        for (i, bar) in bars.iter().enumerate() {
+            match *bar {
+                Bar::Play(dev) => calls[i] = Some(motif.develop(dev, &mut self.rng)),
+                Bar::Rest => {
+                    // Echo the call: as it was, upside down, or its opening.
+                    echoes[i] = *self.rng.pick(&[Dev::Repeat, Dev::Invert, Dev::Fragment]);
+                }
+            }
         }
-        let layers = self.layers();
-        let in_phrase = self.bar % arrange::BARS_PER_PHRASE;
-        let section = self.bar / BARS_PER_SECTION;
-        let solo = self.in_solo();
-        if in_phrase == 0 {
-            self.form = self.pick_form(layers);
-            // Each phrase starts from a new place in the register.
-            self.lead_anchor = 69 + self.rng.below(9) as i32;
+        let close = match bars[3] {
+            Bar::Play(Dev::Cadence) => Dev::NewTail,
+            _ => Dev::Cadence,
+        };
+        let ending = motif.develop(close, &mut self.rng);
+        let scale = PROGRESSIONS[h.progression].scale;
+        let home = 69 + self.rng.below(9) as i32;
+        let mut hook = Hook {
+            form,
+            ..Hook::EMPTY
+        };
+        let mut anchor = home;
+        let mut last_call = motif;
+        let loop_bars = h.bars() as usize;
+        for i in 0..loop_bars {
+            if i % 4 == 0 {
+                anchor = home;
+            }
+            let chords = [h.chord(2 * i), h.chord(2 * i + 1)];
+            match calls[i % 4] {
+                Some(m) => {
+                    anchor = melody::anchor(key, chords[0], anchor, 67, 81);
+                    hook.lines[i] = melody::realize(&m, key, chords, scale, anchor, 65, 86);
+                    last_call = m;
+                }
+                None if counter => {
+                    let m = last_call.develop(echoes[i % 4], &mut self.rng);
+                    let a = melody::anchor(key, chords[0], anchor + 7, 76, 86);
+                    hook.answers[i] = melody::realize(&m, key, chords, scale, a, 74, 91);
+                }
+                None => {}
+            }
+            if i == loop_bars - 1 {
+                let a = melody::anchor(key, chords[0], anchor, 67, 81);
+                hook.ending = melody::realize(&ending, key, chords, scale, a, 65, 86);
+            }
         }
-        if !layers.has(Layers::LEAD) {
-            return;
-        }
-        let key = self.track.key;
-        let first = self.bar as usize * 2;
-        let chords = [first, first + 1].map(|slot| self.track.harmony.chord(slot));
-        let chord = chords[0];
-        let scale = self.progression().scale;
-        let motif = self.motif[usize::from(section == 2)];
+        let top = hook
+            .lines
+            .iter()
+            .filter_map(Line::highest)
+            .max()
+            .unwrap_or(72);
+        hook.octave = if top + 12 <= 91 { 12 } else { -12 };
+        hook
+    }
 
-        if solo {
-            let i = (self.bar % BARS_PER_SECTION) as usize;
-            let heat = SOLO_HEAT[i];
-            let m = if i == BARS_PER_SECTION as usize - 1 {
-                motif.develop(Dev::Cadence, &mut self.rng)
-            } else {
-                Motif::solo(&motif, &mut self.rng, heat)
-            };
-            let target = 66 + (heat * 14.0) as i32;
-            let a = melody::anchor(key, chord, target, 64, 84);
-            self.lead_line = melody::realize(&m, key, chords, scale, a, 62, 89);
-            return;
-        }
-        match FORMS[self.form].bars[in_phrase as usize] {
-            Bar::Play(dev) => {
-                let m = motif.develop(dev, &mut self.rng);
-                let a = melody::anchor(key, chord, self.lead_anchor, 67, 81);
-                self.lead_anchor = a;
-                self.lead_line = melody::realize(&m, key, chords, scale, a, 65, 86);
-                self.last_call = m;
+    /// Decide once which of a groove's hits play (its chance hits, and the
+    /// hats the calmer moods thin out), so every pass of the loop has the
+    /// same beat.
+    fn roll_groove(&mut self, pattern: usize) -> [u32; 6] {
+        let thin = (0.45 + 0.55 * self.params.hat_density).min(1.0);
+        let mut keep = [0u32; 6];
+        for lane in Lane::ALL {
+            let text = PATTERNS[pattern].lanes[lane as usize];
+            for step in 0..32u32 {
+                let Some(h) = drums::hit(text, step / 16, step % 16) else {
+                    continue;
+                };
+                let mut chance = h.chance;
+                if matches!(lane, Lane::Hat | Lane::OpenHat | Lane::Shaker) {
+                    chance *= thin;
+                }
+                if chance >= 1.0 || self.rng.chance(chance) {
+                    keep[lane as usize] |= 1 << step;
+                }
             }
-            Bar::Rest if layers.has(Layers::COUNTER) => {
-                // Echo the call in the counter's register: as it was,
-                // upside down, or just its opening.
-                let dev = *self.rng.pick(&[Dev::Repeat, Dev::Invert, Dev::Fragment]);
-                let m = self.last_call.develop(dev, &mut self.rng);
-                let a = melody::anchor(key, chord, self.lead_anchor + 7, 76, 86);
-                self.answer_line = melody::realize(&m, key, chords, scale, a, 74, 91);
-            }
-            Bar::Rest => {}
         }
+        keep
     }
 
     /// One output frame, and the bus taps for [`render_stems`](Self::render_stems).
@@ -814,6 +962,10 @@ impl Engine {
         ];
         mix = self.lpf.process(mix);
         mix = self.comp.process(mix.map(|x| x * MASTER));
+        // The fade follows its target over about 50 ms (updates come every
+        // 256 samples).
+        self.fade += (self.fade_target - self.fade) / (0.05 * self.sr);
+        mix = mix.map(|x| x * self.fade);
 
         // Vinyl and textures sit after the master filter and the compressor,
         // so they carry on through a track transition and don't pump.
@@ -838,12 +990,37 @@ impl Engine {
     }
 
     fn update_filter(&mut self) {
-        let in_transition = self.bar == TRACK_BARS - 1 && self.step >= 8;
-        let target = if in_transition {
-            900.0
-        } else {
-            self.track.lpf_hz
+        let sec = *self.section();
+        let open = self.track.lpf_hz;
+        let closed = (open * 0.3).clamp(700.0_f32.min(open), open);
+        let into =
+            (self.bar.saturating_sub(sec.start)) as f32 + self.step as f32 / STEPS_PER_BAR as f32;
+        // Fades, linear in dB over the section.
+        let fade_db = match sec.part {
+            Part::Intro => INTRO_DB * (1.0 - into / sec.bars as f32).clamp(0.0, 1.0),
+            Part::Outro => OUTRO_DB * (into / sec.bars as f32).clamp(0.0, 1.0),
+            _ => 0.0,
         };
+        self.fade_target = db_to_gain(fade_db);
+        let mut target = match sec.part {
+            // The intro is filtered, and opens up over its last bar.
+            Part::Intro => {
+                let f = (into - (sec.bars - 1) as f32).clamp(0.0, 1.0);
+                closed * (open / closed).powf(f)
+            }
+            // The outro closes over its length.
+            Part::Outro => {
+                let f = (into / sec.bars as f32).clamp(0.0, 1.0);
+                open * (closed / open).powf(f)
+            }
+            _ => open,
+        };
+        if self.mark == Mark::Filter && self.step >= 8 {
+            target = target.min(closed);
+        }
+        if self.bar == self.last_bar() && self.step >= 8 {
+            target = target.min(900.0);
+        }
         // Smooth in the log domain (~0.3 s time constant at 256-sample updates).
         let k = 1.0 - (-256.0 / (0.3 * self.sr)).exp();
         self.lpf_current =
@@ -866,22 +1043,26 @@ impl Engine {
             0.0
         };
 
-        let is_transition_bar = self.bar == TRACK_BARS - 1;
+        let is_transition_bar = self.bar == self.last_bar();
         let layers = self.layers();
+        // A one-beat drop at the end of a section: the band stops for beat 4.
+        let dropped = self.mark == Mark::Drop && s >= 12;
 
-        if self.params.drums && !is_transition_bar {
-            self.drums(s, layers);
+        if !dropped {
+            if self.params.drums && !is_transition_bar {
+                self.drums(s, layers);
+            }
+            if layers.has(Layers::BASS) {
+                self.bass(s, layers, is_transition_bar);
+            }
+            self.chords(s, layers, swing_delay);
         }
-        if layers.has(Layers::BASS) {
-            self.bass(s, layers, is_transition_bar);
-        }
-        self.chords(s, layers, swing_delay);
         if !is_transition_bar {
             if layers.has(Layers::LEAD) {
                 self.melody(s, swing_delay);
             }
             if layers.has(Layers::COUNTER) {
-                self.counter(s, layers, swing_delay);
+                self.counter(s, swing_delay);
             }
         }
 
@@ -894,48 +1075,56 @@ impl Engine {
 
     /// Called at the first step of every bar. `self.bar` is the bar about to play.
     fn on_bar(&mut self) {
-        if self.bar >= TRACK_BARS {
+        if self.bar >= self.track.song.bars {
             self.new_track();
-        } else if self.pending_mood.is_some() && self.bar < TRACK_BARS - 1 {
+        } else if self.pending_mood.is_some() && self.bar < self.last_bar() {
             // Jump to the transition bar so a mood change happens within a bar.
-            self.bar = TRACK_BARS - 1;
+            self.bar = self.last_bar();
         }
-        if self.bar % BARS_PER_SECTION == 0 {
-            self.new_section();
-        }
-        // Half of the sections end with a snare fill (not the last bar,
-        // where the drums drop out).
-        let ends_section = self.bar % BARS_PER_SECTION == BARS_PER_SECTION - 1;
-        self.fill = if ends_section && self.bar < TRACK_BARS - 1 && self.rng.chance(0.5) {
-            Some(self.rng.below(FILLS.len()))
-        } else {
-            None
-        };
+        self.mark = Mark::None;
         self.walk = None;
-        if ends_section
-            && self.bar < TRACK_BARS - 1
-            && self.layers().has(Layers::BASS)
+        let sec = *self.section();
+        // The last bar of a section (not of the track) marks the boundary:
+        // with a fill, a one-beat drop or a filter dip.
+        if self.bar + 1 != sec.end() || self.bar >= self.last_bar() {
+            return;
+        }
+        let next = *self.track.song.at(sec.end());
+        let r = self.rng.f32();
+        self.mark = if self.params.drums && sec.layers.any(Layers::DRUMS) {
+            if r < 0.45 {
+                Mark::Fill(self.rng.below(FILLS.len()))
+            } else if r < 0.7 {
+                Mark::Drop
+            } else {
+                Mark::Filter
+            }
+        } else if r < 0.6 {
+            Mark::Filter
+        } else {
+            Mark::None
+        };
+        if self.mark != Mark::Drop
+            && sec.layers.has(Layers::BASS)
+            && next.layers.has(Layers::BASS)
             && self.rng.chance(self.params.walk_ups)
         {
-            let next = self.track.harmony.chord(((self.bar + 1) * 2) as usize);
-            let target = bassline::root(self.track.key, next);
+            let next_chord = self.chord_at(sec.end() as usize * 2);
+            let target = bassline::root(self.track.key, next_chord);
             let kind = *self.rng.pick(&WalkUp::ALL);
             let scale = self.progression().scale;
             self.walk = Some(bassline::walk_up(kind, target, self.track.key, scale));
         }
-        self.compose_bar();
     }
 
-    /// Layers playing in the current 4-bar phrase.
+    /// Layers playing in the current section.
     fn layers(&self) -> Layers {
-        let phrase = (self.bar / arrange::BARS_PER_PHRASE) as usize;
-        self.track.plan[phrase.min(PHRASES - 1)]
+        self.section().layers
     }
 
     /// Comping style for the current section (section B may differ).
     fn comp_index(&self) -> usize {
-        let section_b = self.bar / BARS_PER_SECTION == 2;
-        self.track.comp[usize::from(section_b)]
+        self.track.comp[usize::from(self.section().is_b())]
     }
 
     /// Half-bar slot of the track at this step.
@@ -944,12 +1133,12 @@ impl Engine {
     }
 
     fn current_chord(&self) -> theory::Chord {
-        self.track.harmony.chord(self.slot())
+        self.chord_at(self.slot())
     }
 
     /// True if a chord starts at step `s` of this bar.
     fn chord_starts(&self, s: u32) -> bool {
-        s % (STEPS_PER_BAR / 2) == 0 && self.track.harmony.is_onset(self.slot())
+        s % (STEPS_PER_BAR / 2) == 0 && self.onset_at(self.slot())
     }
 
     /// A drum pattern tagged for the current mood (0 if none is).
@@ -983,14 +1172,12 @@ impl Engine {
 
     /// The bass pattern of the current section.
     fn bass_pattern(&self) -> usize {
-        let section_b = self.bar / BARS_PER_SECTION == 2;
-        self.track.bass[usize::from(section_b)]
+        self.track.bass[usize::from(self.section().is_b())]
     }
 
     /// The drum pattern of the current section.
     fn groove(&self) -> usize {
-        let section_b = self.bar / BARS_PER_SECTION == 2;
-        self.track.drums[usize::from(section_b)]
+        self.track.drums[usize::from(self.section().is_b())]
     }
 
     /// A progression tagged for the mood `bit`, chosen uniformly.
@@ -1041,7 +1228,16 @@ impl Engine {
     /// Play a note on the track's instrument for `role`.
     fn play(&mut self, role: Role, note: f32, vel: f32, delay: i64, gate_s: f32, pan: f32) {
         let patch = self.track.patch[role as usize];
-        let kind = Kind::from_patch(&patch, &mut self.rng);
+        let kind = if role == Role::Pad {
+            // Pad oscillators run free from phases set per note and loop
+            // bar: stacked notes don't phase-lock, and every pass of the
+            // loop sounds the same.
+            let seed =
+                (note.to_bits() as u64) << 20 ^ (self.loop_bar() as u64) << 8 ^ self.track_count;
+            Kind::from_patch(&patch, &mut Rng::new(seed))
+        } else {
+            Kind::from_patch(&patch, &mut self.rng)
+        };
         let bus = match role {
             Role::Keys | Role::Pad => Bus::Music,
             Role::Lead | Role::Counter => Bus::Lead,
@@ -1090,8 +1286,11 @@ impl Engine {
         let feel = self.track.feel;
         let step_len = self.step_samples();
         let pattern = &PATTERNS[self.groove()];
-        // Calmer moods thin out the hats and shaker.
-        let thin = (0.45 + 0.55 * self.params.hat_density).min(1.0);
+        let b = usize::from(self.section().is_b());
+        // Bars count from the section's start, so the two-bar groove lines
+        // up with the loop.
+        let bar = self.bar - self.section().start;
+        let pos = (bar % 2) * 16 + s;
         for lane in Lane::ALL {
             let layer = match lane {
                 Lane::Kick => Layers::KICK,
@@ -1101,20 +1300,28 @@ impl Engine {
             if !layers.has(layer) {
                 continue;
             }
-            let text = match self.fill {
-                Some(f) if lane == Lane::Snare && s >= 8 => FILLS[f],
-                _ => pattern.lanes[lane as usize],
+            let fill = match self.mark {
+                Mark::Fill(f) if lane == Lane::Snare && s >= 8 => Some(FILLS[f]),
+                _ => None,
             };
-            let Some(h) = drums::hit(text, self.bar, s) else {
-                continue;
+            let h = if let Some(text) = fill {
+                // Fills keep their chance hits: they mark a moment.
+                let Some(h) = drums::hit(text, bar, s) else {
+                    continue;
+                };
+                if h.chance < 1.0 && !self.rng.chance(h.chance) {
+                    continue;
+                }
+                h
+            } else {
+                let Some(h) = drums::hit(pattern.lanes[lane as usize], bar, s) else {
+                    continue;
+                };
+                if self.track.keep[b][lane as usize] >> pos & 1 == 0 {
+                    continue;
+                }
+                h
             };
-            let mut chance = h.chance;
-            if matches!(lane, Lane::Hat | Lane::OpenHat | Lane::Shaker) {
-                chance *= thin;
-            }
-            if chance < 1.0 && !self.rng.chance(chance) {
-                continue;
-            }
             // (sound, level, gate in s, pan)
             let (kind, level, gate, pan) = match lane {
                 Lane::Kick => (synth::kick(&self.track.kit), 0.95, 0.5, 0.0),
@@ -1196,7 +1403,7 @@ impl Engine {
             let len = if grooving {
                 self.bass_room(s) as f32 * step_s * 0.92
             } else {
-                let (_, slots) = self.track.harmony.span(self.slot());
+                let (_, slots) = self.span_at(self.slot());
                 (slots as f32 * 8.0 * step_s).min(16.0 * step_s) * 0.95
             };
             // Long notes sustain more low end: play them softer so the mix
@@ -1215,8 +1422,8 @@ impl Engine {
         // The next root, if the chord changes within a beat.
         let next_slot = self.slot() + 1;
         let pos = self.bar as usize * 16 + s as usize;
-        let next = (self.track.harmony.is_onset(next_slot) && next_slot * 8 - pos <= 4)
-            .then(|| bassline::root(key, self.track.harmony.chord(next_slot)));
+        let next = (self.onset_at(next_slot) && next_slot * 8 - pos <= 4)
+            .then(|| bassline::root(key, self.chord_at(next_slot)));
         let Some((note, ghost)) =
             bassline::note(pattern[s as usize], key, chord, next, self.track.approach)
         else {
@@ -1240,7 +1447,7 @@ impl Engine {
         let mut t = s + 1;
         while t < STEPS_PER_BAR {
             let walk = self.walk.is_some_and(|w| w.iter().any(|&(st, _)| st == t));
-            let change = t == half && self.track.harmony.is_onset(self.bar as usize * 2 + 1);
+            let change = t == half && self.onset_at(self.bar as usize * 2 + 1);
             if pattern[t as usize] != b'.' || walk || change {
                 break;
             }
@@ -1255,7 +1462,7 @@ impl Engine {
         let bar_s = 4.0 * 60.0 / self.track.bpm;
         let step_s = bar_s / STEPS_PER_BAR as f32;
         // Where the current chord started, and how long it lasts.
-        let (start, len) = self.track.harmony.span(self.slot());
+        let (start, len) = self.span_at(self.slot());
         let chord_s = len as f32 * bar_s / 2.0;
 
         if chord_start && layers.has(Layers::PAD) && self.params.pad > 0.0 {
@@ -1290,7 +1497,10 @@ impl Engine {
                 if chord_start {
                     let gate = chord_s * 0.92;
                     self.strum(voicing, Pick::All, 0.32, gate, swing);
-                } else if s == 10 && layers.has(Layers::KICK) && self.rng.chance(0.3) {
+                } else if s == 10
+                    && layers.has(Layers::KICK)
+                    && self.track.restab >> self.loop_bar() & 1 == 1
+                {
                     self.strum(voicing, Pick::All, 0.22, bar_s * 0.35, swing);
                 }
             }
@@ -1339,75 +1549,46 @@ impl Engine {
         }
     }
 
-    /// A quieter, higher line on the other melodic voice. When the lead
-    /// plays, it only answers in the lead's rests (call and response).
-    fn counter(&mut self, s: u32, layers: Layers, swing: f64) {
-        let step_s = 15.0 / self.track.bpm;
-        if !self.answer_line.is_empty() {
-            // Answering the lead's call.
-            if let Some((note, len)) = self.answer_line.at(s) {
-                self.counter_prev = note;
-                let (d, v) = self.humanize(swing, 0.26, 10.0);
-                self.play(Role::Counter, note as f32, v, d, step_s * len as f32, -0.3);
-            }
+    /// The counter-melody: its answers in the hook's rests, as written.
+    fn counter(&mut self, s: u32, swing: f64) {
+        // The return's closing bar is the hook's.
+        let sec = *self.section();
+        if sec.part == Part::Return && self.bar + 1 == sec.end() && sec.layers.has(Layers::LEAD) {
             return;
         }
-        let in_phrase = (self.bar % arrange::BARS_PER_PHRASE) as usize;
-        if layers.has(Layers::LEAD)
-            && !self.in_solo()
-            && self.form >= FIRST_ANSWERING_FORM
-            && matches!(FORMS[self.form].bars[in_phrase], Bar::Play(_))
-        {
-            // Listening while the lead makes its call.
+        let Some((note, len)) = self.track.hook.answers[self.loop_bar()].at(s) else {
             return;
-        }
-        let slot = (s / 2) as usize;
-        if s % 2 != 0 || !self.counter_rhythm[slot] {
-            return;
-        }
-        if self.lead_line.at(s).is_some() || self.lead_line.at(s + 1).is_some() {
-            return;
-        }
-        let key = self.track.key;
-        let chord = self.current_chord();
-        let (lo, hi) = (74, 91);
-        let note = match theory::next_chord_tone(
-            key,
-            chord,
-            self.counter_prev,
-            self.counter_dir,
-            lo,
-            hi,
-        ) {
-            Some(n) => n,
-            None => {
-                // Reached the edge of the range: turn around.
-                self.counter_dir = -self.counter_dir;
-                theory::next_chord_tone(key, chord, self.counter_prev, self.counter_dir, lo, hi)
-                    .unwrap_or(self.counter_prev)
-            }
         };
-        // Now and then turn around early, so the line doesn't just run scales.
-        if self.rng.chance(0.2) {
-            self.counter_dir = -self.counter_dir;
-        }
-        self.counter_prev = note;
-
-        let gate = step_s * *self.rng.pick(&[2.0, 3.0, 4.0]);
-        let (d, v) = self.humanize(swing, 0.24, 10.0);
-        self.play(Role::Counter, note as f32, v, d, gate, -0.3);
+        let step_s = 15.0 / self.track.bpm;
+        let (d, v) = self.humanize(swing, 0.26, 10.0);
+        #[cfg(test)]
+        self.note_log.push((Role::Counter, self.bar, s, note));
+        self.play(Role::Counter, note as f32, v, d, step_s * len as f32, -0.3);
     }
 
+    /// The hook, as written: the same pitches on every pass of the loop. The
+    /// return ends on its closing variant, and some sections play it an
+    /// octave away.
     fn melody(&mut self, s: u32, swing: f64) {
-        let Some((note, len)) = self.lead_line.at(s) else {
+        let sec = *self.section();
+        let hook = &self.track.hook;
+        let line = if sec.part == Part::Return && self.bar + 1 == sec.end() {
+            hook.ending
+        } else {
+            hook.lines[self.loop_bar()]
+        };
+        let shift = if sec.hook_octave { hook.octave } else { 0 };
+        let Some((note, len)) = line.at(s) else {
             return;
         };
+        let note = note + shift;
         let step_s = 15.0 / self.track.bpm;
-        // Slightly legato, with a small accent on the beat; solos lean in.
+        // Slightly legato, with a small accent on the beat.
         let gate = step_s * (len as f32 + 0.3);
-        let base = if self.in_solo() { 0.42 } else { 0.38 };
         let accent = if s % 4 == 0 { 0.04 } else { 0.0 };
-        let (d, v) = self.humanize(swing, base + accent, 10.0);
+        let (d, v) = self.humanize(swing, 0.38 + accent, 10.0);
+        #[cfg(test)]
+        self.note_log.push((Role::Lead, self.bar, s, note));
         self.play(Role::Lead, note as f32, v, d, gate, 0.15);
     }
 }
@@ -1644,6 +1825,136 @@ mod tests {
                     1.0
                 };
             assert!((20.0 * (rms * b.gain / want).log10()).abs() < 0.01);
+        }
+    }
+
+    /// Play the first track of `mood` from `seed` through and return the
+    /// engine (its logs hold the track).
+    fn first_track(mood: Mood, seed: u64) -> Engine {
+        let mut e = Engine::new(8_000.0, seed, mood);
+        let mut buf = vec![0.0; 256];
+        while e.status().track == 1 {
+            e.render(&mut buf);
+        }
+        e
+    }
+
+    /// The lead notes of `bar` as (step, note).
+    fn lead_bar(e: &Engine, role: Role, bar: u32) -> Vec<(u32, i32)> {
+        e.note_log
+            .iter()
+            .filter(|n| n.0 == role && n.1 == bar)
+            .map(|n| (n.2, n.3))
+            .collect()
+    }
+
+    #[test]
+    fn the_hook_repeats_as_written() {
+        let mut checked = 0;
+        for mood in [Mood::Focus, Mood::Work, Mood::Energize, Mood::Relax] {
+            for seed in 1..4 {
+                let first = Engine::new(8_000.0, seed, mood);
+                let song = first.track.song;
+                let loop_bars = first.track.harmony[0].bars();
+                let e = first_track(mood, seed);
+                for sec in song.sections() {
+                    if !matches!(sec.part, Part::Hook | Part::Return) || sec.bars < 8 {
+                        continue;
+                    }
+                    // Bars 1–4 and 5–8 of the section (or 1–8 and 9–16 of
+                    // an 8-bar loop) play the same pitches, the closing bar
+                    // of the return aside.
+                    let passes = sec.bars / loop_bars;
+                    for pass in 1..passes {
+                        for i in 0..loop_bars {
+                            let a = sec.start + i;
+                            let b = sec.start + pass * loop_bars + i;
+                            if sec.part == Part::Return && b + 1 == sec.end() {
+                                continue;
+                            }
+                            assert_eq!(
+                                lead_bar(&e, Role::Lead, a),
+                                lead_bar(&e, Role::Lead, b),
+                                "{mood:?} seed {seed}: bar {a} vs {b}"
+                            );
+                            checked += 1;
+                        }
+                    }
+                    let notes: usize = (sec.start..sec.end())
+                        .map(|b| lead_bar(&e, Role::Lead, b).len())
+                        .sum();
+                    assert!(notes > 0, "{mood:?} seed {seed}: silent {sec:?}");
+                }
+            }
+        }
+        assert!(checked > 50, "{checked}");
+    }
+
+    #[test]
+    fn the_counter_answers_only_in_the_hooks_rests() {
+        let mut answered = 0;
+        for seed in 1..12 {
+            let e = first_track(Mood::Work, seed);
+            let leads: Vec<u32> = e
+                .note_log
+                .iter()
+                .filter(|n| n.0 == Role::Lead)
+                .map(|n| n.1)
+                .collect();
+            for n in e.note_log.iter().filter(|n| n.0 == Role::Counter) {
+                assert!(
+                    !leads.contains(&n.1),
+                    "seed {seed}: counter over the hook in bar {}",
+                    n.1
+                );
+                answered += 1;
+            }
+        }
+        assert!(answered > 0);
+    }
+
+    #[test]
+    fn the_groove_loops_and_the_breakdown_drops_it() {
+        for (mood, seed) in [(Mood::Focus, 2), (Mood::Work, 4), (Mood::Energize, 6)] {
+            let song = Engine::new(22_050.0, seed, mood).track.song;
+            let (_, hits) = first_track_hits(mood, seed);
+            let bar_hits = |bar: u32| -> Vec<(Lane, u32)> {
+                hits.iter()
+                    .filter(|h| h.1 == bar)
+                    .map(|h| (h.0, h.2))
+                    .collect()
+            };
+            for sec in song.sections() {
+                let drums = (sec.start..sec.end()).any(|b| !bar_hits(b).is_empty());
+                match sec.part {
+                    Part::Breakdown | Part::Intro | Part::Outro => {
+                        assert!(!drums, "{mood:?}: drums in the {:?}", sec.part)
+                    }
+                    Part::Groove | Part::Hook | Part::Return => {
+                        assert!(drums, "{mood:?}: no drums in the {:?}", sec.part);
+                        // Every two bars the same hits, the section's last
+                        // bar (fills, drops) aside.
+                        for b in sec.start + 2..sec.end() - 1 {
+                            assert_eq!(bar_hits(b), bar_hits(b - 2), "{mood:?} bar {b}");
+                        }
+                    }
+                    Part::B => {}
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tracks_last_two_to_three_minutes() {
+        for mood in Mood::ALL {
+            for seed in 0..20 {
+                let e = Engine::new(8_000.0, seed, mood);
+                let secs = e.track.song.bars as f32 * 240.0 / e.track.bpm;
+                assert!(
+                    (110.0..=200.0).contains(&secs),
+                    "{mood:?} seed {seed}: {secs} s"
+                );
+            }
         }
     }
 
