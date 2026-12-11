@@ -22,4 +22,6 @@ dioxus = { version = "0.7.2", default-features = false, features = ["macro", "ht
 cpal = "0.18"
 rtrb = "0.4.1"
 futures-channel = "0.3"
+# Media keys and MPRIS (Linux, over zbus), SMTC and Now Playing elsewhere.
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }

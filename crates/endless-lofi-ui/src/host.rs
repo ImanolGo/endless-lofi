@@ -5,6 +5,8 @@ use std::pin::Pin;
 use std::rc::Rc;
 
 use endless_lofi_core::{Command, Mood};
+
+use crate::status::Status;
 use futures_channel::mpsc::UnboundedSender;
 
 /// A future that runs on the UI thread.
@@ -18,10 +20,17 @@ pub type Started = Later<Result<Rc<dyn Sound>, String>>;
 pub enum Event {
     /// The engine's status, as `endless_lofi_wasm::write_status` writes it.
     Status(String),
-    /// Media keys, headset buttons and lock-screen controls.
+    /// Media keys, headset buttons, lock-screen controls and tray menus.
     MediaPlay,
     MediaPause,
+    MediaToggle,
     MediaNext,
+    /// A mood picked outside the screen (a tray menu).
+    Mood(Mood),
+    /// Bring the window forward (`Host::raise`).
+    Raise,
+    /// Leave the app (`Host::quit`), from a tray or the desktop.
+    Quit,
     /// A key pressed outside form fields (`Host::keys_from_page`).
     Key(String),
     /// The page or window was hidden (`true`) or shown again.
@@ -58,8 +67,13 @@ pub trait Host {
     /// Share the link; the answer is a short notice, or empty for none.
     fn share(&self, fragment: &str) -> Later<&'static str>;
     fn sleep_ms(&self, ms: u32) -> Later<()>;
-    /// What plays, for media controls or the window title.
-    fn now_playing(&self, title: &str, detail: &str, playing: bool);
+    /// What plays, for media controls, a tray or the window title. Called
+    /// when the track, the mood or playing changes.
+    fn now_playing(&self, status: &Status);
+    /// Show and focus the window, where there is one.
+    fn raise(&self) {}
+    /// Leave the app, where an app can.
+    fn quit(&self) {}
     /// Start sending events from outside the screen (media keys, page
     /// visibility, keys). Called once.
     fn listen(&self, events: UnboundedSender<Event>);

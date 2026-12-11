@@ -36,7 +36,7 @@ cargo xtask web                                  # build the web app into target
 cargo xtask web serve                            # build it and serve it at http://localhost:8080
 ```
 
-On Linux, the desktop apps need `libasound2-dev`, and the window (`endless-lofi-gui`) also needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and `libxdo-dev` (Arch: `webkit2gtk-4.1`, `gtk3`, `xdotool`).
+On Linux, the desktop apps need `libasound2-dev`, and the window (`endless-lofi-gui`) also needs `libwebkit2gtk-4.1-dev`, `libgtk-3-dev` and `libxdo-dev` (Arch: `webkit2gtk-4.1`, `gtk3`, `xdotool`). The tray icon loads `libayatana-appindicator3` at run time; without it the window runs with no tray. The tray menu and MPRIS can be driven over D-Bus for testing (`busctl --user`, `com.canonical.dbusmenu` `Event … clicked`; `org.mpris.MediaPlayer2.endless_lofi`).
 
 ## Hard rules
 
@@ -83,7 +83,7 @@ On Linux, the desktop apps need `libasound2-dev`, and the window (`endless-lofi-
 | `crates/endless-lofi-wasm` | The engine for the web: a C ABI (`lofi_new`, `lofi_render`, `lofi_apply`, `lofi_status`, and `lofi_keys_buffer`/`lofi_keys_step` for the instruments fetched after start) built to `engine.wasm`, with no imports, for the AudioWorklet. It embeds only the drums. The status is JSON written into a preallocated buffer |
 | `crates/endless-lofi-ui` | The one screen in Dioxus, shared by the web and desktop apps (`app.rs`: the screen; `scene.rs`: the pixel-art room; `link.rs`: the link of mood, seed and textures; `status.rs`: the status JSON; `style.css`). Everything platform-specific goes through the `Host` trait (`host.rs`): starting the sound, timers, keeping the link, sharing, media controls |
 | `apps/endless-lofi-web` | The web app: the shared screen on the browser's `Host` (`host.rs`; `audio.rs`: the audio graph and media element; `web.rs`: browser helpers). `static/`: `worklet.js`, `sw.js`, the page, the manifest and icons. Built by `cargo xtask web` |
-| `apps/endless-lofi-gui` | The desktop window: the shared screen in a Dioxus desktop webview, on the desktop's `Host` (`host.rs`: the link in a settings file, share by copying the web link, the window title); `sound.rs`: the engine on a cpal thread, status JSON written off the audio thread |
+| `apps/endless-lofi-gui` | The desktop window: the shared screen in a Dioxus desktop webview, on the desktop's `Host` (`host.rs`: the link in a settings file, share by copying the web link, the window title); `sound.rs`: the engine on a cpal thread, status JSON written off the audio thread; `tray.rs`: the tray icon and menu (with a tray, closing the window keeps the music); `media.rs`: media keys and MPRIS / Now Playing through `souvlaki` (zbus, no libdbus). Tray clicks arrive through `use_muda_event_handler`, not the tray hook: muda keeps the first event handler set, and Dioxus sets the menu bar's first |
 | `apps/endless-lofi-desktop` | cpal terminal player; `Command`s go to the audio thread and `Status` comes back over lock-free `rtrb` queues. `--json` turns it into a pipe for scripts and plugins: commands on stdin, the web app's status JSON (plus `ok` and `error` events) on stdout |
 | `crates/endless-lofi-core/examples/render_wav.rs` | Render a mood to a WAV file and print the timeline (tracks, sections, kits, feel); `ENDLESS_LOFI_808=1` plays the 808 voices |
 | `tools/analysis` | Python scripts behind `docs/RESEARCH.md` (development only) |

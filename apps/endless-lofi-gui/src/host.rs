@@ -1,17 +1,23 @@
 //! The desktop as the screen's `Host`: sound from `sound.rs`, the link
 //! kept in a small settings file, sharing by copying the web app's link,
-//! and what plays in the window title.
+//! and what plays in the window title, the tray (`tray.rs`) and the
+//! desktop's media controls (`media.rs`).
 
 use std::cell::RefCell;
 use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+use dioxus::desktop::trayicon::menu::MenuId;
+use dioxus::desktop::WindowCloseBehaviour;
 use endless_lofi_core::Mood;
+use endless_lofi_ui::status::Status;
 use endless_lofi_ui::{Event, Host, Later, Sound, Started};
 use futures_channel::mpsc::UnboundedSender;
 
-use crate::sound;
+use crate::media::Media;
+use crate::tray::{Pick, Tray};
+use crate::{sound, ICON};
 
 /// Where the web app lives: shared links open there.
 const WEB_APP: &str = "https://imanolgo.github.io/endless-lofi/";
@@ -20,6 +26,26 @@ const WEB_APP: &str = "https://imanolgo.github.io/endless-lofi/";
 pub struct DesktopHost {
     /// Kept open: on X11 the copied text lasts as long as its owner.
     clipboard: RefCell<Option<arboard::Clipboard>>,
+    tray: RefCell<Option<Tray>>,
+    media: RefCell<Option<Media>>,
+    /// To the screen: menu picks become its events.
+    events: RefCell<Option<UnboundedSender<Event>>>,
+}
+
+impl DesktopHost {
+    /// A tray menu entry was picked.
+    pub fn menu_event(&self, id: &MenuId) {
+        let pick = self.tray.borrow().as_ref().and_then(|t| t.pick(id));
+        match pick {
+            Some(Pick::Quit) => self.quit(),
+            Some(Pick::Event(e)) => {
+                if let Some(tx) = self.events.borrow().as_ref() {
+                    let _ = tx.unbounded_send(e);
+                }
+            }
+            None => {}
+        }
+    }
 }
 
 impl Host for DesktopHost {
@@ -49,6 +75,14 @@ impl Host for DesktopHost {
     }
 
     fn save_link(&self, fragment: &str) {
+        let mood = fragment
+            .trim_start_matches('#')
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("mood="))
+            .and_then(Mood::from_name);
+        if let (Some(t), Some(m)) = (self.tray.borrow().as_ref(), mood) {
+            t.choose(m);
+        }
         if let Some(f) = settings_file() {
             if let Some(dir) = f.parent() {
                 let _ = std::fs::create_dir_all(dir);
@@ -81,16 +115,50 @@ impl Host for DesktopHost {
         })
     }
 
-    fn now_playing(&self, title: &str, _detail: &str, playing: bool) {
-        let title = if playing {
-            format!("{title} · endless-lofi")
+    fn now_playing(&self, st: &Status) {
+        let title = if st.playing {
+            format!("{} · endless-lofi", st.title())
         } else {
             "endless-lofi".to_string()
         };
         dioxus::desktop::window().set_title(&title);
+        if let Some(t) = self.tray.borrow().as_ref() {
+            t.show(st);
+        }
+        if let Some(m) = self.media.borrow_mut().as_mut() {
+            m.show(st);
+        }
     }
 
-    fn listen(&self, _events: UnboundedSender<Event>) {}
+    fn listen(&self, events: UnboundedSender<Event>) {
+        *self.media.borrow_mut() = Media::new(events.clone());
+        *self.events.borrow_mut() = Some(events);
+        let tray = dioxus::desktop::icon_from_memory(ICON)
+            .map_err(|e| e.to_string())
+            .and_then(Tray::new);
+        match tray {
+            Ok(t) => {
+                // With a tray, closing the window keeps the music; quit
+                // from the tray. Without one, closing quits.
+                dioxus::desktop::window().set_close_behavior(WindowCloseBehaviour::WindowHides);
+                *self.tray.borrow_mut() = Some(t);
+            }
+            Err(e) => eprintln!("endless-lofi: no tray icon ({e})"),
+        }
+    }
+
+    fn raise(&self) {
+        let w = dioxus::desktop::window();
+        w.set_visible(true);
+        w.set_minimized(false);
+        w.set_focus();
+    }
+
+    fn quit(&self) {
+        // The link is saved on every change, and the audio stream needs
+        // no goodbye.
+        std::process::exit(0);
+    }
 
     fn keys_from_page(&self) -> bool {
         false
