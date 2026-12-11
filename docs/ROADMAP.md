@@ -6,7 +6,7 @@
 
 **Still open in Phase 0:** the listening pass on every mood, which decides the exit criterion. S6 (harmony tables) was dropped: its dataset is non-commercial. Every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
 
-**Next:** tuning from the listening pass. Testing the Android app on a real phone and the web app on phones (Android Chrome, iOS Safari) is open.
+**Next: round 2** ([PLAN2.md](PLAN2.md), evidence in [RESEARCH2.md](RESEARCH2.md)). Measured against 40 reference tracks, the engine is now right in level, punch and loop, and still nearly mono, too bright above 5 kHz, static in timbre and the same shape every track. Round 2 starts with the audit columns (T0), then dark keys and shaped noise (M1), played chords and phrases (P1), width (M2), glue (M3), variety (V1) and a hook that develops (C1). The screen gets a scene renderer and new scenes alongside. Testing the Android app on a real phone and the web app on phones (Android Chrome, iOS Safari) is open.
 
 ## Phase 0: sound and core (desktop)
 
@@ -67,6 +67,55 @@
 - [x] Desktop app (#9): the same screen in a window (#39), tray icon and media keys (#40: MPRIS on Linux, Now Playing on macOS; SMTC on Windows not done). No packages: install with `cargo install --locked --path apps/endless-lofi-gui` (and `apps/endless-lofi-desktop` for the terminal player)
 - [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal. The shared screen in a WebView and the engine on AAudio; a Media3 session service for background play, the notification, lock-screen and headset controls, audio focus and becoming-noisy. Left: a test on a real phone
 - [x] README rewrite with a web demo link and a short video (#11, PLAN section 6): demo links per mood, a 27 s video of four moods with a GIF fallback (`tools/demo/make_demo.py` remakes both), platform table, library quick start, review by listening
+
+## Round 2: sound depth, variety and scenes ([PLAN2.md](PLAN2.md))
+
+Sound steps go one at a time and wait for the owner's ears; screen and tool steps can run alongside. The order is in PLAN2.md section 6.
+
+**Tools:**
+- [ ] T0: the round-2 columns in `cargo xtask audit` (width per band, pump, flux, noise floor, octave bands) with target bands per mood, and `cargo xtask variety`
+
+**Mix and tone:**
+- [ ] M1 dark keys, shaped noise: a low-pass per melodic instrument, textures filtered like tape and vinyl and moved inside the master filter, velocity to brightness
+- [ ] M2 width: chorus, stereo tremolo, wider placement, azimuth drift; lows stay mono
+- [ ] M3 glue: one compressor for the whole beat with the noise inside, noise that follows the drums, parallel drum crush
+- [ ] M4 tape and vinyl: emphasis around an asymmetric clip, head bump, 1/f wow, wear, three-layer crackle, tape stops and needle drops, bass harmonics
+- [ ] M5 space: a plate reverb, a long diffuse one for sleep, a tape echo send, a snare room
+
+**Performance:**
+- [ ] P1 played chords and phrases: voiced velocities, the melody ahead of the chord, rolls, phrase arches, a laid-back hook, 1/f drift shared by the band
+- [ ] P2 articulation: note lengths, bass ghosts and slides, grace notes, scoops, vibrato
+
+**Composition:**
+- [ ] C1 a hook that develops: variation operators, sentence and period forms, one change per pass, note-by-note build and take-down
+- [ ] C2 counter-voices: a counterpoint filter, guide-tone lines, line clichés, a pad top line
+- [ ] C3 forms: six to eight song forms, loop lengths of 4, 6+2 and 8 bars, section devices
+- [ ] C4 harmony colour: neo-soul voicings, side-slips, a reharmonised last pass, royal-road and vamp progressions
+- [ ] C5 sleep as its own music: loops of unequal length, a real sub, slow attacks, long reverb
+- [ ] C6 texture layers and chops: a 3-bar or 5-beat layer, ostinato cells, stutters and reverse swells
+
+**Variety:**
+- [ ] V1 pools and memory: re-weighted instrument pools, a no-repeat memory, per-track sound draws (replaces "a longer no-repeat memory" below)
+- [ ] V2 a session with a shape: a drifting state, an energy arc, related keys between tracks (replaces "session-level style drift" below)
+
+**Instruments and samples:**
+- [ ] I1 modal mallets (marimba, kalimba, glockenspiel, celesta, music box) and a pickup e-piano
+- [ ] I2 pads: Juno-style, tape flutes and strings, a vowel pad, a frozen pad
+- [ ] I3 QOA-compressed kits, then a Rhodes Mark II, a jazz guitar, an electric bass, a kalimba, two more drum kits, percussion, a rare sax or trumpet lead
+- [ ] I4 recorded textures from Freesound CC0 (replaces the texture library item below), with new kinds: café, fire, night, ocean, train
+
+**Learned, offline (optional; each must win a blind A/B):**
+- [ ] L1 sound-matched preset tables for the synth voices
+- [ ] L2 a DDSP-style timbre model for leads (prototype)
+- [ ] L3 a drum-hit generator: a VAE over a parametric drum, against a layering baseline (prototype)
+
+**The screen:**
+- [x] U0 a new icon: a loop of tape as an infinity sign (`tools/icon.py`), with maskable, monochrome and favicon versions
+- [ ] U1 a scene renderer: an indexed framebuffer in Rust on one canvas, 10 to 12 frames per second, palette cycling
+- [ ] U2 the room, alive: window parallax, sky by the clock, the texture sliders made visible
+- [ ] U3 zen mode and keyboard shortcuts
+- [ ] U4–U6 scenes: night train, beach at night, rooftop at dusk; a scene picker
+- [ ] U7 a companion, rare events, the now-playing line as a cassette label
 
 ## Phase 2: samples, variety and polish
 
