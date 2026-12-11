@@ -48,7 +48,7 @@
 - [ ] S2 groove, second half: per-instrument timing and velocity tables from the Groove MIDI Dataset (`cargo xtask groove`; PLAN order #12)
 - [x] S3 sampler and drum kits (#24): `SampleBank` in the core (velocity layers, round robins, level-matched to the synth voices); `endless-lofi-assets` with three embedded CC0 kits from Karoryfer (1.25 MB); `cargo xtask assets`; the 808 kit stays for energize and A/B
 - [x] S4 loop-first composer (#25): one 4- or 8-bar loop per track with a hook written once, arranged as intro → groove → hook → (B) → breakdown → return → outro over 130–170 s; fades, filter moves, fills and drops at section ends
-- [ ] S5 melodic samples, one instrument per PR with a blind A/B against its synth: electric piano (sampled Wurlitzer, waiting for the listening pass), then upright or felt piano, upright bass, vibraphone and nylon guitar (PLAN order #8)
+- [ ] S5 melodic samples, one instrument per PR with a blind A/B against its synth: electric piano (sampled Wurlitzer, #30), upright piano (VCSL, waiting for the listening pass), then upright bass, vibraphone and nylon guitar (PLAN order #8). Then load instruments on the web after the engine starts, to keep the first download under 8 MB
 - [ ] S6 harmony tables from Chordonomicon (optional; PLAN order #12)
 - [ ] Listening pass on every mood; tune levels and timbres
 

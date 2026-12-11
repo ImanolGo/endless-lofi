@@ -62,12 +62,15 @@ Three drum kits (kick, snare, rim, closed and open hat; 2 velocity layers for ki
 - **Format:** a small in-house one (`LOFIKIT1`: a header, then 16-bit mono PCM per round robin), so `endless-lofi-assets` needs no decoder dependency. The source FLAC and WAV files are decoded only by the xtask (`claxon`, `hound`).
 - **Treatment** (offline, in the xtask): mics mixed, pitched down 2 to 4 semitones by resampling, trimmed to the onset, low-passed at 5 to 6 kHz for hats, tape-saturated, a 1.5 ms softened attack, a fade-out, and quantized to 12 bits at 26.04 kHz (the SP-1200's rate).
 
-One sampled instrument (PLAN.md S5, step 1): Greg Sullivan's **Wurlitzer EP200** (CC BY 3.0, SFZ mapping by kinwie), standing in for the synthesized e-piano on most tracks that use one (`MoodParams::sampled_keys`). 2.2 MB in `crates/endless-lofi-assets/data/keys.lofikit`, embedded.
+Two sampled instruments (PLAN.md S5, steps 1 and 2), both standing in for the synthesized e-piano on most tracks that use one (`MoodParams::sampled_keys`); each such track picks one of them. 6.3 MB in `crates/endless-lofi-assets/data/keys.lofikit`, embedded.
 
-- **Mapping:** the xtask reads the source's SFZ file (a subset: groups by `lovel`, regions with key range, key centre, `tune` and `volume`, `#define` and `default_path`). The mp and f layers are kept (24 zones, about every third to sixth key); velocities below the f layer play mp.
+- Greg Sullivan's **Wurlitzer EP200** (CC BY 3.0, SFZ mapping by kinwie): 24 zones, 24 kHz, 3.5 s notes, 2.2 MB.
+- The **Knight upright piano** from VCSL (CC0, recorded by Simon Dalzell): 32 zones, 22.05 kHz, 3 s notes, 4.1 MB. VCSL has no SFZ file for it, so the manifest maps it with a file-name pattern (note and velocity layer). Its recordings are 4–6 dB uneven from note to note; the xtask moves each 80% of the way to a straight line of level against key per layer (`even`), keeping the treble's natural fall.
+
+- **Mapping:** the xtask reads the source's SFZ file (a subset: groups by `lovel`, regions with key range, key centre, `tune` and `volume`, `#define` and `default_path`), or builds zones from a file-name pattern, each recorded key playing up to halfway to its neighbours. For the Wurlitzer the mp and f layers are kept (24 zones, about every third to sixth key); velocities below the f layer play mp.
 - **Format:** `LOFIINS1`, next to `LOFIKIT1`: the instrument, its layers, 16-bit mono recordings and its zones (key range, layer, root in cents, level).
-- **Treatment:** resampled to 24 kHz, trimmed to the onset, cut to 3.5 s with a 1 s fade, scaled as a whole (so the layers keep their levels) and gently tape-saturated.
-- **Playback** (core): the zone nearest the key in the velocity's layer, repitched by resampling with up to ±4 cents of drift per note, a 90 ms damper release, and one gain per instrument that matches it to the synthesized e-piano around middle C.
+- **Treatment:** resampled, trimmed to the onset, cut to length with a 1 s fade, scaled as a whole (so the layers keep their levels) and gently tape-saturated.
+- **Playback** (core): the zone nearest the key in the velocity's layer, repitched by resampling with up to ±4 cents of drift per note, a damper release (90 ms Wurlitzer, 150 ms piano), and one gain per velocity layer that matches notes around middle C at the layer's middle velocity to the synthesized e-piano: velocity sets the level as on the synth, and the layer the timbre.
 
 Earlier candidates that were not used: Sonic Pi's bundled samples (CC0, from Freesound) are a good source of single hits, but have no round robins.
 
