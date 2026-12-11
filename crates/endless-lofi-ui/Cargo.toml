@@ -1,0 +1,20 @@
+[package]
+name = "endless-lofi-ui"
+description = "The endless-lofi screen in Dioxus, shared by the web and desktop apps; each supplies a `Host` for sound and platform services."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+endless-lofi-core = { path = "../endless-lofi-core" }
+dioxus = { version = "0.7.2", default-features = false, features = ["macro", "html", "signals", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false }
+
+[dev-dependencies]
+endless-lofi-wasm = { path = "../endless-lofi-wasm" }

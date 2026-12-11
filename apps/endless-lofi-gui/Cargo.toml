@@ -1,0 +1,25 @@
+[package]
+name = "endless-lofi-gui"
+description = "endless-lofi in a desktop window: the shared Dioxus screen, the engine on a cpal audio thread."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[[bin]]
+name = "endless-lofi-gui"
+path = "src/main.rs"
+
+[dependencies]
+endless-lofi-core = { path = "../../crates/endless-lofi-core" }
+endless-lofi-assets = { path = "../../crates/endless-lofi-assets", features = ["engine"] }
+endless-lofi-ui = { path = "../../crates/endless-lofi-ui" }
+# For `write_status`: the same status JSON the web worklet posts.
+endless-lofi-wasm = { path = "../../crates/endless-lofi-wasm" }
+dioxus = { version = "0.7.2", default-features = false, features = ["macro", "html", "signals", "hooks", "desktop", "launch"] }
+cpal = "0.18"
+rtrb = "0.4.1"
+futures-channel = "0.3"
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }

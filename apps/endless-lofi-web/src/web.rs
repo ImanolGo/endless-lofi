@@ -8,20 +8,7 @@ use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 use wasm_bindgen_futures::JsFuture;
 
-/// What arrives from outside the UI's own buttons.
-#[derive(Clone, Debug)]
-pub enum Event {
-    /// Status JSON from the worklet.
-    Status(String),
-    /// Media keys, headset buttons and lock-screen controls.
-    MediaPlay,
-    MediaPause,
-    MediaNext,
-    /// A key pressed anywhere on the page but in a form field.
-    Key(String),
-    /// The page was hidden (`true`) or shown again.
-    Hidden(bool),
-}
+pub use endless_lofi_ui::Event;
 
 fn window() -> Option<web_sys::Window> {
     web_sys::window()
