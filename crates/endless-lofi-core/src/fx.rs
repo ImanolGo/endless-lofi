@@ -539,6 +539,11 @@ pub struct Vinyl {
 }
 
 impl Vinyl {
+    /// Restart the noise from `seed` (no allocation).
+    pub fn reseed(&mut self, seed: u64) {
+        self.rng = Rng::new(seed);
+    }
+
     pub fn new(seed: u64) -> Self {
         Self {
             rng: Rng::new(seed),
@@ -638,6 +643,13 @@ impl Ambience {
     /// −30 dBFS RMS, room tone around −40 and tape hiss around −44, well
     /// under the music (≈ −14 dBFS). See `ambience_levels` test.
     const SCALE: [f32; 3] = [0.126, 0.0157, 0.034];
+
+    /// Restart the noise and the texture choices from `seed`, as `new`
+    /// would; levels and user settings carry over (no allocation).
+    pub fn reseed(&mut self, seed: u64) {
+        self.rng = Rng::new(seed);
+        self.choice_rng = Rng::new(seed ^ 0xC401_CE00);
+    }
 
     pub fn new(seed: u64) -> Self {
         Self {

@@ -7,6 +7,7 @@
 
 use crate::arrange::{self, Comp, Layers, Pick, COMPS};
 use crate::bassline::{self, Approach, WalkUp, WALK_NOTES};
+use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS};
 use crate::fx::{
     drive, Ambience, Biquad, Compressor, Crunch, Delay, Ducker, Limiter, Lowpass, Reverb, Texture,
@@ -133,6 +134,20 @@ pub struct Status {
     /// Bars in the loop (4 or 8), and in the whole track.
     pub loop_bars: u32,
     pub bars: u32,
+    /// False once paused (or a sleep timer has run out).
+    pub playing: bool,
+    /// The seed the current run of tracks comes from: with `mood` and
+    /// `track`, enough to find this track again.
+    pub seed: u64,
+    /// Output volume (0..1).
+    pub volume: f32,
+    /// Seconds played: in this session (pauses excluded), and in this track.
+    pub elapsed_s: f32,
+    pub track_elapsed_s: f32,
+    /// Seconds until the sleep timer pauses playback, if one is set.
+    pub sleep_remaining_s: Option<f32>,
+    /// Output level (RMS over ~100 ms, linear 0..1), for visuals.
+    pub rms: f32,
 }
 
 struct Track {
@@ -182,6 +197,20 @@ struct Track {
 struct Stems {
     music: [f32; 2],
     drums: [f32; 2],
+}
+
+impl Stems {
+    const SILENT: Stems = Stems {
+        music: [0.0; 2],
+        drums: [0.0; 2],
+    };
+}
+
+/// A running sleep timer, counted in frames.
+#[derive(Clone, Copy, Debug)]
+struct Sleep {
+    remaining: f32,
+    fade: f32,
 }
 
 /// The track's hook, written once over the loop: a line per loop bar
@@ -234,6 +263,22 @@ pub struct Engine {
     mood: Mood,
     params: MoodParams,
     pending_mood: Option<Mood>,
+    /// Requested by `Command::Skip` and `Command::SetSeed`: leave the
+    /// track at the next bar, and start over from a new seed.
+    skip: bool,
+    pending_seed: Option<u64>,
+    seed: u64,
+    /// Transport (`Play`/`Pause` fade), sleep timer and output volume.
+    playing: bool,
+    transport: f32,
+    sleep: Option<Sleep>,
+    volume: f32,
+    volume_target: f32,
+    /// Output power, smoothed over ~100 ms, for `Status::rms`.
+    meter: f32,
+    /// Frames played in the session and in the current track.
+    frames_played: u64,
+    track_frames: u64,
     track: Track,
     track_count: u64,
     recent_progs: [usize; 4],
@@ -295,6 +340,17 @@ impl Engine {
             mood,
             params,
             pending_mood: None,
+            skip: false,
+            pending_seed: None,
+            seed,
+            playing: true,
+            transport: 1.0,
+            sleep: None,
+            volume: 1.0,
+            volume_target: 1.0,
+            meter: 0.0,
+            frames_played: 0,
+            track_frames: 0,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -357,6 +413,35 @@ impl Engine {
         e.track.key = e.rng.below(12) as i32;
         e.new_track();
         e
+    }
+
+    /// Apply a control command (see `control::Command`). Real-time safe:
+    /// call it from the audio thread, between `render` calls.
+    pub fn apply(&mut self, command: Command) {
+        match command {
+            Command::Play => self.playing = true,
+            Command::Pause => self.playing = false,
+            Command::SetMood(m) => self.set_mood(m),
+            Command::SetTexture(t, level) => self.set_texture(t, level),
+            Command::Skip => self.skip = true,
+            Command::SetSeed(seed) => self.pending_seed = Some(seed),
+            Command::SleepTimer {
+                seconds,
+                fade_seconds,
+            } => {
+                self.sleep = (seconds > 0.0).then(|| Sleep {
+                    remaining: seconds * self.sr,
+                    fade: fade_seconds.clamp(0.0, seconds) * self.sr,
+                });
+            }
+            Command::SetVolume(v) => {
+                self.volume_target = if v.is_finite() {
+                    v.clamp(0.0, 1.0)
+                } else {
+                    1.0
+                }
+            }
+        }
     }
 
     /// Set a background texture's level: `Some(level)` pins it (0 = off,
@@ -463,6 +548,13 @@ impl Engine {
             section: self.track.song.index(self.bar) as u32,
             loop_bars: self.track.harmony[0].bars(),
             bars: self.track.song.bars,
+            playing: self.playing,
+            seed: self.seed,
+            volume: self.volume_target,
+            elapsed_s: self.frames_played as f32 / self.sr,
+            track_elapsed_s: self.track_frames as f32 / self.sr,
+            sleep_remaining_s: self.sleep.map(|s| s.remaining / self.sr),
+            rms: self.meter.sqrt(),
         }
     }
 
@@ -474,7 +566,7 @@ impl Engine {
     /// Real-time safe: no allocation, no locks, no I/O.
     pub fn render(&mut self, out: &mut [f32]) {
         for frame in out.chunks_exact_mut(2) {
-            let ([l, r], _) = self.next_frame();
+            let ([l, r], _) = self.output_frame();
             frame[0] = l;
             frame[1] = r;
         }
@@ -500,7 +592,7 @@ impl Engine {
             .zip(music.chunks_exact_mut(2))
             .zip(drums.chunks_exact_mut(2));
         for ((o, m), d) in frames {
-            let (mix, stems) = self.next_frame();
+            let (mix, stems) = self.output_frame();
             o.copy_from_slice(&mix);
             m.copy_from_slice(&stems.music);
             d.copy_from_slice(&stems.drums);
@@ -597,6 +689,20 @@ impl Engine {
         if let Some(m) = self.pending_mood.take() {
             self.mood = m;
             self.params = m.params();
+        }
+        self.skip = false;
+        self.track_frames = 0;
+        if let Some(seed) = self.pending_seed.take() {
+            // Start over as `Engine::new` does with this seed.
+            self.seed = seed;
+            self.rng = Rng::new(seed);
+            self.kit_rng = Rng::new(seed ^ 0xD8D8_0808);
+            self.voice_seed = seed.wrapping_mul(31);
+            self.vinyl.reseed(seed ^ 0xABCD);
+            self.ambience.reseed(seed ^ 0x7E87_0001);
+            self.track_count = 0;
+            self.recent_progs = [usize::MAX; 4];
+            self.track.key = self.rng.below(12) as i32;
         }
         let p = self.params;
         // Progression: one of the mood's, avoiding the last few we played.
@@ -894,6 +1000,45 @@ impl Engine {
         keep
     }
 
+    /// One frame with the transport, sleep timer and volume applied. While
+    /// paused (after the fade) the engine holds still and outputs silence;
+    /// with no command given, this is exactly `next_frame`.
+    fn output_frame(&mut self) -> ([f32; 2], Stems) {
+        // The sleep timer counts real time, paused or not.
+        let mut sleep_gain = 1.0;
+        if let Some(s) = &mut self.sleep {
+            s.remaining -= 1.0;
+            if s.remaining <= 0.0 {
+                self.sleep = None;
+                self.playing = false;
+                self.transport = 0.0;
+            } else if s.remaining < s.fade {
+                // A squared ramp: gentle at first, quiet well before the end.
+                sleep_gain = (s.remaining / s.fade).powi(2);
+            }
+        }
+        if self.playing {
+            self.transport = (self.transport + 1.0 / (PAUSE_FADE_S * self.sr)).min(1.0);
+        } else {
+            self.transport = (self.transport - 1.0 / (PAUSE_FADE_S * self.sr)).max(0.0);
+            if self.transport == 0.0 {
+                self.meter *= 0.999;
+                return ([0.0; 2], Stems::SILENT);
+            }
+        }
+        self.volume += (self.volume_target - self.volume) / (0.05 * self.sr);
+        let (mut out, stems) = self.next_frame();
+        let g = self.transport * sleep_gain * self.volume;
+        if g != 1.0 {
+            out = out.map(|x| x * g);
+        }
+        let power = 0.5 * (out[0] * out[0] + out[1] * out[1]);
+        self.meter += (power - self.meter) / (0.1 * self.sr);
+        self.frames_played += 1;
+        self.track_frames += 1;
+        (out, stems)
+    }
+
     /// One output frame, and the bus taps for [`render_stems`](Self::render_stems).
     fn next_frame(&mut self) -> ([f32; 2], Stems) {
         self.samples_to_step -= 1.0;
@@ -1077,8 +1222,11 @@ impl Engine {
     fn on_bar(&mut self) {
         if self.bar >= self.track.song.bars {
             self.new_track();
-        } else if self.pending_mood.is_some() && self.bar < self.last_bar() {
-            // Jump to the transition bar so a mood change happens within a bar.
+        } else if (self.pending_mood.is_some() || self.skip || self.pending_seed.is_some())
+            && self.bar < self.last_bar()
+        {
+            // Jump to the transition bar so a mood change, skip or new seed
+            // happens within a bar.
             self.bar = self.last_bar();
         }
         self.mark = Mark::None;
@@ -1956,6 +2104,131 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Render `seconds` and return the peak level.
+    fn peak(e: &mut Engine, seconds: f32) -> f32 {
+        let mut buf = vec![0.0; (seconds * e.sr) as usize * 2];
+        e.render(&mut buf);
+        buf.iter().fold(0.0, |m, x| m.max(x.abs()))
+    }
+
+    #[test]
+    fn pause_fades_out_holds_still_and_play_resumes() {
+        let mut e = Engine::new(8_000.0, 2, Mood::Work);
+        assert!(peak(&mut e, 20.0) > 0.01);
+        e.apply(Command::Pause);
+        peak(&mut e, PAUSE_FADE_S + 0.01);
+        let st = e.status();
+        assert!(!st.playing);
+        // Silent, and nothing moves on.
+        assert_eq!(peak(&mut e, 5.0), 0.0);
+        let held = e.status();
+        assert_eq!(
+            (held.bar, held.track, held.elapsed_s),
+            (st.bar, st.track, st.elapsed_s)
+        );
+        assert!(held.rms < 0.01);
+        e.apply(Command::Play);
+        assert!(peak(&mut e, 4.0) > 0.01);
+        assert!(e.status().playing && e.status().elapsed_s > st.elapsed_s);
+    }
+
+    #[test]
+    fn skip_moves_on_to_the_next_track() {
+        let mut e = Engine::new(8_000.0, 3, Mood::Focus);
+        peak(&mut e, 5.0);
+        e.apply(Command::Skip);
+        // The rest of this bar and the transition bar: under 8 s at any tempo.
+        peak(&mut e, 8.0);
+        assert_eq!(e.status().track, 2);
+        assert!(e.status().track_elapsed_s < 8.0);
+        // And it only skips once.
+        peak(&mut e, 20.0);
+        assert_eq!(e.status().track, 2);
+    }
+
+    #[test]
+    fn a_new_seed_plays_what_a_fresh_engine_would() {
+        let sr = 8_000.0;
+        let mut e = Engine::new(sr, 11, Mood::Relax);
+        peak(&mut e, 10.0);
+        e.apply(Command::SetSeed(42));
+        while e.status().seed != 42 {
+            peak(&mut e, 0.5);
+        }
+        let mut fresh = Engine::new(sr, 42, Mood::Relax);
+        let summary = |st: Status| (st.track, st.key, st.bpm, st.progression, st.bars, st.melody);
+        for _ in 0..2 {
+            assert_eq!(summary(e.status()), summary(fresh.status()));
+            let t = fresh.status().track;
+            while fresh.status().track == t {
+                peak(&mut fresh, 1.0);
+            }
+            while e.status().track == t {
+                peak(&mut e, 1.0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_sleep_timer_fades_out_then_pauses() {
+        let mut e = Engine::new(8_000.0, 4, Mood::Focus);
+        peak(&mut e, 15.0);
+        e.apply(Command::SleepTimer {
+            seconds: 6.0,
+            fade_seconds: 4.0,
+        });
+        let rem = e.status().sleep_remaining_s.unwrap();
+        assert!((rem - 6.0).abs() < 0.01);
+        let before = peak(&mut e, 2.0);
+        assert!(before > 0.01);
+        let late = {
+            peak(&mut e, 3.0);
+            peak(&mut e, 0.9)
+        };
+        assert!(late < before * 0.1, "{late} vs {before}");
+        peak(&mut e, 0.2);
+        let st = e.status();
+        assert!(!st.playing && st.sleep_remaining_s.is_none());
+        assert_eq!(peak(&mut e, 2.0), 0.0);
+        // Cancelling: a timer set to 0 clears it.
+        e.apply(Command::Play);
+        e.apply(Command::SleepTimer {
+            seconds: 30.0,
+            fade_seconds: 10.0,
+        });
+        e.apply(Command::SleepTimer {
+            seconds: 0.0,
+            fade_seconds: 0.0,
+        });
+        assert!(e.status().sleep_remaining_s.is_none());
+    }
+
+    #[test]
+    fn volume_scales_the_output_and_defaults_change_nothing() {
+        let sr = 8_000.0;
+        let mut a = Engine::new(sr, 5, Mood::Energize);
+        let mut b = Engine::new(sr, 5, Mood::Energize);
+        let mut c = Engine::new(sr, 5, Mood::Energize);
+        b.apply(Command::SetVolume(0.5));
+        // Commands that change nothing leave the output bit for bit alone.
+        c.apply(Command::Play);
+        c.apply(Command::SetVolume(1.0));
+        let n = (sr as usize) * 2 * 10;
+        let (mut oa, mut ob, mut oc) = (vec![0.0; n], vec![0.0; n], vec![0.0; n]);
+        a.render(&mut oa);
+        b.render(&mut ob);
+        c.render(&mut oc);
+        assert_eq!(oa, oc);
+        // After the ~50 ms glide (time constant), half.
+        for (x, y) in oa.iter().zip(&ob).skip(16_000) {
+            assert!((y - 0.5 * x).abs() < 1e-4, "{x} {y}");
+        }
+        assert_eq!(b.status().volume, 0.5);
+        assert!(a.status().rms > b.status().rms && b.status().rms > 0.0);
+        b.apply(Command::SetVolume(f32::NAN));
+        assert_eq!(b.status().volume, 1.0);
     }
 
     #[test]
