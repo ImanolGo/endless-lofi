@@ -6,11 +6,21 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 |---|---|---|---|---|---|---|---|---|---|---|
 | focus | 70–85 | 0.55–0.60 | 6.5–9 kHz | yes | low (0.30) | as written (⅔), slow (⅓) | light | 19 of 29 | held, charleston, broken, half notes, quarter arp | 50% of tracks |
 | work | 80–92 | 0.54–0.60 | 8–11 kHz | yes | medium (0.45) | as written | very light | 17 of 29 | charleston, push, broken, 8th arp, off-beat stabs | 60% |
-| energize | 90–106 | 0.52–0.57 | 10–14 kHz | busier hats | higher (0.55) | as written | none | 13 of 29 | charleston, push, 8th arp, off-beat stabs | 70% |
+| energize | 90–106 | 0.52–0.57 | 8.5–11.5 kHz | busier hats | higher (0.55) | as written | none | 13 of 29 | charleston, push, 8th arp, off-beat stabs | 70% |
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
-| sleep | 55–65 | 0.50–0.55 | 3–4.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
+| sleep | 55–65 | 0.50–0.55 | 4.5–6.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −1.9 dB, work −2.4, energize −3.5, relax −2.0, sleep −4.3 (with the sampled drum kits loaded). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −1.9 dB, work −2.4, energize −3.2, relax −1.6, sleep −3.7 (with the sampled drum kits loaded). See docs/SOUND.md and `cargo xtask loudness`.
+
+Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
+
+| Mood | Tone scale | Drum low-pass | Noise bed |
+|---|---|---|---|
+| focus | 1.0 | 9–12 kHz | −6 dB |
+| work | 1.05 | 9–12 kHz | +0.5 dB |
+| energize | 1.1 | 6.5–9 kHz | −1.5 dB |
+| relax | 0.7 | 6.5–9 kHz | −6 dB |
+| sleep | 0.8 | — | −10 dB |
 
 Progressions come from the library in `theory.rs` (29, each tagged with the moods that may use it): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, and 8-bar forms. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length (4-bar progressions only, so a loop never passes 8 bars). A track loops its progression (4 or 8 bars); the occasional B section (30% of tracks) plays a contrasting one. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before each new section becomes the dominant of the chord that starts it.
 
@@ -56,7 +66,7 @@ Each track also picks an ensemble from the mood's instrument pools (`keys`, `lea
 | relax | e-piano (×2), vibraphone | flute, vibraphone, nylon, e-piano, harp | warm, string | sub, round |
 | sleep | e-piano, vibraphone | vibraphone, flute, harp (no bells) | warm, string | sub |
 
-Background textures are rolled per track. A texture that was playing carries on into the next track 70% of the time; otherwise it plays with the chance below. Textures fade in and out over about 4 s, and the music is identical with or without them. Rain sits around −30 dBFS, room tone around −40 and tape hiss around −44, against music at about −14.
+Background textures are rolled per track. A texture that was playing carries on into the next track 70% of the time; otherwise it plays with the chance below. Textures fade in and out over about 4 s, and the music is identical with or without them. Rain sits around −30 dBFS, room tone around −40 and tape hiss around −44 at level 1, before the mood's `texture_db`, against music at about −14. Since M1 they are shaped like their sources (hiss rising into 2–4 kHz and rolled off above 7 kHz, rain 400 Hz–7 kHz, crackle rung through a 1–3 kHz resonance) and pass a low-pass at the track's master ceiling.
 
 Listeners can override any texture with `Engine::set_texture` (0 = off, up to 1.5; the mood picks 0.6–1.1), or hand it back to the mood. The mood keeps rolling its choices on its own random stream underneath, so after an override it picks exactly what it would have.
 

@@ -12,9 +12,13 @@ use std::f32::consts::TAU;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bus {
     /// Keys and pads: ducked by the kick, sent to reverb, warbled by wow.
-    Music,
-    /// Lead and counter-melody: sent to reverb and wow, not ducked.
+    /// Each has its own low-pass, set per track (`Engine`'s tone filters).
+    Keys,
+    Pad,
+    /// Lead and counter-melody: sent to reverb and wow, not ducked; each
+    /// with its own low-pass.
     Lead,
+    Counter,
     /// Bass: ducked by the kick, dry, no wow, mono below the crossover.
     Bass,
     Drums,
@@ -433,6 +437,22 @@ impl Inst {
         Patch { sound, gain }
     }
 
+    /// Where this instrument's part is low-passed (Hz, lowest and highest),
+    /// one cutoff rolled per track (docs/PLAN2.md M1): in the references
+    /// the keys stop between 1 and 3 kHz, and only drums, crackle and
+    /// reverb reach higher. Scaled per mood by `MoodParams::tone`. The
+    /// basses are not filtered here (`None`).
+    pub fn tone_range(self) -> Option<(f32, f32)> {
+        match self {
+            Inst::EPiano | Inst::Organ => Some((1800.0, 3500.0)),
+            Inst::Vibes | Inst::Bells => Some((2500.0, 4500.0)),
+            Inst::Nylon | Inst::MutedGuitar | Inst::Harp => Some((2000.0, 3500.0)),
+            Inst::Flute => Some((2500.0, 4000.0)),
+            Inst::WarmPad | Inst::StringPad => Some((900.0, 2000.0)),
+            Inst::RoundBass | Inst::SubBass | Inst::PluckBass => None,
+        }
+    }
+
     /// The preset with small random changes, rolled once per track.
     /// Only timbre varies, never pitch, so chords stay in tune.
     pub fn patch(self, rng: &mut Rng) -> Patch {
@@ -678,7 +698,19 @@ pub struct Voice {
     gain: f32,
     noise: Rng,
     done: bool,
+    /// Brightness that follows the playing (`set_tone`): a one-pole
+    /// low-pass at `tone_hz` (0 = none) that closes by `tone_close`
+    /// octaves over the note's first `TONE_CLOSE_S`.
+    tone_hz: f32,
+    tone_close: f32,
+    tone_a: f32,
+    tone_lp: f32,
 }
+
+/// How long a note's brightness takes to close (s), see `Voice::set_tone`.
+const TONE_CLOSE_S: f32 = 1.5;
+/// The tone filter's coefficient is updated every this many samples.
+const TONE_EVERY: i64 = 32;
 
 impl Voice {
     #[allow(clippy::too_many_arguments)]
@@ -704,7 +736,36 @@ impl Voice {
             gain,
             noise: Rng::new(seed),
             done: false,
+            tone_hz: 0.0,
+            tone_close: 0.0,
+            tone_a: 1.0,
+            tone_lp: 0.0,
         }
+    }
+
+    /// Give the voice a brightness of its own: a one-pole low-pass at
+    /// `hz` that closes by `close` octaves over the note's first 1.5 s, as
+    /// a struck string or tine loses its highs while it rings. The caller
+    /// sets `hz` from the velocity (soft notes darker). 0 turns it off.
+    pub fn set_tone(&mut self, hz: f32, close: f32) {
+        self.tone_hz = hz;
+        self.tone_close = close;
+    }
+
+    /// The tone filter on one output sample (`set_tone`).
+    fn tone(&mut self, x: f32, sr: f32) -> f32 {
+        if self.tone_hz <= 0.0 {
+            return x;
+        }
+        // `t` has already moved past this sample.
+        let t = self.t - 1;
+        if t % TONE_EVERY == 0 {
+            let closing = (t as f32 / (TONE_CLOSE_S * sr)).min(1.0);
+            let hz = self.tone_hz * 2f32.powf(-self.tone_close * closing);
+            self.tone_a = one_pole(hz, sr);
+        }
+        self.tone_lp += self.tone_a * (x - self.tone_lp);
+        self.tone_lp
     }
 
     pub fn is_done(&self) -> bool {
@@ -753,7 +814,8 @@ impl Voice {
             1.0
         };
         self.t += 1;
-        s * env * self.vel * self.gain
+        let out = s * env * self.vel * self.gain;
+        self.tone(out, sr)
     }
 
     /// Render one sample at sample rate `sr`.
@@ -1091,7 +1153,8 @@ impl Voice {
             self.done = true;
             return 0.0;
         }
-        out * self.gain
+        let out = out * self.gain;
+        self.tone(out, sr)
     }
 }
 
@@ -1200,7 +1263,7 @@ pub fn note_rms(inst: Inst, note: f32, vel: f32, sr: f32, window: f32) -> f32 {
     let freq = crate::theory::midi_to_hz(note);
     let mut v = Voice::new(
         kind,
-        Bus::Music,
+        Bus::Keys,
         freq,
         vel,
         0,
@@ -1264,6 +1327,34 @@ pub fn shaker() -> Kind {
 mod tests {
     use super::*;
 
+    /// How bright a signal is: energy of its first difference over its
+    /// energy (rises with frequency).
+    fn brightness(x: &[f32]) -> f32 {
+        let d: f32 = x.windows(2).map(|w| (w[1] - w[0]).powi(2)).sum();
+        d / x.iter().map(|s| s * s).sum::<f32>().max(1e-12)
+    }
+
+    fn toned(hz: f32, close: f32, from: f32, to: f32) -> Vec<f32> {
+        let sr = 44_100.0;
+        let patch = Inst::Harp.preset();
+        let kind = Kind::from_patch(&patch, &mut Rng::new(1));
+        let mut v = Voice::new(kind, Bus::Lead, 220.0, 0.8, 0, 44_100, 0.0, 1.0, 9);
+        v.set_tone(hz, close);
+        let x: Vec<f32> = (0..(to * sr) as usize).map(|_| v.tick(sr)).collect();
+        x[(from * sr) as usize..].to_vec()
+    }
+
+    #[test]
+    fn the_tone_filter_darkens_and_closes_as_the_note_rings() {
+        let open = brightness(&toned(0.0, 0.0, 0.0, 0.3));
+        let dark = brightness(&toned(1500.0, 0.0, 0.0, 0.3));
+        assert!(dark < open * 0.7, "{dark} vs {open}");
+        // Closing: late in the note, darker than a filter that holds.
+        let held = brightness(&toned(3000.0, 0.0, 1.5, 1.8));
+        let closed = brightness(&toned(3000.0, 1.0, 1.5, 1.8));
+        assert!(closed < held * 0.95, "{closed} vs {held}");
+    }
+
     /// Render one note of a preset and return its mono samples.
     fn render(inst: Inst, freq: f32, sr: f32, seconds: f32, gate_s: f32) -> Vec<f32> {
         render_seeded(inst, freq, sr, seconds, gate_s, 7)
@@ -1283,7 +1374,7 @@ mod tests {
         let patch = inst.preset();
         let kind = Kind::from_patch(&patch, &mut Rng::new(seed));
         let gate = (gate_s * sr) as i64;
-        let mut v = Voice::new(kind, Bus::Music, freq, 0.8, 0, gate, 0.0, patch.gain, seed);
+        let mut v = Voice::new(kind, Bus::Keys, freq, 0.8, 0, gate, 0.0, patch.gain, seed);
         (0..n).map(|_| v.tick(sr)).collect()
     }
 
@@ -1387,7 +1478,7 @@ mod tests {
                 let patch = inst.patch(&mut rng);
                 let kind = Kind::from_patch(&patch, &mut rng);
                 let sr = 44_100.0;
-                let mut v = Voice::new(kind, Bus::Music, 220.0, 1.0, 0, 22_050, 0.0, patch.gain, 3);
+                let mut v = Voice::new(kind, Bus::Keys, 220.0, 1.0, 0, 22_050, 0.0, patch.gain, 3);
                 let x: Vec<f32> = (0..(sr as usize * 20)).map(|_| v.tick(sr)).collect();
                 let peak = x.iter().fold(0.0f32, |m, s| m.max(s.abs()));
                 // Plucks start with a noise burst whose peaks sit far above
@@ -1516,7 +1607,7 @@ mod tests {
         let sr = 44_100.0;
         let patch = Patch { sound, gain: 1.0 };
         let kind = Kind::from_patch(&patch, &mut Rng::new(1));
-        let mut v = Voice::new(kind, Bus::Music, freq, vel, 0, 88_200, 0.0, 1.0, 5);
+        let mut v = Voice::new(kind, Bus::Keys, freq, vel, 0, 88_200, 0.0, 1.0, 5);
         (0..(seconds * sr) as usize).map(|_| v.tick(sr)).collect()
     }
 

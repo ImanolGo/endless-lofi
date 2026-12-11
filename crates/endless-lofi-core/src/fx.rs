@@ -530,15 +530,26 @@ impl Reverb {
     }
 }
 
-/// Vinyl surface: sparse crackle impulses + filtered hiss.
+/// Vinyl surface: sparse crackle and a soft surface hiss. Each crackle is
+/// a click rung through a resonance between 1 and 3 kHz, drawn per pop,
+/// as a needle's impulse excites the cartridge and the groove wall; only
+/// a little of the raw click passes, so pops tick instead of spraying
+/// white noise to the top of the band.
 pub struct Vinyl {
     rng: Rng,
     hiss_lp: f32,
+    /// The click as it decays, and the resonator: state-variable filter
+    /// (low, band) per channel and its frequency coefficient.
     pop: f32,
+    res: [[f32; 2]; 2],
+    res_f: f32,
     pub level: f32,
 }
 
 impl Vinyl {
+    /// Resonator damping (1 / Q): about Q 1.5.
+    const RES_DAMP: f32 = 0.66;
+
     /// Restart the noise from `seed` (no allocation).
     pub fn reseed(&mut self, seed: u64) {
         self.rng = Rng::new(seed);
@@ -549,22 +560,36 @@ impl Vinyl {
             rng: Rng::new(seed),
             hiss_lp: 0.0,
             pop: 0.0,
+            res: [[0.0; 2]; 2],
+            res_f: 0.3,
             level: 0.5,
         }
     }
 
     pub fn process(&mut self, sr: f32) -> [f32; 2] {
+        // Surface hiss: noise under a one-pole at 2.5 kHz.
         let n = self.rng.bipolar();
-        self.hiss_lp += 0.25 * (n - self.hiss_lp);
+        self.hiss_lp += (1.0 - (-TAU * 2500.0 / sr).exp()) * (n - self.hiss_lp);
         let hiss = self.hiss_lp * 0.012;
-        // ~6 crackles per second on average, random amplitude.
+        // ~6 crackles per second on average, random amplitude, each with
+        // its own resonance.
         if self.rng.chance(6.0 / sr) {
             self.pop = self.rng.range(0.05, 0.35) * if self.rng.chance(0.5) { 1.0 } else { -1.0 };
+            let hz = self.rng.range(1000.0, 3000.0);
+            self.res_f = 2.0 * (PI * hz.min(sr * 0.2) / sr).sin();
         }
         let pop = self.pop;
         self.pop *= (-PI * 2000.0 / sr).exp();
-        let s = (hiss + pop * 0.5) * self.level;
-        [s, s * 0.9 + pop * 0.05 * self.level]
+        // The right channel hears the pop a little softer.
+        let mut out = [0.0f32; 2];
+        for (ch, (o, st)) in out.iter_mut().zip(&mut self.res).enumerate() {
+            let x = pop * if ch == 0 { 1.0 } else { 0.85 };
+            let hp = x - st[0] - Self::RES_DAMP * st[1];
+            st[1] += self.res_f * hp;
+            st[0] += self.res_f * st[1];
+            *o = (hiss + 1.2 * st[1] + 0.1 * x) * self.level;
+        }
+        out
     }
 }
 
@@ -624,6 +649,7 @@ pub struct Ambience {
     user: [Option<f32>; 3],
     // Rain bed: band-passed stereo noise with slow gusts.
     rain_lp: [f32; 2],
+    rain_lp2: [f32; 2],
     rain_hp: [f32; 2],
     gust: f32,
     gust_target: f32,
@@ -633,6 +659,7 @@ pub struct Ambience {
     hiss_prev: [f32; 2],
     hiss_hp: [f32; 2],
     hiss_lp: [f32; 2],
+    hiss_lp2: [f32; 2],
     // Room tone: low-passed (brown-ish) noise.
     room_lp: [f32; 2],
     room_lp2: [f32; 2],
@@ -642,7 +669,7 @@ impl Ambience {
     /// Output scale per texture at level 1.0, chosen so rain sits around
     /// −30 dBFS RMS, room tone around −40 and tape hiss around −44, well
     /// under the music (≈ −14 dBFS). See `ambience_levels` test.
-    const SCALE: [f32; 3] = [0.126, 0.0157, 0.034];
+    const SCALE: [f32; 3] = [0.126, 0.025, 0.034];
 
     /// Restart the noise and the texture choices from `seed`, as `new`
     /// would; levels and user settings carry over (no allocation).
@@ -659,6 +686,7 @@ impl Ambience {
             auto: [0.0; 3],
             user: [None; 3],
             rain_lp: [0.0; 2],
+            rain_lp2: [0.0; 2],
             rain_hp: [0.0; 2],
             gust: 0.8,
             gust_target: 0.8,
@@ -667,6 +695,7 @@ impl Ambience {
             hiss_prev: [0.0; 2],
             hiss_hp: [0.0; 2],
             hiss_lp: [0.0; 2],
+            hiss_lp2: [0.0; 2],
             room_lp: [0.0; 2],
             room_lp2: [0.0; 2],
         }
@@ -728,14 +757,16 @@ impl Ambience {
                 self.gust_target = self.rng.range(0.55, 1.0);
             }
             self.gust += (1.0 - (-1.0 / (2.0 * sr)).exp()) * (self.gust_target - self.gust);
-            // Band-pass ~400 Hz – 5 kHz: the "shhh" of rain on a window.
-            let a_lo = 1.0 - (-TAU * 5000.0 / sr).exp();
+            // Band-pass ~400 Hz – 7 kHz, two poles at the top: the
+            // "shhh" of rain on a window, with no air above it.
+            let a_lo = 1.0 - (-TAU * 7000.0f32.min(sr * 0.45) / sr).exp();
             let a_hi = 1.0 - (-TAU * 400.0 / sr).exp();
             for ch in 0..2 {
                 let n = self.rng.bipolar();
                 self.rain_lp[ch] += a_lo * (n - self.rain_lp[ch]);
-                self.rain_hp[ch] += a_hi * (self.rain_lp[ch] - self.rain_hp[ch]);
-                out[ch] += (self.rain_lp[ch] - self.rain_hp[ch]) * g * self.gust;
+                self.rain_lp2[ch] += a_lo * (self.rain_lp[ch] - self.rain_lp2[ch]);
+                self.rain_hp[ch] += a_hi * (self.rain_lp2[ch] - self.rain_hp[ch]);
+                out[ch] += (self.rain_lp2[ch] - self.rain_hp[ch]) * g * self.gust;
             }
             // Droplets: ~25 per second, 2–6 kHz, decaying in ~4 ms.
             if self.rng.chance(25.0 * self.gust / sr) {
@@ -760,15 +791,18 @@ impl Ambience {
 
         if self.gain[1] > 1e-4 {
             let g = self.gain[1] * Self::SCALE[1];
-            // High-pass ~1.5 kHz, gentle low-pass ~12 kHz: tape's bright hiss.
-            let a_hp = (-TAU * 1500.0 / sr).exp();
-            let a_lp = 1.0 - (-TAU * 12000.0f32.min(sr * 0.45) / sr).exp();
+            // Tape hiss as it comes off a cassette: a high-pass near 1 kHz
+            // and two poles at 7 kHz, so it rises gently into 2–4 kHz and
+            // rolls off above, as the playback head and de-emphasis leave it.
+            let a_hp = (-TAU * 1000.0 / sr).exp();
+            let a_lp = 1.0 - (-TAU * 7000.0f32.min(sr * 0.45) / sr).exp();
             for ch in 0..2 {
                 let n = self.rng.bipolar();
                 self.hiss_hp[ch] = a_hp * (self.hiss_hp[ch] + n - self.hiss_prev[ch]);
                 self.hiss_prev[ch] = n;
                 self.hiss_lp[ch] += a_lp * (self.hiss_hp[ch] - self.hiss_lp[ch]);
-                out[ch] += self.hiss_lp[ch] * g;
+                self.hiss_lp2[ch] += a_lp * (self.hiss_lp[ch] - self.hiss_lp2[ch]);
+                out[ch] += self.hiss_lp2[ch] * g;
             }
         }
 

@@ -76,7 +76,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [x] T0 (#49): the round-2 columns in `cargo xtask audit` (width per band, pump, flux, noise floor, octave bands) with target bands per mood, and `cargo xtask variety`
 
 **Mix and tone:**
-- [ ] M1 dark keys, shaped noise: a low-pass per melodic instrument, textures filtered like tape and vinyl and moved inside the master filter, velocity to brightness
+- [x] M1 dark keys, shaped noise (M1 PR): a low-pass per melodic instrument, textures filtered like tape and vinyl and under the track's ceiling, velocity to brightness, a low-pass on the drum bus
 - [ ] M2 width: chorus, stereo tremolo, wider placement, azimuth drift; lows stay mono
 - [ ] M3 glue: one compressor for the whole beat with the noise inside, noise that follows the drums, parallel drum crush
 - [ ] M4 tape and vinyl: emphasis around an asymmetric clip, head bump, 1/f wow, wear, three-layer crackle, tape stops and needle drops, bass harmonics
