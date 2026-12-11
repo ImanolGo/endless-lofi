@@ -1,55 +1,28 @@
-# ML plan (Phase 3, optional)
+# Data and machine learning (optional)
 
-The rule-based composer is the baseline. An ML model ships only if listeners prefer it in a blind A/B test.
+The rule-based composer is the product. This document follows [PLAN.md](PLAN.md) section 3, which replaced the earlier plan of a chord-and-melody transformer trained on Hooktheory and run with `tract` (decision 6 in PLAN.md).
 
-## Scope
+## Why no neural model for now
 
-- **ML does:** chord progressions and melodies, conditioned on mood and attribute tokens.
-- **ML does not:** structure, arrangement, drums, mixing or audio. Those stay procedural. Deep symbolic models are known to be weak at long-term structure, and on-device audio models are far too heavy for endless playback.
+- **The problem is not note choice.** Listeners already like the progressions. What needed work was timbre, mix, feel and structure (PLAN steps S1–S4), and a symbolic model fixes none of those.
+- **Realtime neural audio does not fit the targets.** The open models that stream (Magenta RealTime) need desktop-class hardware; nothing runs in a browser or on a mid-range phone in realtime.
+- **The datasets are a licensing problem.** Hooktheory data is CC BY-NC-SA at best, and Lakh MIDI contains copyrighted transcriptions.
 
-## Model
+## Where data helps: tables
 
-- A small decoder-only transformer, 5–20M parameters (or a GRU as a first baseline).
-- **Tokens:** control tokens (`<MOOD_focus> <TEMPO_bin> <MODE_dorian> <DENSITY_bin> <COMPLEX_bin>`), then bar and position tokens, chord symbols as single tokens (root × quality), and melody as pitch relative to the chord root plus duration.
-- Attribute tokens are computed automatically from the data (density, chord-extension ratio, mode), so few human mood labels are needed.
-- Augment by transposing into all 12 keys.
+1. **Groove** (S2, second half). The Groove MIDI Dataset (CC BY 4.0) has human drum performances with microtiming and velocity. `cargo xtask groove` will read it from `training/data/` (never committed), extract per-instrument offset and velocity templates for hip-hop and soul grooves at 60–100 bpm, and write them as `const` tables into `drums.rs`, credited in `CREDITS.md`, `docs/ASSETS.md` and `docs/REFERENCES.md`.
+2. **Harmony** (S6, optional). Chordonomicon (MIT) gives chord-transition counts. Filtered for jazz, soul and R&B, they can weight or extend `theory::PROGRESSIONS`.
 
-## Data
+## Later, only if needed
 
-| Dataset | Content | License | Use |
-|---|---|---|---|
-| Hooktheory (via SheetSage release) | ~20k chord+melody segments | CC BY-NC-SA 3.0 | Main source. **Weights trained on it are released as CC BY-NC-SA.** |
-| POP909 | Pop piano arrangements, chords, melody | Research use | Extra harmony |
-| Lakh MIDI | 176k MIDI files | Collection CC BY 4.0, many files are transcriptions | General pretraining (optional) |
-| EMOPIA | 1,087 clips with emotion quadrant labels | CC BY 4.0 (transcriptions) | Mood fine-tuning |
-| Rule engine output | Unlimited | Ours | Synthetic data, filtered by human ratings |
-| Own / community-written progressions | Small | Ours (CC0) | Lo-fi specificity |
+- A 1–5M-parameter GrooVAE-style humaniser, trained on the GTX 1650 in under a day and run from a hand-written forward pass, if the groove tables are not enough.
+- A melody model, only after the loop-first composer and only if it beats the rules in a blind A/B. Small models meander; a motif repeated with one change is what the genre does.
+- Offline generation of assets (textures, fills, one-shots) with an openly licensed model is possible. CC0 recordings are simpler.
 
-Raw datasets are never committed. Put them in `training/data/` (gitignored) and document download steps in `training/README.md`.
+## Rules for any data or model
 
-## Training
+- Raw datasets live in `training/data/` (gitignored) and are never committed.
+- Read the licence file of every dataset and model before use, and record it in `CREDITS.md` and `docs/ASSETS.md`. Nothing non-commercial or share-alike in the default build (PLAN decision 4).
+- Anything learned ships as data the core can read without dependencies (`const` tables or a hand-written forward pass), so `endless-lofi-core` stays dependency-free.
 
-- PyTorch, with MidiTok or a custom tokenizer.
-- Prototype on Kaggle or Colab (free), or a local GPU.
-- Real runs on one rented RTX 4090 (RunPod or Vast.ai, about $0.15–0.75/h). Expect a few hours per run, so tens of dollars in total including experiments.
-- Track experiments with W&B or TensorBoard. Checkpoint to persistent storage.
-
-## Export to Rust
-
-1. `torch.onnx.export` (static shapes, opset 17+).
-2. Simplify with `onnxsim`, then int8 dynamic quantization.
-3. Load in Rust with **tract** (pure Rust, works on WASM). Verify op coverage with a dummy model in week 1.
-4. Alternative for tiny models: save `.safetensors` and hand-write the forward pass in Rust (zero dependencies).
-
-## Runtime integration
-
-- A composer thread (native) or Web Worker (web) generates 8–16 bars ahead.
-- Events go to the audio thread through a lock-free SPSC ring buffer.
-- The rule engine stays as the fallback if the model is unavailable or too slow.
-
-## Evaluation
-
-- Objective: chord n-gram diversity, unique-progression ratio per hour, and the share of melody notes in scale and on chord tones.
-- Subjective: a blind panel compares 30-minute sessions of rules vs ML. Ship only if ML wins clearly.
-
-Sources for everything above: [REFERENCES.md](REFERENCES.md).
+Sources: [REFERENCES.md](REFERENCES.md) and PLAN.md's sources section.
