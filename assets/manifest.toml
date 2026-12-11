@@ -322,3 +322,28 @@ vl = ["1", "2"]
 lovel = [1, 64]
 keys = [33, 37, 41, 45, 49, 53, 57, 61, 65, 69, 73, 77, 81, 85, 89, 93]
 octave_offset = -1
+
+[[source]]
+id = "meatbass"
+title = "Meatbass"
+author = "Karoryfer Samples"
+license = "CC0-1.0"
+url = "https://github.com/sfzinstruments/karoryfer.meatbass"
+raw = "https://raw.githubusercontent.com/sfzinstruments/karoryfer.meatbass/master/"
+
+# Upright bass, pizzicato: zones every minor third, the middle two of its
+# four velocity layers, the first of four round robins. A bass needs little
+# above 8 kHz, so 16 kHz is enough.
+[[instrument]]
+name = "upright bass"
+source = "meatbass"
+replaces = "round bass"
+sfz = "Programs/pizz_basic.sfz"
+layers = [33, 65]
+rate = 16000
+length = 2.5
+fade = 0.8
+drive = 1.3
+release_ms = 80
+# Neighbouring notes are up to 8 dB apart, as plucked basses are.
+even = 0.8

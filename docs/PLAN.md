@@ -114,8 +114,8 @@ The largest change. Keep `theory`, `voicing`, `harmony`, `bassline`, `drums` and
 One instrument per PR, each as a blind A/B against its synth (same seed), as `docs/SOUND.md` already describes.
 
 1. Electric piano: the biggest gap. Done (#30): Greg Sullivan's Wurlitzer EP200 (CC BY 3.0), two layers, on 60–80% of the tracks that use an e-piano.
-2. Upright piano: done, pending the listening pass. The VCSL Knight upright (CC0), as a second stand-in for the e-piano: each sampled track picks one.
-3. Upright bass: Karoryfer Meatbass (CC0).
+2. Upright piano: done (#31). The VCSL Knight upright (CC0), as a second stand-in for the e-piano: each sampled track picks one.
+3. Upright bass: done, pending the listening pass. Karoryfer Meatbass (CC0), pizzicato, for the round bass on its own share of tracks.
 4. Vibraphone (VCSL, CC0), nylon guitar (Karoryfer Emilyguitar, CC0).
 
 Zones every minor third, two velocity layers, 22 to 32 kHz mono, 3 to 5 s with a release fade. Budget: 8 to 20 MB in total, loaded per mood on the web. Add per-voice pitch drift and the "resample" trick (pitch the whole keys part down a few semitones) as lo-fi options.

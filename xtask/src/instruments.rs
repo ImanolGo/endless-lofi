@@ -96,6 +96,22 @@ impl Pattern {
     }
 }
 
+/// Resolve `.` and `..` in a relative path (`Programs/../Samples/a.wav`
+/// is `Samples/a.wav`).
+pub fn normalize_path(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for p in path.split('/') {
+        match p {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            p => parts.push(p),
+        }
+    }
+    parts.join("/")
+}
+
 /// `C#3`-style name of a MIDI key, sharps only, its octave shifted by
 /// `offset` from the standard one (C4 = 60).
 pub fn note_name(key: u8, offset: i32) -> String {
@@ -248,6 +264,15 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
     if !spec.layers.is_empty() {
         regions.retain(|r| spec.layers.contains(&r.lovel));
     }
+    // Round robins (regions told apart by `lorand`/`hirand`) map the same
+    // keys and layer: keep the first of each.
+    let mut seen = Vec::new();
+    regions.retain(|r| {
+        let k = (r.lovel, r.lokey, r.hikey);
+        let new = !seen.contains(&k);
+        seen.push(k);
+        new
+    });
     if regions.is_empty() {
         return Err(format!("{}: no regions", spec.name));
     }
@@ -263,7 +288,7 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
     files.dedup();
     let mut raw = Vec::new();
     for f in &files {
-        let path = fetch(&dir, &source.raw, &format!("{base}{f}"))?;
+        let path = fetch(&dir, &source.raw, &normalize_path(&format!("{base}{f}")))?;
         let (data, rate) = crate::kits::decode(&path)?;
         raw.push(trim(&resample(&data, rate as f64, spec.rate as f64), spec));
     }
@@ -419,6 +444,29 @@ mod tests {
             (r[2].lovel, r[2].lokey, r[2].hikey, r[2].keycenter),
             (38, 60, 60, 60)
         );
+    }
+
+    #[test]
+    fn paths_resolve_dot_dot() {
+        assert_eq!(
+            normalize_path("Programs/../Samples/pizz/a0.wav"),
+            "Samples/pizz/a0.wav"
+        );
+        assert_eq!(normalize_path("a/./b//c"), "a/b/c");
+    }
+
+    #[test]
+    fn group_opcodes_reach_their_regions() {
+        let text = "<group> lokey=12 hikey=22 lovel=33 pitch_keycenter=21\n\
+            <region> sample=..\\Samples\\pizz\\a0_rr1.wav hirand=0.5\n\
+            <region> sample=..\\Samples\\pizz\\a0_rr2.wav lorand=0.5";
+        let r = parse_sfz(text).unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!(
+            (r[0].lokey, r[0].hikey, r[0].lovel, r[0].keycenter),
+            (12, 22, 33, 21)
+        );
+        assert_eq!(r[0].sample, "../Samples/pizz/a0_rr1.wav");
     }
 
     #[test]

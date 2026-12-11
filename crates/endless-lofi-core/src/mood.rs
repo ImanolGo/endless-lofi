@@ -69,6 +69,7 @@ impl Mood {
                 },
                 kit_808: 0.0,
                 sampled_keys: 0.75,
+                sampled_bass: 0.6,
                 hat_density: 0.8,
                 melody_density: 0.30,
                 harmonic_rhythm: &[1, 1, 2],
@@ -120,6 +121,7 @@ impl Mood {
                 },
                 kit_808: 0.0,
                 sampled_keys: 0.75,
+                sampled_bass: 0.5,
                 hat_density: 0.9,
                 melody_density: 0.45,
                 harmonic_rhythm: &[1],
@@ -165,6 +167,7 @@ impl Mood {
                 },
                 kit_808: 0.35,
                 sampled_keys: 0.6,
+                sampled_bass: 0.4,
                 hat_density: 1.0,
                 melody_density: 0.55,
                 harmonic_rhythm: &[1],
@@ -209,6 +212,7 @@ impl Mood {
                 },
                 kit_808: 0.0,
                 sampled_keys: 0.8,
+                sampled_bass: 0.7,
                 hat_density: 0.55,
                 melody_density: 0.22,
                 harmonic_rhythm: &[1, 2],
@@ -245,6 +249,7 @@ impl Mood {
                 feel: FeelRange::NONE,
                 kit_808: 0.0,
                 sampled_keys: 0.8,
+                sampled_bass: 0.6,
                 hat_density: 0.0,
                 melody_density: 0.10,
                 harmonic_rhythm: &[2],
@@ -290,6 +295,9 @@ pub struct MoodParams {
     /// the samples instead of the synth, when they are loaded. The rest keep
     /// the synth, for variety.
     pub sampled_keys: f32,
+    /// The same for the bass (the round bass: an upright), rolled apart
+    /// from the keys.
+    pub sampled_bass: f32,
     pub hat_density: f32,
     pub melody_density: f32,
     /// How long each written chord lasts, picked per track: 1 = as
