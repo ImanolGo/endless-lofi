@@ -3,7 +3,8 @@
 //! drawer with the texture sliders and the volume.
 //!
 //! Every action goes through `Ui::act`, whether it comes from a tap, a key,
-//! the media session or the worklet, so they all behave the same.
+//! media controls or the engine, so they all behave the same. The platform
+//! is behind `Host`.
 
 use std::rc::Rc;
 
@@ -12,20 +13,29 @@ use endless_lofi_core::fx::Texture;
 use endless_lofi_core::{Command, Mood};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt;
-use js_sys::ArrayBuffer;
 
-use crate::audio::{self, Audio};
+use crate::host::{Event, Host, Sound};
 use crate::link::{Link, MAX_TEXTURE, TEXTURE_KEYS};
 use crate::scene::Scene;
 use crate::status::{clock, Status};
-use crate::web::{self, Event};
+
+/// The platform, as the root component's prop. Equal when it is the same
+/// host.
+#[derive(Clone)]
+pub struct HostRef(pub Rc<dyn Host>);
+
+impl PartialEq for HostRef {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 /// Sleep timer choices (minutes), and how long the fade at its end lasts.
 const SLEEP_MINUTES: [u32; 3] = [15, 30, 60];
 const SLEEP_FADE_S: f32 = 45.0;
 /// Wait this long after a pause before stopping the audio clock, so the
 /// engine's 0.3 s fade is heard.
-const SUSPEND_AFTER_MS: i32 = 500;
+const SUSPEND_AFTER_MS: u32 = 500;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
@@ -65,8 +75,8 @@ struct Ui {
     sleep: Signal<Option<u32>>,
     volume: Signal<u32>,
     notice: Signal<Option<&'static str>>,
-    audio: Signal<Option<Rc<Audio>>>,
-    wasm: Signal<Option<ArrayBuffer>>,
+    audio: Signal<Option<Rc<dyn Sound>>>,
+    host: Signal<HostRef>,
     events: Coroutine<Event>,
 }
 
@@ -75,6 +85,10 @@ impl Ui {
         if let Some(a) = self.audio.peek().as_ref() {
             a.send(command);
         }
+    }
+
+    fn host(&self) -> Rc<dyn Host> {
+        self.host.peek().0.clone()
     }
 
     fn running(&self) -> bool {
@@ -110,7 +124,7 @@ impl Ui {
                 self.save_link();
             }
             Action::NewSeed => {
-                let seed = web::random_seed();
+                let seed = self.host().random_seed();
                 self.link.write().seed = Some(seed);
                 self.send(Command::SetSeed(seed));
                 self.save_link();
@@ -130,13 +144,13 @@ impl Ui {
             }
             Action::Share => {
                 let link = *self.link.peek();
-                let url = web::share_url(&link.fragment());
+                let host = self.host();
                 let mut notice = self.notice;
                 spawn(async move {
-                    let done = web::share(&url, "endless-lofi").await;
+                    let done = host.share(&link.fragment()).await;
                     if !done.is_empty() {
                         notice.set(Some(done));
-                        web::sleep_ms(2500).await;
+                        host.sleep_ms(2500).await;
                         notice.set(None);
                     }
                 });
@@ -158,32 +172,22 @@ impl Ui {
         }
     }
 
-    /// Start the sound. The context is created here, inside the tap;
-    /// loading the worklet and the engine continues after it.
+    /// Start the sound. Its synchronous part runs here, inside the tap
+    /// (on the web, creating the audio context); the rest continues after.
     fn start(mut self) {
-        let opening = match audio::open(web::wants_direct_audio()) {
-            Ok(o) => o,
-            Err(e) => return self.phase.set(Phase::Failed(describe(&e))),
+        let host = self.host();
+        let link = *self.link.peek();
+        let seed = link.seed.unwrap_or_else(|| host.random_seed());
+        let starting = match host.start(seed, link.mood, self.events.tx()) {
+            Ok(s) => s,
+            Err(e) => return self.phase.set(Phase::Failed(e)),
         };
         self.phase.set(Phase::Starting);
         self.playing.set(true);
-        let link = *self.link.peek();
-        let seed = link.seed.unwrap_or_else(web::random_seed);
         self.link.write().seed = Some(seed);
         self.save_link();
         spawn(async move {
-            let cached = self.wasm.peek().clone();
-            let wasm = match cached {
-                Some(w) => w,
-                None => match web::fetch_bytes("engine.wasm").await {
-                    Ok(w) => w,
-                    Err(e) => return self.phase.set(Phase::Failed(describe(&e))),
-                },
-            };
-            match opening
-                .connect(wasm, seed, link.mood, self.events.tx())
-                .await
-            {
+            match starting.await {
                 Ok(a) => {
                     for (i, level) in link.textures.iter().enumerate() {
                         if level.is_some() {
@@ -194,23 +198,19 @@ impl Ui {
                     if self.sleep.peek().is_some() {
                         a.send(sleep_command(*self.sleep.peek()));
                     }
-                    let a = Rc::new(a);
-                    self.audio.set(Some(a.clone()));
+                    self.audio.set(Some(a));
                     self.phase.set(Phase::Running);
-                    // The sampled instruments, after the music has started.
-                    if let Err(e) = a.load_keys().await {
-                        web::log(&format!("sampled instruments not loaded: {}", describe(&e)));
-                    }
                 }
-                Err(e) => self.phase.set(Phase::Failed(describe(&e))),
+                Err(e) => self.phase.set(Phase::Failed(e)),
             }
         });
     }
 
     /// Stop the audio clock once a pause has faded, unless play came first.
     fn suspend_later(self) {
+        let host = self.host();
         spawn(async move {
-            web::sleep_ms(SUSPEND_AFTER_MS).await;
+            host.sleep_ms(SUSPEND_AFTER_MS).await;
             if !*self.playing.peek() {
                 if let Some(a) = self.audio.peek().as_ref() {
                     a.suspend();
@@ -220,7 +220,7 @@ impl Ui {
     }
 
     fn save_link(&self) {
-        web::set_hash(&self.link.peek().fragment());
+        self.host().save_link(&self.link.peek().fragment());
     }
 
     /// Something from outside the buttons.
@@ -235,7 +235,7 @@ impl Ui {
                     o.track != st.track || o.mood != st.mood || o.playing != st.playing
                 });
                 if changed {
-                    web::set_media_metadata(
+                    self.host().now_playing(
                         &format!("{} · track {}", capitalise(&st.mood), st.track),
                         &format!("seed {}", st.seed),
                         st.playing,
@@ -301,18 +301,6 @@ fn capitalise(s: &str) -> String {
         .unwrap_or_default()
 }
 
-fn describe(e: &wasm_bindgen::JsValue) -> String {
-    let text = e
-        .as_string()
-        .or_else(|| {
-            js_sys::Reflect::get(e, &"message".into())
-                .ok()
-                .and_then(|m| m.as_string())
-        })
-        .unwrap_or_else(|| format!("{e:?}"));
-    format!("Could not start the sound: {text}")
-}
-
 /// Words under each mood chip.
 fn mood_hint(mood: Mood) -> &'static str {
     match mood {
@@ -324,22 +312,24 @@ fn mood_hint(mood: Mood) -> &'static str {
     }
 }
 
+/// The screen, on `host`.
 #[component]
-pub fn App() -> Element {
+pub fn App(host: HostRef) -> Element {
+    let h = host.0.clone();
     // A link without a seed gets one now, so it shows before play.
     let link = use_signal(|| {
-        let mut link = Link::parse(&web::hash());
-        link.seed.get_or_insert_with(web::random_seed);
+        let mut link = Link::parse(&h.saved_link());
+        link.seed.get_or_insert_with(|| h.random_seed());
         link
     });
+    let host = use_signal(|| host);
     let phase = use_signal(|| Phase::Idle);
     let playing = use_signal(|| false);
     let status = use_signal(|| None::<Status>);
     let sleep = use_signal(|| None::<u32>);
     let volume = use_signal(|| 100u32);
     let notice = use_signal(|| None);
-    let audio = use_signal(|| None::<Rc<Audio>>);
-    let mut wasm = use_signal(|| None::<ArrayBuffer>);
+    let audio = use_signal(|| None::<Rc<dyn Sound>>);
 
     // `ui` is needed inside the coroutine, and the coroutine inside `ui`:
     // the coroutine waits for it through a signal set right below.
@@ -360,25 +350,34 @@ pub fn App() -> Element {
         volume,
         notice,
         audio,
-        wasm,
+        host,
         events,
     };
     if ui_cell.peek().is_none() {
         ui_cell.set(Some(ui));
     }
 
+    let keys_here = !host.peek().0.keys_from_page();
     use_hook(move || {
-        web::listen_page(events.tx());
-        web::listen_media_session(events.tx());
-        web::register_service_worker();
-        web::set_hash(&link.peek().fragment());
-        // Fetch the engine while the listener decides to press play.
-        spawn(async move {
-            if let Ok(bytes) = web::fetch_bytes("engine.wasm").await {
-                wasm.set(Some(bytes));
-            }
-        });
+        let h = host.peek().0.clone();
+        h.listen(events.tx());
+        h.save_link(&link.peek().fragment());
     });
+    // Without the page's own key listener, the root takes the keys, and is
+    // focused so it gets them from the start. Buttons and sliders keep
+    // theirs (`own_keys`).
+    let on_key = move |e: KeyboardEvent| {
+        let m = e.modifiers();
+        if m.ctrl() || m.alt() || m.meta() {
+            return;
+        }
+        if let Key::Character(k) = e.key() {
+            if k == " " {
+                e.prevent_default();
+            }
+            events.send(Event::Key(k));
+        }
+    };
 
     let link_now = link();
     let st = status();
@@ -399,7 +398,19 @@ pub fn App() -> Element {
     let track = st.as_ref().map(|s| s.track);
 
     rsx! {
-        main { class: "app mood-{mood.name()}",
+        main {
+            class: "app mood-{mood.name()}",
+            tabindex: if keys_here { "-1" } else { "" },
+            onkeydown: move |e| {
+                if keys_here {
+                    on_key(e)
+                }
+            },
+            onmounted: move |e| async move {
+                if keys_here {
+                    let _ = e.set_focus(true).await;
+                }
+            },
             div { class: "backdrop",
                 Scene { seed, rms, rain, playing: is_playing }
             }
@@ -413,6 +424,7 @@ pub fn App() -> Element {
                         "aria-label": if is_playing { "Pause" } else { "Play" },
                         disabled: phase() == Phase::Starting,
                         onclick: move |_| ui.act(Action::Toggle),
+                        onkeydown: own_click_keys,
                         if is_playing { PauseIcon {} } else { PlayIcon {} }
                     }
                     button {
@@ -421,6 +433,7 @@ pub fn App() -> Element {
                         title: "Next track (N)",
                         disabled: phase() != Phase::Running,
                         onclick: move |_| ui.act(Action::Skip),
+                        onkeydown: own_click_keys,
                         SkipIcon {}
                     }
                 }
@@ -433,6 +446,7 @@ pub fn App() -> Element {
                             "aria-pressed": "{m == mood}",
                             title: "{mood_hint(m)} ({i + 1})",
                             onclick: move |_| ui.act(Action::Mood(m)),
+                            onkeydown: own_click_keys,
                             "{m.name()}"
                         }
                     }
@@ -443,8 +457,8 @@ pub fn App() -> Element {
                     if let Some(t) = track {
                         span { class: "dim", "track {t}" }
                     }
-                    button { class: "text", onclick: move |_| ui.act(Action::NewSeed), "new" }
-                    button { class: "text", onclick: move |_| ui.act(Action::Share), "share" }
+                    button { class: "text", onclick: move |_| ui.act(Action::NewSeed), onkeydown: own_click_keys, "new" }
+                    button { class: "text", onclick: move |_| ui.act(Action::Share), onkeydown: own_click_keys, "share" }
                     if let Some(n) = notice() {
                         span { class: "notice", role: "status", "{n}" }
                     }
@@ -457,6 +471,7 @@ pub fn App() -> Element {
                             class: if sleep() == Some(m) { "chip small on" } else { "chip small" },
                             "aria-pressed": "{sleep() == Some(m)}",
                             onclick: move |_| ui.act(Action::Sleep(if sleep() == Some(m) { None } else { Some(m) })),
+                            onkeydown: own_click_keys,
                             "{m} min"
                         }
                     }
@@ -465,7 +480,7 @@ pub fn App() -> Element {
                     }
                 }
                 details { class: "drawer",
-                    summary { "sound" }
+                    summary { onkeydown: own_click_keys, "sound" }
                     for i in 0..3 {
                         TextureSlider { key: "{i}", i, ui_link: link, status: st.clone(), on_change: move |level| ui.act(Action::Texture(i, level)) }
                     }
@@ -477,6 +492,7 @@ pub fn App() -> Element {
                             max: "100",
                             value: "{volume()}",
                             oninput: move |e| ui.act(Action::Volume(e.value().parse().unwrap_or(100))),
+                            onkeydown: own_keys,
                         }
                         span { class: "dim", "{volume()}%" }
                     }
@@ -493,6 +509,18 @@ pub fn App() -> Element {
                 }
             }
         }
+    }
+}
+
+/// A slider keeps its keys from the root's shortcuts.
+fn own_keys(e: KeyboardEvent) {
+    e.stop_propagation();
+}
+
+/// A button keeps Space and Enter, which click it.
+fn own_click_keys(e: KeyboardEvent) {
+    if matches!(e.key(), Key::Enter) || e.key() == Key::Character(" ".into()) {
+        e.stop_propagation();
     }
 }
 
@@ -520,12 +548,14 @@ fn TextureSlider(
                 value: "{level}",
                 class: if user.is_none() { "auto" } else { "" },
                 oninput: move |e| on_change.call(e.value().parse::<f32>().ok()),
+                onkeydown: own_keys,
             }
             button {
                 class: if user.is_none() { "chip small on" } else { "chip small" },
                 "aria-pressed": "{user.is_none()}",
                 title: "Let the mood decide",
                 onclick: move |_| on_change.call(if user.is_none() { Some(target) } else { None }),
+                onkeydown: own_click_keys,
                 "auto"
             }
         }

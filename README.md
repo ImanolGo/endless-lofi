@@ -29,6 +29,9 @@ cargo run --release -p endless-lofi-desktop -- focus --seed 42
 # For scripts and plugins: commands on stdin, JSON lines on stdout (see --help)
 cargo run --release -p endless-lofi-desktop -- relax --json --volume 60 --rain 0.5
 
+# The desktop window (Linux also needs WebKitGTK 4.1, GTK 3 and libxdo)
+cargo run --release -p endless-lofi-gui
+
 # The web app: build it and open http://localhost:8080
 cargo xtask web serve
 
@@ -60,7 +63,9 @@ The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the soun
 crates/endless-lofi-core/    engine: theory, composition, synth, sampler, FX (no dependencies)
 crates/endless-lofi-assets/  the embedded drum kits and their format
 crates/endless-lofi-wasm/    the engine for the browser (a C ABI for the AudioWorklet)
-apps/endless-lofi-web/       the web app: Dioxus UI, AudioWorklet, PWA
+crates/endless-lofi-ui/      the one screen in Dioxus, shared by the web and desktop apps
+apps/endless-lofi-web/       the web app: the screen, an AudioWorklet, PWA
+apps/endless-lofi-gui/       the desktop window: the screen in a webview, cpal
 apps/endless-lofi-desktop/   terminal player using cpal; --json for scripts and plugins
 xtask/                       dev tasks: loudness, audit, building the kits
 assets/manifest.toml         source, author and licence of every sample

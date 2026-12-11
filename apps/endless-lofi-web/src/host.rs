@@ -1,0 +1,108 @@
+//! The browser as the screen's `Host`: the engine in an AudioWorklet
+//! (`audio.rs`), the link in the URL's fragment, the Media Session, the
+//! share sheet or clipboard, and the page's own key listener (`web.rs`).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use endless_lofi_core::Mood;
+use endless_lofi_ui::{Event, Host, Later, Sound, Started};
+use futures_channel::mpsc::UnboundedSender;
+use js_sys::ArrayBuffer;
+use wasm_bindgen::JsValue;
+
+use crate::{audio, web};
+
+#[derive(Default)]
+pub struct WebHost {
+    /// `engine.wasm`, fetched while the listener decides to press play.
+    wasm: Rc<RefCell<Option<ArrayBuffer>>>,
+}
+
+impl Host for WebHost {
+    fn start(
+        &self,
+        seed: u64,
+        mood: Mood,
+        events: UnboundedSender<Event>,
+    ) -> Result<Started, String> {
+        // The audio context, inside the tap.
+        let opening = audio::open(web::wants_direct_audio()).map_err(|e| describe(&e))?;
+        let cached = self.wasm.borrow().clone();
+        Ok(Box::pin(async move {
+            let wasm = match cached {
+                Some(w) => w,
+                None => web::fetch_bytes("engine.wasm")
+                    .await
+                    .map_err(|e| describe(&e))?,
+            };
+            let a = Rc::new(
+                opening
+                    .connect(wasm, seed, mood, events)
+                    .await
+                    .map_err(|e| describe(&e))?,
+            );
+            // The sampled instruments, after the music has started.
+            let keys = a.clone();
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Err(e) = keys.load_keys().await {
+                    web::log(&format!("sampled instruments not loaded: {}", describe(&e)));
+                }
+            });
+            Ok(a as Rc<dyn Sound>)
+        }))
+    }
+
+    fn random_seed(&self) -> u64 {
+        web::random_seed()
+    }
+
+    fn saved_link(&self) -> String {
+        web::hash()
+    }
+
+    fn save_link(&self, fragment: &str) {
+        web::set_hash(fragment)
+    }
+
+    fn share(&self, fragment: &str) -> Later<&'static str> {
+        let url = web::share_url(fragment);
+        Box::pin(async move { web::share(&url, "endless-lofi").await })
+    }
+
+    fn sleep_ms(&self, ms: u32) -> Later<()> {
+        Box::pin(web::sleep_ms(ms.min(i32::MAX as u32) as i32))
+    }
+
+    fn now_playing(&self, title: &str, detail: &str, playing: bool) {
+        web::set_media_metadata(title, detail, playing)
+    }
+
+    fn listen(&self, events: UnboundedSender<Event>) {
+        web::listen_page(events.clone());
+        web::listen_media_session(events);
+        web::register_service_worker();
+        let wasm = self.wasm.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Ok(bytes) = web::fetch_bytes("engine.wasm").await {
+                *wasm.borrow_mut() = Some(bytes);
+            }
+        });
+    }
+
+    fn keys_from_page(&self) -> bool {
+        true
+    }
+}
+
+fn describe(e: &JsValue) -> String {
+    let text = e
+        .as_string()
+        .or_else(|| {
+            js_sys::Reflect::get(e, &"message".into())
+                .ok()
+                .and_then(|m| m.as_string())
+        })
+        .unwrap_or_else(|| format!("{e:?}"));
+    format!("Could not start the sound: {text}")
+}

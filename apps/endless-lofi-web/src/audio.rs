@@ -24,7 +24,7 @@ use web_sys::{
     MediaStreamAudioDestinationNode, MessageEvent,
 };
 
-use crate::web::Event;
+use endless_lofi_ui::{Event, Sound};
 
 /// The first half of starting, done inside the tap on the play button:
 /// browsers only let audio start from a user gesture.
@@ -175,5 +175,20 @@ impl Audio {
         if let Some(e) = &self.element {
             let _ = e.play();
         }
+    }
+}
+
+impl Sound for Audio {
+    fn send(&self, command: Command) {
+        Audio::send(self, command)
+    }
+    fn resume(&self) {
+        Audio::resume(self)
+    }
+    fn suspend(&self) {
+        Audio::suspend(self)
+    }
+    fn set_hidden(&self, hidden: bool) {
+        Audio::set_hidden(self, hidden)
     }
 }

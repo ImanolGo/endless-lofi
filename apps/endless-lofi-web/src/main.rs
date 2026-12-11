@@ -1,19 +1,27 @@
-//! endless-lofi in the browser. See `audio.rs` for how sound is made and
-//! `app.rs` for the screen. Build with `cargo xtask web`.
+//! endless-lofi in the browser: the shared screen (`endless-lofi-ui`) on
+//! the browser's `Host` (`host.rs`), with the engine in an AudioWorklet
+//! (`audio.rs`). Build with `cargo xtask web`.
 
 // Off the web, only the tests use the modules.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
-mod app;
 mod audio;
-mod link;
-mod scene;
-mod status;
+mod host;
 mod web;
 
 #[cfg(target_arch = "wasm32")]
 fn main() {
-    dioxus::launch(app::App);
+    dioxus::launch(root);
+}
+
+#[cfg(target_arch = "wasm32")]
+fn root() -> dioxus::prelude::Element {
+    use dioxus::prelude::*;
+    use endless_lofi_ui::{App, HostRef};
+    use std::rc::Rc;
+    // Made once, not on every render.
+    let host = use_hook(|| HostRef(Rc::new(host::WebHost::default())));
+    rsx! { App { host } }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
