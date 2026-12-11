@@ -2,6 +2,11 @@
 //! See `docs/MOODS.md` for the rationale behind the numbers.
 
 use crate::drums::FeelRange;
+use crate::groove;
+
+const HIP_HOP: u8 = groove::Style::HipHop.bit();
+const SOUL: u8 = groove::Style::Soul.bit();
+const FUNK: u8 = groove::Style::Funk.bit();
 use crate::synth::Inst;
 use crate::theory;
 use crate::voicing::Style;
@@ -71,6 +76,7 @@ impl Mood {
                 sampled_keys: 0.75,
                 sampled_bass: 0.6,
                 resample: 0.35,
+                groove: HIP_HOP | SOUL,
                 hat_density: 0.8,
                 melody_density: 0.30,
                 harmonic_rhythm: &[1, 1, 2],
@@ -124,6 +130,7 @@ impl Mood {
                 sampled_keys: 0.75,
                 sampled_bass: 0.5,
                 resample: 0.3,
+                groove: HIP_HOP | SOUL,
                 hat_density: 0.9,
                 melody_density: 0.45,
                 harmonic_rhythm: &[1],
@@ -171,6 +178,7 @@ impl Mood {
                 sampled_keys: 0.6,
                 sampled_bass: 0.4,
                 resample: 0.2,
+                groove: HIP_HOP | SOUL | FUNK,
                 hat_density: 1.0,
                 melody_density: 0.55,
                 harmonic_rhythm: &[1],
@@ -217,6 +225,7 @@ impl Mood {
                 sampled_keys: 0.8,
                 sampled_bass: 0.7,
                 resample: 0.45,
+                groove: HIP_HOP | SOUL,
                 hat_density: 0.55,
                 melody_density: 0.22,
                 harmonic_rhythm: &[1, 2],
@@ -255,6 +264,7 @@ impl Mood {
                 sampled_keys: 0.8,
                 sampled_bass: 0.6,
                 resample: 0.5,
+                groove: 0,
                 hat_density: 0.0,
                 melody_density: 0.10,
                 harmonic_rhythm: &[2],
@@ -308,6 +318,9 @@ pub struct MoodParams {
     /// its pitch, as when producers pitch a bounced keys part down. Darker,
     /// longer and softer in the attack; the notes stay the same.
     pub resample: f32,
+    /// The styles of the drummers' templates a track picks its groove
+    /// from (`groove::Style::bit`s); 0 for none.
+    pub groove: u8,
     pub hat_density: f32,
     pub melody_density: f32,
     /// How long each written chord lasts, picked per track: 1 = as

@@ -76,6 +76,13 @@ Five sampled instruments (PLAN.md S5, steps 1 to 5), 13.5 MB in `crates/endless-
 - **Treatment:** resampled, trimmed to the onset, cut to length with a 1 s fade, scaled as a whole (so the layers keep their levels) and gently tape-saturated. Each recording is then stored at full scale with its zones turned down to match, so quiet layers keep all 16 bits.
 - **Playback** (core): the zone nearest the key in the velocity's layer, repitched by resampling with up to ±4 cents of drift per note, a release (90 ms Wurlitzer, 150 ms piano, 80 ms bass, 250 ms vibraphone, 200 ms guitar), and one gain per velocity layer that matches notes at the layer's middle velocity to the synthesized instrument: around middle C over 300 ms, or for basses around E2 over a second (a plucked note decays where the synth sustains). Velocity sets the level as on the synth, and the layer the timbre.
 
+## Data: groove templates
+
+58 groove templates (PLAN.md S2, second half) in `crates/endless-lofi-core/src/groove_table.rs`, measured by `cargo xtask groove` (`xtask/src/groove.rs`) from the **Groove MIDI Dataset** (Google Magenta, CC BY 4.0; credited in CREDITS.md). The xtask downloads the MIDI-only archive into `training/data/gmd` (gitignored; pinned SHA-256) and keeps the hip-hop, soul and funk beats in 4/4 at 60–100 bpm that last at least 8 bars (24 hip-hop, 10 soul, 24 funk; five drummers).
+
+- **Measured per performance:** times from the performance's own kick (its kicks' median offset from the click; the drummers play 10–40 ms ahead of it). For the kick, the snare (notes 38 and 40) and the hats (closed and open, or the ride where it plays more), each 16th step the drummer plays in at least a quarter of the bars gets its mean velocity, relative to the lane's loudest step, and its median timing, relative to the lane's median on steps of the same parity, capped at ±15 ms.
+- **In the engine:** each track with drums picks one template by a hash of its seed, among the mood's styles (focus, work and relax: hip-hop and soul; energize: all three; sleep has no drums). `drums::Feel` keeps the mood's swing and snare lateness; the template sets each step's velocity ceiling (the kick's narrowed to 0.4–1) and adds its push. Steps the drummer seldom plays fall back to the hand-written rule. `ENDLESS_LOFI_GROOVE=off` in `render_wav` turns it off for A/B.
+
 Earlier candidates that were not used: Sonic Pi's bundled samples (CC0, from Freesound) are a good source of single hits, but have no round robins.
 
 ## Where the files are

@@ -12,6 +12,10 @@ endless-lofi contributors. MIT OR Apache-2.0.
 - Dexed, Surge XT, Vital: open-source synths studied for sound design (no code copied).
 - Full list of papers, techniques, crates and projects: [docs/REFERENCES.md](docs/REFERENCES.md).
 
+## Data
+
+The drum feel's groove templates (`crates/endless-lofi-core/src/groove_table.rs`) are measured from the [Groove MIDI Dataset](https://magenta.tensorflow.org/datasets/groove) by Jon Gillick, Adam Roberts, Jesse Engel, Douglas Eck and David Bamman (Google Magenta), released under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Changes: from the hip-hop, soul and funk beats in 4/4 at 60–100 bpm, only a per-step velocity and timing deviation for the kick, snare and hats of each performance are kept (`cargo xtask groove`); no performance is reproduced. Reference: J. Gillick, A. Roberts, J. Engel, D. Eck, D. Bamman, "Learning to Groove with Inverse Sequence Transformations", ICML 2019.
+
 ## Assets
 
 The three default drum kits are recordings by Karoryfer Samples, released under CC0. The sampled electric piano is Greg Sullivan's Wurlitzer EP200 (SFZ mapping by kinwie), released under CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/); the web app credits it in its sound drawer. The sampled upright piano is the Knight upright from the Versilian Community Sample Library, recorded by Simon Dalzell (Ivy Audio), released under CC0. The sampled upright bass is Karoryfer Samples' Meatbass (pizzicato), released under CC0. The sampled vibraphone (soft mallets) is from the Versilian Community Sample Library, released under CC0. The sampled nylon-string guitar is the FreePats project's Spanish Classical Guitar, released under CC0. Everything else is synthesized in code. The exact files used are listed in `assets/manifest.toml`; `cargo xtask assets` rebuilds the kits and instruments from it and prints this table.

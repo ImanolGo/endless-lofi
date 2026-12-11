@@ -14,6 +14,7 @@
 //! | `h` | ghost note, half of the time |
 //! | `.` | rest |
 
+use crate::groove::Template;
 use crate::rng::Rng;
 use crate::theory::{ENERGIZE, FOCUS, RELAX, WORK};
 
@@ -59,6 +60,9 @@ pub struct Feel {
     pub snare_ms: f32,
     pub bass_ms: f32,
     pub offbeat: f32,
+    /// A drummer's template (`groove`): per-step velocities and pushes on
+    /// top of the above. Set by the engine, not rolled.
+    pub groove: Option<&'static Template>,
 }
 
 impl Feel {
@@ -68,6 +72,7 @@ impl Feel {
         snare_ms: 0.0,
         bass_ms: 0.0,
         offbeat: 0.5,
+        groove: None,
     };
 
     pub fn roll(rng: &mut Rng, r: &FeelRange) -> Feel {
@@ -80,28 +85,35 @@ impl Feel {
             snare_ms: if early { -ahead } else { late },
             bass_ms: rng.range(r.bass_ms.0, r.bass_ms.1),
             offbeat: rng.range(r.offbeat.0, r.offbeat.1),
+            groove: None,
         }
     }
 
     /// Timing of a drum hit on 16th `step`: swing as a fraction of a step,
-    /// and a fixed offset in ms. The kick sits on the grid.
+    /// and a fixed offset in ms. The kick sits on the grid, give or take
+    /// the template's pushes.
     pub fn timing(&self, lane: Lane, step: u32) -> (f32, f32) {
         let odd = step % 2 == 1;
         let swing = |s: f32| if odd { (s - 0.5) * 2.0 } else { 0.0 };
+        let push = self.groove.map_or(0.0, |g| g.deviation(lane, step));
         match lane {
-            Lane::Kick => (0.0, 0.0),
+            Lane::Kick => (0.0, push),
             // Ghost notes on odd 16ths swing with the hats.
-            Lane::Snare | Lane::Rim => (swing(self.hat_swing), self.snare_ms),
-            Lane::Hat | Lane::OpenHat | Lane::Shaker => (swing(self.hat_swing), self.hat_ms),
+            Lane::Snare | Lane::Rim => (swing(self.hat_swing), self.snare_ms + push),
+            Lane::Hat | Lane::OpenHat | Lane::Shaker => (swing(self.hat_swing), self.hat_ms + push),
         }
     }
 
     /// Velocity shape of a lane over the bar, as a ceiling on the
-    /// pattern's own velocity: hats accent the beat, off-beat 8ths sit at
-    /// `offbeat` and 16ths below that; beat 1 is the strongest hit of the
-    /// bar for the kick and the hats. Snares keep the pattern's backbeats
-    /// and ghosts (0.25).
+    /// pattern's own velocity. From the template where it has the step
+    /// (the kick's range narrowed, so it keeps its weight); otherwise hats
+    /// accent the beat, off-beat 8ths sit at `offbeat` and 16ths below
+    /// that, and beat 1 is the strongest hit of the bar for the kick and
+    /// the hats. Snares keep the pattern's backbeats and ghosts (0.25).
     pub fn velocity(&self, lane: Lane, step: u32) -> f32 {
+        if let Some(v) = self.groove.and_then(|g| g.velocity(lane, step)) {
+            return if lane == Lane::Kick { 0.4 + 0.6 * v } else { v };
+        }
         let beat_one = if step == 0 { 1.0 } else { 0.9 };
         match lane {
             Lane::Kick => beat_one,

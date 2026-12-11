@@ -47,6 +47,11 @@ fn main() -> std::io::Result<()> {
     if let Ok(up) = std::env::var("ENDLESS_LOFI_RESAMPLE") {
         engine.force_resample(Some(up.parse().expect("ENDLESS_LOFI_RESAMPLE: semitones")));
     }
+    // ENDLESS_LOFI_GROOVE=off plays the drums with the hand-written feel
+    // alone, without the drummers' templates, for A/B.
+    if std::env::var("ENDLESS_LOFI_GROOVE").as_deref() == Ok("off") {
+        engine.force_groove(Some(false));
+    }
     let frames = sr * seconds;
     let mut w = BufWriter::new(File::create(&path)?);
     write_header(&mut w, sr, frames)?;
@@ -96,10 +101,11 @@ fn main() -> std::io::Result<()> {
             );
             if st.drums != "none" {
                 eprintln!(
-                    "         feel: hats {:.0}% swing, snare {:+.0} ms, bass {:+.0} ms",
+                    "         feel: hats {:.0}% swing, snare {:+.0} ms, bass {:+.0} ms · drummer {}",
                     st.hat_swing * 100.0,
                     st.snare_ms,
-                    st.bass_ms
+                    st.bass_ms,
+                    engine.drummer().unwrap_or("none (hand-written)")
                 );
             }
             let [keys, lead, counter, pad, bass] =

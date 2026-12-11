@@ -48,7 +48,7 @@
 - [x] S0 audit tool (#21): `Engine::render_stems` and `cargo xtask audit`, the measurements of RESEARCH.md per mood
 - [x] S1 mix and dynamics (#22): buses saturated separately, kick sidechain timed to the hit, 2:1 bus compressor with a detector high-pass, mono lows, band-limited reverb, wow on the keys only, lookahead limiter
 - [x] S2 groove, first half (#23): per-track `Feel` (kick on the grid, hats swung with their own offset, snare fixed late or early, bass behind the kick, ±2 ms jitter, hat accents); pitched jitter centred
-- [ ] S2 groove, second half: per-instrument timing and velocity tables from the Groove MIDI Dataset (`cargo xtask groove`; PLAN order #12)
+- [x] S2 groove, second half: per-instrument timing and velocity tables from the Groove MIDI Dataset (`cargo xtask groove`; PLAN order #12): 58 drummers' templates; each track with drums plays one, on top of the mood's swing and lateness
 - [x] S3 sampler and drum kits (#24): `SampleBank` in the core (velocity layers, round robins, level-matched to the synth voices); `endless-lofi-assets` with three embedded CC0 kits from Karoryfer (1.25 MB); `cargo xtask assets`; the 808 kit stays for energize and A/B
 - [x] S4 loop-first composer (#25): one 4- or 8-bar loop per track with a hook written once, arranged as intro → groove → hook → (B) → breakdown → return → outro over 130–170 s; fades, filter moves, fills and drops at section ends
 - [x] S5 melodic samples, one instrument per PR with a blind A/B against its synth: electric piano (sampled Wurlitzer, #30), upright piano (VCSL, #31), upright bass (Meatbass, #32), vibraphone (VCSL, #34), nylon guitar (FreePats, #35), and the "resample" trick (#36) (PLAN order #8). On the web they load after the music starts (first download about 1.2 MB)

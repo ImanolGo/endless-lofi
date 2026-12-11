@@ -1,6 +1,7 @@
 //! Development tasks that need dependencies the core must not have.
 
 pub mod audit;
+pub mod groove;
 pub mod instruments;
 pub mod kits;
 pub mod web;
