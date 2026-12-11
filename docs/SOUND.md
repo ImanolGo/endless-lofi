@@ -57,6 +57,8 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 ## Sampler
 
+**Drums (done, docs/PLAN.md S3).** `sampler::SampleBank` holds `f32` buffers by kit, lane and velocity layer (soft below 0.6, hard above), and plays round robins in turn. Apps hand it over with `Engine::load_samples` before playback; `endless-lofi-assets` builds it from the embedded kits (`drum_bank()`). A `Kind::Sample` voice reads its buffer with linear interpolation at the buffer's rate times the track's tuning (±1 semitone), and a closed hat chokes an open one as before. On load, each buffer gets a gain that matches it to the synthesized voice of its lane over 200 ms (the kick over 400 ms, plus `SAMPLED_KICK_TRIM_DB`), so the mix works with either. Each track picks a kit; energize plays the 808 voices on 35% of its tracks (`MoodParams::kit_808`). Lanes a kit lacks (the shaker everywhere, Swirly's rim) fall back to the synthesized voice. The choice comes from the kit's random stream, so loading samples never changes what is composed. `ENDLESS_LOFI_808=1 cargo run --example render_wav …` renders with the 808 voices only, for A/B.
+
 **Crate boundary (AGENTS.md hard rule 2):** `endless-lofi-core` stays dependency-free and has no threads or I/O. File reading, decoding (`lewton`) and SoundFont parsing (`rustysynth`) live in the apps or in a separate crate such as `endless-lofi-assets`. The core only receives already-decoded `f32` sample buffers, handed over before playback, and plays them back without allocating. Adding any of these dependencies still needs the discussion the rule asks for.
 
 1. **Phase 2a: SF2/SF3 via `rustysynth`/`rustysynth_ext`** (MIT, pure Rust). Fastest route. SF3 stores Ogg Vorbis, so assets stay small.
@@ -67,12 +69,13 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 ## Asset pipeline
 
-A Rust `xtask` (`cargo xtask assets`), run offline, not shipped:
+A Rust `xtask` (`cargo xtask assets`), run offline, not shipped. It is done for drums (see [ASSETS.md](ASSETS.md#in-the-app-now)):
 
-1. Read source files and a manifest (`assets/manifest.toml`: source URL, author, license, zones).
-2. Trim silence, cut notes to 3–5 s with a release fade, and normalize per instrument.
-3. Resample to 32 kHz mono (stereo comes from FX), then encode Ogg Vorbis around q3.
-4. Emit SFZ/SF3 plus an updated `CREDITS.md` table generated from the manifest. Licensing can't drift from the files.
+1. Read `assets/manifest.toml` (source repository, author, licence, files), download the files into `training/data/samples/`, refuse any licence but CC0 or public domain.
+2. Mix the microphones, pitch down by resampling, trim to the onset, low-pass hats, saturate, soften the attack, fade out, quantize to 12 bits at 26.04 kHz.
+3. Write `crates/endless-lofi-assets/data/drums.lofikit` (16-bit mono PCM) and print the `CREDITS.md` table, so licensing can't drift from the files.
+
+For melodic instruments (S5) the same pipeline will cut notes to 3–5 s with a release fade, at 22 to 32 kHz.
 
 Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 8 MB initial web download.**
 
@@ -85,7 +88,7 @@ Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 
 ## Mixing and loudness
 
 - Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).
-- Each mood has an output level (`MoodParams::level_db`, −3.4 to −4.2 dB; sleep −5.4 dB for −20 LUFS), applied after the compressor and before the limiter, gliding over ~2 s on a mood change. They were set from the average over seeds 1 to 6 at 300 s; songs differ by about ±1 LU, and true peaks sit between −1.4 and −3 dBTP (sleep about −6).
+- Each mood has an output level (`MoodParams::level_db`, −2.3 to −3.4 dB; sleep −5.4 dB for −20 LUFS; measured with the sampled kits loaded, as the app plays), applied after the compressor and before the limiter, gliding over ~2 s on a mood change. They were set from the average over seeds 1 to 6 at 300 s; songs differ by about ±1 LU, and true peaks sit between −1.4 and −3 dBTP (sleep about −6).
 - **Buses** (`Engine::next_frame`, constants at the top of `engine.rs`). Keys and pad (ducked) plus lead and counter-melody share a bus: reverb send, a barely-bending `fx::drive`, then wow and flutter. The bass is ducked and driven a little. The drums go through the crunch, then the hardest drive (they bend from about 0.3 of full scale). Drums and bass are delayed by the wow line's 8 ms centre so the keys stay in time. The drum bus sits about 1 to 4 dB above the music in RMS (`cargo xtask audit`).
 - **Sidechain** (`fx::Ducker`): the kick ducks keys, pad and bass, not the melody, by 4 to 8 dB per track (by mood, `MoodParams::duck_db`) with a 5 ms attack and a 150 to 250 ms release, timed to when the kick sounds rather than to the grid.
 - **Bus compressor** (`fx::Compressor`): 2:1, 30 ms attack, 200 ms release, soft knee at −20 dB, with an RMS detector high-passed at 150 Hz so the kick doesn't pump it. About 2 dB of gain reduction on average. Without the high-pass it reacted to the kicks and cost 2 to 3 dB of punch.

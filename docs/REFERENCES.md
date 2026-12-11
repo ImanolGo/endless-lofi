@@ -44,6 +44,9 @@ Sources behind the design decisions in this repo. Licenses and numbers were chec
 
 ## Samples and assets (ASSETS.md)
 
+- Karoryfer Samples drum kits (CC0), the default kits: Big Rusty Drums https://github.com/sfzinstruments/karoryfer.big-rusty-drums · Swirly Drums https://github.com/sfzinstruments/karoryfer.swirly-drums · Unruly Drums https://github.com/sfzinstruments/karoryfer.unruly-drums
+- Sonic Pi bundled samples (CC0, from Freesound; considered, not used). https://github.com/sonic-pi-net/sonic-pi/tree/dev/etc/samples
+- E-mu SP-1200 (12-bit, 26.04 kHz: the target of the kit treatment). https://en.wikipedia.org/wiki/E-mu_SP-1200
 - Versilian VCSL (CC0). https://versilian-studios.com/vcsl/
 - SFZ Instruments: pianos https://sfzinstruments.github.io/pianos/ · drums https://sfzinstruments.github.io/drums/ · basses https://sfzinstruments.github.io/basses/ · guitars https://sfzinstruments.github.io/guitars/
 - jRhodes3c / 3d. https://sfzinstruments.github.io/pianos/jrhodes3c/ · https://sfzinstruments.github.io/pianos/jrhodes3d/
@@ -65,6 +68,7 @@ Sources behind the design decisions in this repo. Licenses and numbers were chec
 | TR-808-style drum synthesis | 808-style drum kit (`synth.rs`) | K. J. Werner, J. S. Abel & J. O. Smith, "A Physically-Informed, Circuit-Bounded, Analog Emulation of the Roland TR-808 Bass Drum", DAFx 2014 |
 | Loudness measurement | Mixing (planned) | EBU R 128 / ITU-R BS.1770: https://tech.ebu.ch/publications/r128 |
 | SFZ format | Sampler v2 (planned) | https://sfzformat.com |
+| Windowed-sinc resampling | `cargo xtask assets` (pitching and resampling the kits) | J. O. Smith, "Digital Audio Resampling Home Page": https://ccrma.stanford.edu/~jos/resample/ |
 | xorshift* PRNG | `rng.rs` | G. Marsaglia, "Xorshift RNGs", *Journal of Statistical Software* 8(14), 2003 · S. Vigna, "An experimental exploration of Marsaglia's xorshift generators, scrambled", *ACM TOMS*, 2016 |
 
 ## Open-source synthesizers (to study, not to embed)
@@ -94,7 +98,9 @@ Licenses checked on crates.io.
 | lewton | Pure-Rust Ogg Vorbis decoder (sample loading) | MIT OR Apache-2.0 | https://github.com/RustAudio/lewton |
 | ebur128 | EBU R128 loudness measurement (`xtask`: loudness test and `cargo xtask loudness`; later the asset pipeline) | MIT | https://github.com/sdroege/ebur128 |
 | rustfft | FFT for the spectra in `cargo xtask audit` | MIT OR Apache-2.0 | https://github.com/ejmahler/RustFFT |
-| hound | WAV read/write (asset pipeline, tests) | Apache-2.0 | https://github.com/ruuda/hound |
+| hound | WAV decoding in `cargo xtask assets` | Apache-2.0 | https://github.com/ruuda/hound |
+| claxon | FLAC decoding in `cargo xtask assets` | Apache-2.0 | https://github.com/ruuda/claxon |
+| toml, serde | Reading `assets/manifest.toml` in `cargo xtask assets` | MIT OR Apache-2.0 | https://github.com/toml-rs/toml · https://serde.rs |
 | symphonia | Multi-format decoder (alternative to lewton) | **MPL-2.0** | https://github.com/pdeljanov/Symphonia |
 | tract | ONNX inference, pure Rust, WASM-capable | MIT OR Apache-2.0 | https://github.com/sonos/tract |
 | Burn | Deep-learning framework, ONNX → Rust codegen | MIT OR Apache-2.0 | https://github.com/tracel-ai/burn |

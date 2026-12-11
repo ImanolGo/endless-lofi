@@ -48,11 +48,21 @@ Verify each license on the actual download page before adding anything.
 |---|---|---|
 | Keys instrument | 2 velocity layers, every minor third, 3–5 s notes, mono 32 kHz Ogg/Opus | 2–3 MB each |
 | Bass | 1–2 layers | ~1 MB |
-| Drum kit | ~40 one-shots | 0.5–1 MB |
+| Drum kit | ~40 one-shots | 0.5–1 MB (now: three kits, 69 one-shots, 1.25 MB) |
 | Texture loop | 30–60 s stereo | 0.5–1 MB |
 | **Total (all kits)** | | **≤ 40 MB native, ≤ 8 MB initial web download** |
 
 For lo-fi, compression artifacts are hidden by the low-pass filter and the noise, so aggressive Ogg/Opus is fine.
+
+## In the app now
+
+Three drum kits (kick, snare, rim, closed and open hat; 2 velocity layers for kick, snare and closed hat; 3 round robins each), from Karoryfer's CC0 kits Big Rusty, Swirly and Unruly: 1.25 MB in `crates/endless-lofi-assets/data/drums.lofikit`, embedded in the binary. Swirly has no side stick, so its rim, and every kit's shaker, stay synthesized.
+
+- **Manifest:** `assets/manifest.toml` lists every source file, its source repository, author and licence, and the treatment. `cargo xtask assets` downloads the files into `training/data/samples/` (gitignored), rebuilds the kit file and prints the credits table. It refuses any licence other than CC0 or public domain.
+- **Format:** a small in-house one (`LOFIKIT1`: a header, then 16-bit mono PCM per round robin), so `endless-lofi-assets` needs no decoder dependency. The source FLAC and WAV files are decoded only by the xtask (`claxon`, `hound`).
+- **Treatment** (offline, in the xtask): mics mixed, pitched down 2 to 4 semitones by resampling, trimmed to the onset, low-passed at 5 to 6 kHz for hats, tape-saturated, a 1.5 ms softened attack, a fade-out, and quantized to 12 bits at 26.04 kHz (the SP-1200's rate).
+
+Earlier candidates that were not used: Sonic Pi's bundled samples (CC0, from Freesound) are a good source of single hits, but have no round robins.
 
 ## Folder layout (planned)
 

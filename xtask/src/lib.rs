@@ -1,6 +1,7 @@
 //! Development tasks that need dependencies the core must not have.
 
 pub mod audit;
+pub mod kits;
 
 use ebur128::{EbuR128, Mode};
 use endless_lofi_core::{Engine, Mood};
@@ -30,9 +31,16 @@ pub struct Loudness {
     pub true_peak: f64,
 }
 
+/// An engine as the app runs it: with the embedded drum kits loaded.
+pub fn engine(sr: f32, seed: u64, mood: Mood) -> Engine {
+    let mut e = Engine::new(sr, seed, mood);
+    e.load_samples(endless_lofi_assets::drum_bank());
+    e
+}
+
 /// Render `seconds` of `mood` from `seed` at `sr` and measure it.
 pub fn measure(mood: Mood, seed: u64, seconds: f32, sr: u32) -> Loudness {
-    let mut engine = Engine::new(sr as f32, seed, mood);
+    let mut engine = engine(sr as f32, seed, mood);
     let mut meter =
         EbuR128::new(2, sr, Mode::I | Mode::LRA | Mode::TRUE_PEAK).expect("ebur128 meter");
     let mut buf = vec![0.0f32; 4096 * 2];

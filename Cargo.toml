@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/endless-lofi-core", "apps/endless-lofi-desktop", "xtask"]
+members = ["crates/endless-lofi-core", "crates/endless-lofi-assets", "apps/endless-lofi-desktop", "xtask"]
 default-members = ["crates/endless-lofi-core"]
 
 [workspace.package]

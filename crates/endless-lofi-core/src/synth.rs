@@ -553,6 +553,16 @@ pub enum Kind {
         lp: f32,
         hp: f32,
     },
+    /// A recorded hit from the engine's `SampleBank`, read at `pos` and
+    /// advanced by `step` source samples per output sample (its rate over
+    /// ours, times the kit's pitch). `open` marks an open hat, which a
+    /// closed hat chokes. Rendered by `Voice::tick_sample`.
+    Sample {
+        buf: usize,
+        pos: f64,
+        step: f64,
+        open: bool,
+    },
 }
 
 impl Kind {
@@ -681,6 +691,42 @@ impl Voice {
     /// next closed hat). Never lengthens it.
     pub fn choke(&mut self, after: i64) {
         self.gate = self.gate.min(self.t + after);
+    }
+
+    /// Render one sample of a `Kind::Sample` voice from its buffer: linear
+    /// interpolation, scaled by velocity and gain, with a 10 ms release
+    /// once the gate closes (a choked open hat).
+    pub fn tick_sample(&mut self, sr: f32, data: &[f32]) -> f32 {
+        if self.done {
+            return 0.0;
+        }
+        if self.t < 0 {
+            self.t += 1;
+            return 0.0;
+        }
+        let Kind::Sample { pos, step, .. } = &mut self.kind else {
+            self.done = true;
+            return 0.0;
+        };
+        let i = *pos as usize;
+        if i + 1 >= data.len() {
+            self.done = true;
+            return 0.0;
+        }
+        let frac = (*pos - i as f64) as f32;
+        let s = data[i] + (data[i + 1] - data[i]) * frac;
+        *pos += *step;
+        let env = if self.t > self.gate {
+            let e = (-((self.t - self.gate) as f32) / (0.01 * sr)).exp();
+            if e < 1e-3 {
+                self.done = true;
+            }
+            e
+        } else {
+            1.0
+        };
+        self.t += 1;
+        s * env * self.vel * self.gain
     }
 
     /// Render one sample at sample rate `sr`.
@@ -1008,6 +1054,11 @@ impl Voice {
                 }
                 (*lp - *hp) * env * vel
             }
+            // Needs the bank's buffer: rendered by `tick_sample`.
+            Kind::Sample { .. } => {
+                self.done = true;
+                0.0
+            }
         };
         if !out.is_finite() {
             self.done = true;
@@ -1091,6 +1142,25 @@ impl DrumKit {
             open_decay: r(0.22, 0.4),
         }
     }
+}
+
+/// RMS over the first `window` seconds of the synthesized voice of a drum
+/// lane (default kit, full velocity): the level sampled kits are matched to.
+pub fn reference_rms(lane: crate::drums::Lane, sr: f32, window: f32) -> f32 {
+    use crate::drums::Lane;
+    let kit = DrumKit::default();
+    let kind = match lane {
+        Lane::Kick => kick(&kit),
+        Lane::Snare => snare(&kit),
+        Lane::Rim => rim(),
+        Lane::Hat => hat(&kit),
+        Lane::OpenHat => open_hat(&kit),
+        Lane::Shaker => shaker(),
+    };
+    let n = (window * sr) as usize;
+    let mut v = Voice::new(kind, Bus::Drums, 0.0, 1.0, 0, n as i64 * 4, 0.0, 1.0, 7);
+    let energy: f32 = (0..n).map(|_| v.tick(sr).powi(2)).sum();
+    (energy / n as f32).sqrt()
 }
 
 pub fn kick(kit: &DrumKit) -> Kind {
@@ -1484,5 +1554,31 @@ mod tests {
             let hz = crossings as f32 / 0.1;
             assert!((hz - kit.kick_hz).abs() < 10.0, "{hz} vs {}", kit.kick_hz);
         }
+    }
+
+    #[test]
+    fn a_sample_voice_interpolates_and_can_be_choked() {
+        let data: Vec<f32> = (0..100).map(|i| i as f32 / 100.0).collect();
+        let kind = Kind::Sample {
+            buf: 0,
+            pos: 0.0,
+            step: 0.5,
+            open: true,
+        };
+        let mut v = Voice::new(kind, Bus::Drums, 0.0, 1.0, 2, 10_000, 0.0, 2.0, 1);
+        let out: Vec<f32> = (0..6).map(|_| v.tick_sample(1000.0, &data)).collect();
+        // Two samples of delay, then half-speed linear interpolation, ×2 gain.
+        assert_eq!(&out[..2], &[0.0, 0.0]);
+        for (got, want) in out[2..].iter().zip([0.0, 0.01, 0.02, 0.03]) {
+            assert!((got - want).abs() < 1e-6, "{out:?}");
+        }
+        // Choked: fades within ~70 ms (10 ms time constant) and ends.
+        v.choke(0);
+        let mut n = 0;
+        while !v.is_done() && n < 1000 {
+            v.tick_sample(1000.0, &data);
+            n += 1;
+        }
+        assert!(v.is_done() && n < 80, "{n}");
     }
 }

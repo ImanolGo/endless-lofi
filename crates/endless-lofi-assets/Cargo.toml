@@ -1,0 +1,18 @@
+[package]
+name = "endless-lofi-assets"
+description = "Sample data for endless-lofi: the embedded drum kits and their file format."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# No dependencies: the kits are stored in a small in-house format (16-bit
+# PCM with a short header), so no audio decoder is needed. The audio itself
+# is CC0; see CREDITS.md.
+[dependencies]
+# Optional: `drum_bank()` builds the engine's `SampleBank` directly.
+endless-lofi-core = { path = "../endless-lofi-core", optional = true }
+
+[features]
+engine = ["dep:endless-lofi-core"]

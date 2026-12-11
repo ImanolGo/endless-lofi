@@ -3,13 +3,16 @@
 //! - `cargo xtask loudness [seconds] [seed]`: EBU R 128 loudness of every mood.
 //! - `cargo xtask audit [seconds] [seed]`: the mix measurements of
 //!   docs/RESEARCH.md for every mood.
+//! - `cargo xtask assets`: build the embedded drum kits from
+//!   assets/manifest.toml.
 
 use endless_lofi_core::Mood;
 use xtask::audit::{audit, Audit};
 use xtask::{measure, target, CEILING_DBTP, TOLERANCE_LU};
 
 const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
-       cargo xtask audit    [seconds = 600] [seed = 1]";
+       cargo xtask audit    [seconds = 600] [seed = 1]
+       cargo xtask assets";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -18,6 +21,13 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("loudness") => loudness(seconds, seed),
         Some("audit") => audit_all(seconds, seed),
+        Some("assets") => {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+            if let Err(e) = xtask::kits::build(&root) {
+                eprintln!("error: {e}");
+                std::process::exit(1);
+            }
+        }
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);

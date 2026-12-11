@@ -16,6 +16,7 @@ use crate::harmony::{Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
+use crate::sampler::SampleBank;
 use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
@@ -52,6 +53,12 @@ const MASTER: f32 = 0.8;
 const COMP_THRESHOLD_DB: f32 = -20.0;
 /// Below this the side channel is cut: bass and kick sit in the middle.
 const MONO_BELOW_HZ: f32 = 150.0;
+/// Sampled kicks are matched to the 808 kick over 400 ms, then raised by
+/// this much. A recorded kick has a sharper attack and less body than the
+/// 808's sine at the same energy, so the drum bus bends it harder: +3 dB
+/// brings the drum bus back within about 2.5 dB of the 808 mix (and the
+/// punch back over 6.5 dB); +6 dB only gained 1 dB more, as clipping.
+const SAMPLED_KICK_TRIM_DB: f32 = 3.0;
 /// Peak limiter ceiling: −1.5 dBFS sample peak keeps true peak under −1 dBTP.
 const LIMIT_DB: f32 = -1.5;
 
@@ -104,6 +111,9 @@ pub struct Status {
     pub hat_swing: f32,
     pub snare_ms: f32,
     pub bass_ms: f32,
+    /// Sampled drum kit (index into the loaded bank), or `None` for the
+    /// 808 voices. `Engine::drum_kit` gives its name.
+    pub sample_kit: Option<usize>,
     /// Phrase form of the melody right now, or "solo".
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
@@ -146,6 +156,12 @@ struct Track {
     solo: Option<u32>,
     /// Per-instrument timing and velocity shape of drums and bass.
     feel: Feel,
+    /// Drums: the 808 voices, or a sampled kit. `kit_pick` chooses among
+    /// whatever kits are loaded (it is drawn before any are), and
+    /// `kit_pitch` tunes the whole kit (as a playback-rate ratio).
+    use_808: bool,
+    kit_pick: u32,
+    kit_pitch: f32,
 }
 
 /// The buses of one frame before the master stage (see [`Engine::render_stems`]).
@@ -197,6 +213,8 @@ pub struct Engine {
 
     voices: Vec<Voice>,
     voice_seed: u64,
+    /// Sampled drum kits, handed over by `load_samples`.
+    bank: SampleBank,
 
     duck: Ducker,
     lpf: Lowpass,
@@ -249,6 +267,9 @@ impl Engine {
                 approach: Approach::Below,
                 solo: None,
                 feel: Feel::STRAIGHT,
+                use_808: true,
+                kit_pick: 0,
+                kit_pitch: 1.0,
             },
             track_count: 0,
             recent_progs: [usize::MAX; 4],
@@ -269,6 +290,7 @@ impl Engine {
             counter_dir: 1,
             counter_rhythm: [false; 8],
             voices: Vec::with_capacity(MAX_VOICES),
+            bank: SampleBank::new(),
             voice_seed: seed.wrapping_mul(31),
             duck: Ducker::new(),
             lpf: Lowpass::new(sample_rate, 8000.0),
@@ -305,6 +327,49 @@ impl Engine {
     /// The user's setting for a texture: `None` when the mood decides.
     pub fn texture(&self, texture: Texture) -> Option<f32> {
         self.ambience.user(texture)
+    }
+
+    /// Hand over sampled drum kits (see `endless-lofi-assets`). Call it
+    /// before playback, not from the audio thread: it allocates. Each
+    /// buffer is matched in level to the synthesized voice of its lane over
+    /// its first 200 ms, about the window over which a drum's loudness is
+    /// heard (the kick over 400 ms and trimmed, see `SAMPLED_KICK_TRIM_DB`),
+    /// so the mix holds whichever kit plays. Tracks then play a sampled kit, except where the mood asks
+    /// for the 808 kit (`MoodParams::kit_808`) or a kit lacks a lane.
+    pub fn load_samples(&mut self, mut bank: SampleBank) {
+        let window = |lane| if lane == Lane::Kick { 0.4 } else { 0.2 };
+        let refs = Lane::ALL.map(|lane| synth::reference_rms(lane, self.sr, window(lane)));
+        for b in &mut bank.buffers {
+            // Shorter buffers count their silence after the end.
+            let n = ((window(b.lane) * b.rate) as usize).max(1);
+            let m = n.min(b.data.len());
+            let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt();
+            let trim = if b.lane == Lane::Kick {
+                db_to_gain(SAMPLED_KICK_TRIM_DB)
+            } else {
+                1.0
+            };
+            b.gain = if rms > 1e-6 {
+                refs[b.lane as usize] / rms * trim
+            } else {
+                0.0
+            };
+        }
+        self.bank = bank;
+    }
+
+    /// The sampled kit the current track plays, if any.
+    fn sample_kit(&self) -> Option<usize> {
+        let n = self.bank.kit_count();
+        (n > 0 && !self.track.use_808).then(|| self.track.kit_pick as usize % n)
+    }
+
+    /// The name of the drum kit playing now: a sampled kit or "808".
+    pub fn drum_kit(&self) -> &str {
+        match self.sample_kit() {
+            Some(k) => self.bank.kit_name(k),
+            None => "808",
+        }
     }
 
     pub fn mood(&self) -> Mood {
@@ -346,6 +411,7 @@ impl Engine {
             hat_swing: self.track.feel.hat_swing,
             snare_ms: self.track.feel.snare_ms,
             bass_ms: self.track.feel.bass_ms,
+            sample_kit: self.sample_kit(),
             melody: if self.in_solo() {
                 "solo"
             } else {
@@ -536,6 +602,9 @@ impl Engine {
             approach: *self.rng.pick(&Approach::ALL),
             solo,
             feel: Feel::STRAIGHT,
+            use_808: true,
+            kit_pick: 0,
+            kit_pitch: 1.0,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
@@ -548,6 +617,11 @@ impl Engine {
         self.duck.release = self.kit_rng.range(p.duck_release.0, p.duck_release.1);
         // The feel comes from the kit stream too, so a seed's notes stay put.
         self.track.feel = Feel::roll(&mut self.kit_rng, &p.feel);
+        // Sampled kit or 808, which kit, and ±1 semitone of tuning. Always
+        // drawn, so loading samples never changes what follows.
+        self.track.use_808 = self.kit_rng.chance(p.kit_808);
+        self.track.kit_pick = self.kit_rng.below(1 << 16) as u32;
+        self.track.kit_pitch = 2f32.powf(self.kit_rng.range(-1.0, 1.0) / 12.0);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience.new_track(p.textures);
         let n = self.motif_notes(1.0);
@@ -686,7 +760,10 @@ impl Engine {
         let mut bass = [0.0f32; 2];
         let mut drums = [0.0f32; 2];
         for v in &mut self.voices {
-            let s = v.tick(self.sr);
+            let s = match v.kind {
+                Kind::Sample { buf, .. } => v.tick_sample(self.sr, &self.bank.buffers[buf].data),
+                _ => v.tick(self.sr),
+            };
             let gl = (0.5 * (1.0 - v.pan)).sqrt();
             let gr = (0.5 * (1.0 + v.pan)).sqrt();
             let bus = match v.bus {
@@ -974,8 +1051,8 @@ impl Engine {
     }
 
     /// Play a drum hit.
-    fn hit(&mut self, kind: Kind, vel: f32, delay: i64, gate_s: f32, pan: f32) {
-        self.spawn(kind, Bus::Drums, 1.0, 0.0, vel, delay, gate_s, pan);
+    fn hit(&mut self, kind: Kind, gain: f32, vel: f32, delay: i64, gate_s: f32, pan: f32) {
+        self.spawn(kind, Bus::Drums, gain, 0.0, vel, delay, gate_s, pan);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1058,12 +1135,32 @@ impl Engine {
             if lane == Lane::Hat {
                 // A closed hat chokes a ringing open hat.
                 for voice in &mut self.voices {
-                    if matches!(voice.kind, Kind::Hat { open: true, .. }) {
+                    if matches!(
+                        voice.kind,
+                        Kind::Hat { open: true, .. } | Kind::Sample { open: true, .. }
+                    ) {
                         voice.choke(d);
                     }
                 }
             }
-            self.hit(kind, v, d, gate, pan);
+            // A sampled kit plays the lane if it has it.
+            let sampled = self.sample_kit().and_then(|k| {
+                let buf = self.bank.pick(k, lane, vel)?;
+                let b = &self.bank.buffers[buf];
+                let step = b.rate as f64 / self.sr as f64 * self.track.kit_pitch as f64;
+                let open = lane == Lane::OpenHat;
+                Some((
+                    Kind::Sample {
+                        buf,
+                        pos: 0.0,
+                        step,
+                        open,
+                    },
+                    b.gain,
+                ))
+            });
+            let (kind, gain) = sampled.unwrap_or((kind, 1.0));
+            self.hit(kind, gain, v, d, gate, pan);
             if lane == Lane::Kick {
                 // Duck when the kick sounds, not on the grid.
                 self.duck.trigger_in(d.max(0) as u32);
@@ -1478,6 +1575,76 @@ mod tests {
             .sum::<f32>()
             / n as f32;
         assert!(mean_ms.abs() < 0.5, "{mean_ms}");
+    }
+
+    /// A small kit of decaying noise bursts, one per lane and layer.
+    fn test_bank() -> SampleBank {
+        let mut b = SampleBank::new();
+        let k = b.add_kit("test kit");
+        let mut rng = Rng::new(1);
+        for lane in [Lane::Kick, Lane::Snare, Lane::Hat, Lane::OpenHat] {
+            for layer in 0..2 {
+                for _ in 0..2 {
+                    let data = (0..2000)
+                        .map(|i| rng.bipolar() * (-(i as f32) / 400.0).exp())
+                        .collect();
+                    b.add(k, lane, layer, 8000.0, data);
+                }
+            }
+        }
+        b
+    }
+
+    #[test]
+    fn a_loaded_kit_plays_and_the_music_stays_the_same() {
+        let sr = 11_025.0;
+        let mut plain = Engine::new(sr, 6, Mood::Focus);
+        let mut sampled = Engine::new(sr, 6, Mood::Focus);
+        sampled.load_samples(test_bank());
+        assert_eq!(plain.drum_kit(), "808");
+        assert_eq!(sampled.drum_kit(), "test kit");
+        let mut a = vec![0.0; 11_025 * 2];
+        let mut b = vec![0.0; 11_025 * 2];
+        let mut heard_sample = false;
+        for _ in 0..40 {
+            plain.render(&mut a);
+            sampled.render(&mut b);
+            heard_sample |= sampled
+                .voices
+                .iter()
+                .any(|v| matches!(v.kind, Kind::Sample { .. }));
+            assert!(b.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+        }
+        assert!(heard_sample, "no sampled voice ever played");
+        assert_ne!(a, b, "the samples changed nothing");
+        // Same composition: same tracks, chords and drum hits.
+        let (sa, sb) = (plain.status(), sampled.status());
+        assert_eq!(
+            (sa.track, sa.bar, sa.progression),
+            (sb.track, sb.bar, sb.progression)
+        );
+        assert_eq!(plain.hit_log.len(), sampled.hit_log.len());
+        // The rim has no samples in this kit: it falls back to the 808 rim.
+        assert!(!sampled.bank.has(0, Lane::Rim));
+    }
+
+    #[test]
+    fn sampled_voices_are_level_matched() {
+        let mut e = Engine::new(44_100.0, 1, Mood::Focus);
+        e.load_samples(test_bank());
+        for b in &e.bank.buffers {
+            let window = if b.lane == Lane::Kick { 0.4 } else { 0.2 };
+            let n = (window * b.rate) as usize;
+            let m = n.min(b.data.len());
+            let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt();
+            let want = synth::reference_rms(b.lane, 44_100.0, window)
+                * if b.lane == Lane::Kick {
+                    db_to_gain(SAMPLED_KICK_TRIM_DB)
+                } else {
+                    1.0
+                };
+            assert!((20.0 * (rms * b.gain / want).log10()).abs() < 0.01);
+        }
     }
 
     #[test]

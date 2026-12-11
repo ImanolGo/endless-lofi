@@ -9,6 +9,11 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+claxon = "0.4.3"
 ebur128 = "0.1.11"
+endless-lofi-assets = { path = "../crates/endless-lofi-assets", features = ["engine"] }
 endless-lofi-core = { path = "../crates/endless-lofi-core" }
+hound = "3.5.1"
 rustfft = "6.4.1"
+serde = { version = "1.0.230", features = ["derive"] }
+toml = "1.0.7"

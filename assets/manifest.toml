@@ -1,0 +1,264 @@
+# Drum kits built into the app (docs/PLAN.md S3).
+#
+# `cargo xtask assets` downloads every file listed here into
+# training/data/samples/ (never committed), applies the lo-fi treatment
+# below, and writes crates/endless-lofi-assets/data/drums.lofikit, which the
+# app embeds. It also prints the credits table for CREDITS.md.
+#
+# Only CC0 or public-domain sources go in the default build (docs/ASSETS.md).
+# Re-read a source's licence file before adding it.
+
+[treatment]
+# Stored sample rate: the SP-1200's 26.04 kHz.
+rate = 26040
+# Quantized to this many bits before storing as 16-bit PCM.
+bits = 12
+# Tape saturation drive (tanh, peak-normalized before and after).
+drive = 1.6
+# Attack softened with a raised-cosine fade-in of this length (ms).
+soft_attack_ms = 1.5
+# Fade-out over the last part of each hit (fraction of its length).
+fade = 0.35
+
+[[source]]
+id = "big-rusty"
+title = "Big Rusty Drums"
+author = "Karoryfer Samples"
+license = "CC0-1.0"
+url = "https://github.com/sfzinstruments/karoryfer.big-rusty-drums"
+raw = "https://raw.githubusercontent.com/sfzinstruments/karoryfer.big-rusty-drums/main/"
+
+[[source]]
+id = "swirly"
+title = "Swirly Drums"
+author = "Karoryfer Samples"
+license = "CC0-1.0"
+url = "https://github.com/sfzinstruments/karoryfer.swirly-drums"
+raw = "https://raw.githubusercontent.com/sfzinstruments/karoryfer.swirly-drums/main/"
+
+[[source]]
+id = "unruly"
+title = "Unruly Drums"
+author = "Karoryfer Samples"
+license = "CC0-1.0"
+url = "https://github.com/sfzinstruments/karoryfer.unruly-drums"
+raw = "https://raw.githubusercontent.com/sfzinstruments/karoryfer.unruly-drums/main/"
+
+# A kit is a list of hits. Each hit is one lane and velocity layer (0 soft,
+# 1 hard), with one sample per round robin: `{rr}` in a path is replaced by
+# each entry of `rr`. Several paths are mixed (close and overhead mics) with
+# `gains`. `length` is in seconds after pitching; `lowpass` (Hz) is optional.
+# `pitch` (semitones) pitches the whole kit down, as when a sample is played
+# slower on a sampler.
+
+# Big Rusty: a 24" kick and a 14" snare, dampened, with a bit of room.
+[[kit]]
+name = "rusty"
+source = "big-rusty"
+pitch = -3.0
+
+[[kit.hit]]
+lane = "kick"
+layer = 0
+paths = ["Samples/kick_24/kick/kick/k_vl6_rr{rr}.flac", "Samples/kick_24/kick/oh/k_vl6_rr{rr}.flac"]
+gains = [1.0, 0.6]
+rr = [1, 2, 3]
+length = 0.45
+
+[[kit.hit]]
+lane = "kick"
+layer = 1
+paths = ["Samples/kick_24/kick/kick/k_vl12_rr{rr}.flac", "Samples/kick_24/kick/oh/k_vl12_rr{rr}.flac"]
+gains = [1.0, 0.6]
+rr = [1, 2, 3]
+length = 0.45
+
+[[kit.hit]]
+lane = "snare"
+layer = 0
+paths = ["Samples/snare_14/center/top/sn_center_vl4_rr{rr}.flac", "Samples/snare_14/center/oh/sn_center_vl4_rr{rr}.flac"]
+gains = [1.0, 0.6]
+rr = [1, 2, 3]
+length = 0.4
+
+[[kit.hit]]
+lane = "snare"
+layer = 1
+paths = ["Samples/snare_14/center/top/sn_center_vl9_rr{rr}.flac", "Samples/snare_14/center/oh/sn_center_vl9_rr{rr}.flac"]
+gains = [1.0, 0.6]
+rr = [1, 2, 3]
+length = 0.4
+
+[[kit.hit]]
+lane = "rim"
+layer = 0
+paths = ["Samples/snare_14/sidestick/top/sn_ss_vl3_rr{rr}.flac", "Samples/snare_14/sidestick/oh/sn_ss_vl3_rr{rr}.flac"]
+gains = [1.0, 0.5]
+rr = [1, 2, 3]
+length = 0.2
+
+[[kit.hit]]
+lane = "hat"
+layer = 0
+paths = ["Samples/hihat_14/tc/cl/ht_tc_vl3_rr{rr}.flac", "Samples/hihat_14/tc/oh/ht_tc_vl3_rr{rr}.flac"]
+gains = [1.0, 0.5]
+rr = [1, 2, 3]
+length = 0.15
+lowpass = 6000.0
+
+[[kit.hit]]
+lane = "hat"
+layer = 1
+paths = ["Samples/hihat_14/tc/cl/ht_tc_vl7_rr{rr}.flac", "Samples/hihat_14/tc/oh/ht_tc_vl7_rr{rr}.flac"]
+gains = [1.0, 0.5]
+rr = [1, 2, 3]
+length = 0.15
+lowpass = 6000.0
+
+[[kit.hit]]
+lane = "open_hat"
+layer = 0
+paths = ["Samples/hihat_14/open/cl/ht_open_vl4_rr{rr}.flac", "Samples/hihat_14/open/oh/ht_open_vl4_rr{rr}.flac"]
+gains = [1.0, 0.5]
+rr = [1, 2, 3]
+length = 0.6
+lowpass = 5000.0
+
+# Swirly: a marching bass drum and a bright snare, darker after pitching.
+# No sidestick; the rim stays synthesized.
+[[kit]]
+name = "swirly"
+source = "swirly"
+pitch = -4.0
+
+[[kit.hit]]
+lane = "kick"
+layer = 0
+paths = ["Samples/marching_kick/marching_kick_vl9_rr{rr}_reso.wav", "Samples/marching_kick/marching_kick_vl9_rr{rr}_beater.wav"]
+gains = [1.0, 0.6]
+rr = [1, 2, 3]
+length = 0.45
+
+[[kit.hit]]
+lane = "kick"
+layer = 1
+paths = ["Samples/marching_kick/marching_kick_vl18_rr{rr}_reso.wav", "Samples/marching_kick/marching_kick_vl18_rr{rr}_beater.wav"]
+gains = [1.0, 0.6]
+rr = [1, 2, 3]
+length = 0.45
+
+[[kit.hit]]
+lane = "snare"
+layer = 0
+paths = ["Samples/snare_main/snare_hit_vl5_rr{rr}_top.wav", "Samples/snare_main/snare_hit_vl5_rr{rr}_btm.wav"]
+gains = [1.0, 0.3]
+rr = [1, 2, 3]
+length = 0.4
+
+[[kit.hit]]
+lane = "snare"
+layer = 1
+paths = ["Samples/snare_main/snare_hit_vl10_rr{rr}_top.wav", "Samples/snare_main/snare_hit_vl10_rr{rr}_btm.wav"]
+gains = [1.0, 0.3]
+rr = [1, 2, 3]
+length = 0.4
+
+[[kit.hit]]
+lane = "hat"
+layer = 0
+paths = ["Samples/hat_closed/hh_closed_vl5_rr{rr}.wav"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.15
+lowpass = 5500.0
+
+[[kit.hit]]
+lane = "hat"
+layer = 1
+paths = ["Samples/hat_closed/hh_closed_vl10_rr{rr}.wav"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.15
+lowpass = 5500.0
+
+[[kit.hit]]
+lane = "open_hat"
+layer = 0
+paths = ["Samples/hat_open/hh_open_vl7_rr{rr}.wav"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.6
+lowpass = 5000.0
+
+# Unruly: every drum has snare wires on it, so even the kick rattles.
+[[kit]]
+name = "unruly"
+source = "unruly"
+pitch = -2.0
+
+[[kit.hit]]
+lane = "kick"
+layer = 0
+paths = ["Samples/k20/in/rr{rr}/kick_dirty_vl4_rr{rr}.flac", "Samples/k20/oh/rr{rr}/kick_dirty_vl4_rr{rr}.flac"]
+gains = [1.0, 0.5]
+rr = [1, 2, 3]
+length = 0.45
+
+[[kit.hit]]
+lane = "kick"
+layer = 1
+paths = ["Samples/k20/in/rr{rr}/kick_dirty_vl7_rr{rr}.flac", "Samples/k20/oh/rr{rr}/kick_dirty_vl7_rr{rr}.flac"]
+gains = [1.0, 0.5]
+rr = [1, 2, 3]
+length = 0.45
+
+[[kit.hit]]
+lane = "snare"
+layer = 0
+paths = ["Samples/s14/top/rr{rr}/s14_center_vl4_rr{rr}.flac", "Samples/s14/ohl/rr{rr}/s14_center_vl4_rr{rr}.flac", "Samples/s14/ohr/rr{rr}/s14_center_vl4_rr{rr}.flac"]
+gains = [1.0, 0.4, 0.4]
+rr = [1, 2, 3]
+length = 0.4
+
+[[kit.hit]]
+lane = "snare"
+layer = 1
+paths = ["Samples/s14/top/rr{rr}/s14_center_vl7_rr{rr}.flac", "Samples/s14/ohl/rr{rr}/s14_center_vl7_rr{rr}.flac", "Samples/s14/ohr/rr{rr}/s14_center_vl7_rr{rr}.flac"]
+gains = [1.0, 0.4, 0.4]
+rr = [1, 2, 3]
+length = 0.4
+
+[[kit.hit]]
+lane = "rim"
+layer = 0
+paths = ["Samples/s14/top/rr{rr}/s14_sstick_vl4_rr{rr}.flac", "Samples/s14/ohl/rr{rr}/s14_sstick_vl4_rr{rr}.flac"]
+gains = [1.0, 0.4]
+rr = [1, 2, 3]
+length = 0.2
+
+[[kit.hit]]
+lane = "hat"
+layer = 0
+paths = ["Samples/h14/cl/rr{rr}/hh_closed_tip_vl3_rr{rr}.flac"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.15
+lowpass = 6000.0
+
+[[kit.hit]]
+lane = "hat"
+layer = 1
+paths = ["Samples/h14/cl/rr{rr}/hh_closed_tip_vl6_rr{rr}.flac"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.15
+lowpass = 6000.0
+
+[[kit.hit]]
+lane = "open_hat"
+layer = 0
+paths = ["Samples/h14/cl/rr{rr}/hh_open_tip_vl4_rr{rr}.flac"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.6
+lowpass = 5000.0
