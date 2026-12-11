@@ -2,11 +2,11 @@
 
 **This is the status page.** Every piece of work is a checkbox here. The reasoning behind the current work and its order are in [PLAN.md](PLAN.md) (section 7 lists the same steps with their PRs). Details of the sound work are in [SOUND.md](SOUND.md), and sources in [REFERENCES.md](REFERENCES.md).
 
-**Now (December 2026):** Phase 0 sound work is done through PLAN step S5 (audit tool, mix, groove with drummers' templates, sampled drum kits, loop-first composer, sampled melodic instruments). The control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume. The web app (#29) and the desktop window (#39, #40) share one screen and play all five moods; the terminal player stays, with a JSON mode for scripts (#38).
+**Now (December 2026):** Phase 0 sound work is done through PLAN step S5 (audit tool, mix, groove with drummers' templates, sampled drum kits, loop-first composer, sampled melodic instruments). The control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume. The web app (#29), the desktop window (#39, #40) and the Android app (#45, #46) share one screen and play all five moods; the terminal player stays, with a JSON mode for scripts (#38).
 
 **Still open in Phase 0:** the listening pass on every mood, which decides the exit criterion. S6 (harmony tables) was dropped: its dataset is non-commercial. Every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
 
-**Next:** Android (PLAN order #10), after the listening pass. Testing the web app on phones (Android Chrome, iOS Safari) is open.
+**Next:** tuning from the listening pass. Testing the Android app on a real phone and the web app on phones (Android Chrome, iOS Safari) is open.
 
 ## Phase 0: sound and core (desktop)
 
@@ -66,7 +66,7 @@
 - [ ] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 45 s fade), seed and share link, now-playing line, a small animated scene (web #29 and desktop #39 share `crates/endless-lofi-ui`; Android to follow)
 - [x] Desktop app (#9): the same screen in a window (#39), tray icon and media keys (#40: MPRIS on Linux, Now Playing on macOS; SMTC on Windows not done). No packages: install with `cargo install --locked --path apps/endless-lofi-gui` (and `apps/endless-lofi-desktop` for the terminal player)
 - [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal. The shared screen in a WebView and the engine on AAudio; a Media3 session service for background play, the notification, lock-screen and headset controls, audio focus and becoming-noisy. Left: a test on a real phone
-- [ ] README rewrite with a web demo link and a short video (#11, PLAN section 6)
+- [x] README rewrite with a web demo link and a short video (#11, PLAN section 6): demo links per mood, a 27 s video of four moods with a GIF fallback (`tools/demo/make_demo.py` remakes both), platform table, library quick start, review by listening
 
 ## Phase 2: samples, variety and polish
 
