@@ -1,0 +1,246 @@
+//! # endless-lofi-assets
+//!
+//! The sample data endless-lofi plays, kept out of `endless-lofi-core` so
+//! the core stays free of I/O and file formats (AGENTS.md rule 2). The
+//! default drum kits are embedded in the binary, so the app works offline.
+//!
+//! The data is plain: a [`Kit`] is a list of [`Hit`]s, each a drum lane, a
+//! velocity layer and one `f32` buffer per round robin. Hand it to the
+//! engine with `Engine::load_samples` before playback.
+//!
+//! `cargo xtask assets` builds `data/drums.lofikit` from
+//! `assets/manifest.toml`. Every sound in it is CC0; see CREDITS.md.
+
+use std::fmt;
+
+/// Drum lanes, in the order of `endless_lofi_core::drums::Lane`.
+pub const LANES: [&str; 6] = ["kick", "snare", "rim", "hat", "open_hat", "shaker"];
+
+/// The default drum kits, as built by `cargo xtask assets`.
+pub const DRUMS: &[u8] = include_bytes!("../data/drums.lofikit");
+
+/// A drum kit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kit {
+    pub name: String,
+    /// Sample rate of every buffer in the kit (Hz).
+    pub rate: u32,
+    pub hits: Vec<Hit>,
+}
+
+/// One lane and velocity layer of a kit.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Hit {
+    /// Index into [`LANES`].
+    pub lane: u8,
+    /// 0 = soft, 1 = hard.
+    pub layer: u8,
+    /// One mono buffer per round robin, in −1..1.
+    pub round_robins: Vec<Vec<f32>>,
+}
+
+/// The default kits as the engine's sample bank, ready for
+/// `Engine::load_samples`.
+#[cfg(feature = "engine")]
+pub fn drum_bank() -> endless_lofi_core::SampleBank {
+    use endless_lofi_core::drums::Lane;
+    let mut bank = endless_lofi_core::SampleBank::new();
+    for kit in default_drums() {
+        let k = bank.add_kit(&kit.name);
+        for hit in kit.hits {
+            for rr in hit.round_robins {
+                bank.add(
+                    k,
+                    Lane::ALL[hit.lane as usize],
+                    hit.layer,
+                    kit.rate as f32,
+                    rr,
+                );
+            }
+        }
+    }
+    bank
+}
+
+/// Decode the embedded default kits.
+pub fn default_drums() -> Vec<Kit> {
+    decode(DRUMS).expect("the embedded drum kits are valid")
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Error {
+    BadMagic,
+    Truncated,
+    BadLane(u8),
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            Error::BadMagic => write!(f, "not a .lofikit file"),
+            Error::Truncated => write!(f, "the file ends early"),
+            Error::BadLane(l) => write!(f, "unknown lane {l}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+const MAGIC: &[u8; 8] = b"LOFIKIT1";
+
+/// Encode kits. Samples are clamped to −1..1 and stored as 16-bit PCM.
+///
+/// Layout, little-endian: `LOFIKIT1`, kit count (u16); per kit: name
+/// length (u8) and UTF-8 name, sample rate (u32), hit count (u16); per
+/// hit: lane (u8), layer (u8), round-robin count (u8); per round robin:
+/// frame count (u32) and that many i16 samples.
+pub fn encode(kits: &[Kit]) -> Vec<u8> {
+    let mut out = MAGIC.to_vec();
+    out.extend((kits.len() as u16).to_le_bytes());
+    for kit in kits {
+        let name = &kit.name.as_bytes()[..kit.name.len().min(255)];
+        out.push(name.len() as u8);
+        out.extend(name);
+        out.extend(kit.rate.to_le_bytes());
+        out.extend((kit.hits.len() as u16).to_le_bytes());
+        for hit in &kit.hits {
+            out.extend([hit.lane, hit.layer, hit.round_robins.len() as u8]);
+            for rr in &hit.round_robins {
+                out.extend((rr.len() as u32).to_le_bytes());
+                for &s in rr {
+                    let v = (s.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16;
+                    out.extend(v.to_le_bytes());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Decode kits written by [`encode`].
+pub fn decode(bytes: &[u8]) -> Result<Vec<Kit>, Error> {
+    let mut r = Reader { bytes, at: 0 };
+    if r.take(MAGIC.len())? != MAGIC {
+        return Err(Error::BadMagic);
+    }
+    let kits = r.u16()?;
+    (0..kits)
+        .map(|_| {
+            let len = r.u8()? as usize;
+            let name = String::from_utf8_lossy(r.take(len)?).into_owned();
+            let rate = r.u32()?;
+            let hits = (0..r.u16()?)
+                .map(|_| {
+                    let lane = r.u8()?;
+                    if lane as usize >= LANES.len() {
+                        return Err(Error::BadLane(lane));
+                    }
+                    let layer = r.u8()?;
+                    let round_robins = (0..r.u8()?)
+                        .map(|_| {
+                            let frames = r.u32()? as usize;
+                            let data = r.take(frames * 2)?;
+                            Ok(data
+                                .chunks_exact(2)
+                                .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / i16::MAX as f32)
+                                .collect())
+                        })
+                        .collect::<Result<_, _>>()?;
+                    Ok(Hit {
+                        lane,
+                        layer,
+                        round_robins,
+                    })
+                })
+                .collect::<Result<_, _>>()?;
+            Ok(Kit { name, rate, hits })
+        })
+        .collect()
+}
+
+struct Reader<'a> {
+    bytes: &'a [u8],
+    at: usize,
+}
+
+impl<'a> Reader<'a> {
+    fn take(&mut self, n: usize) -> Result<&'a [u8], Error> {
+        let end = self.at.checked_add(n).ok_or(Error::Truncated)?;
+        let s = self.bytes.get(self.at..end).ok_or(Error::Truncated)?;
+        self.at = end;
+        Ok(s)
+    }
+    fn u8(&mut self) -> Result<u8, Error> {
+        Ok(self.take(1)?[0])
+    }
+    fn u16(&mut self) -> Result<u16, Error> {
+        let b = self.take(2)?;
+        Ok(u16::from_le_bytes([b[0], b[1]]))
+    }
+    fn u32(&mut self) -> Result<u32, Error> {
+        let b = self.take(4)?;
+        Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn round_trip() {
+        let kits = vec![Kit {
+            name: "test".into(),
+            rate: 26_040,
+            hits: vec![Hit {
+                lane: 3,
+                layer: 1,
+                round_robins: vec![vec![0.0, 0.5, -1.0], vec![0.25]],
+            }],
+        }];
+        let back = decode(&encode(&kits)).unwrap();
+        assert_eq!(back[0].name, "test");
+        assert_eq!(back[0].hits[0].lane, 3);
+        let rr = &back[0].hits[0].round_robins;
+        assert!((rr[0][1] - 0.5).abs() < 1e-4 && (rr[0][2] + 1.0).abs() < 1e-4);
+        assert_eq!(rr[1].len(), 1);
+    }
+
+    #[test]
+    fn rejects_bad_data() {
+        assert_eq!(decode(b"NOTAKIT!\0\0"), Err(Error::BadMagic));
+        let mut bytes = encode(&[Kit {
+            name: "x".into(),
+            rate: 1,
+            hits: vec![Hit {
+                lane: 0,
+                layer: 0,
+                round_robins: vec![vec![0.1; 10]],
+            }],
+        }]);
+        bytes.truncate(bytes.len() - 3);
+        assert_eq!(decode(&bytes), Err(Error::Truncated));
+    }
+
+    #[test]
+    fn the_default_kits_are_complete_and_small() {
+        let kits = default_drums();
+        assert_eq!(kits.len(), 3, "three default kits");
+        for kit in &kits {
+            // Every kit has a kick, a snare and closed hats, both layers.
+            for (lane, layer) in [(0, 0), (0, 1), (1, 0), (1, 1), (3, 0), (3, 1)] {
+                let hit = kit.hits.iter().find(|h| h.lane == lane && h.layer == layer);
+                let hit = hit.unwrap_or_else(|| {
+                    panic!("{}: {} layer {layer}", kit.name, LANES[lane as usize])
+                });
+                assert!(hit.round_robins.len() >= 2, "{}: round robins", kit.name);
+                for rr in &hit.round_robins {
+                    assert!(rr.iter().all(|s| s.is_finite() && s.abs() <= 1.0));
+                    assert!(rr.iter().any(|s| s.abs() > 0.1), "{}: silent", kit.name);
+                }
+            }
+        }
+        // Budget: docs/PLAN.md S3 asks for under 2 MB.
+        assert!(DRUMS.len() < 2 << 20, "{} bytes", DRUMS.len());
+    }
+}

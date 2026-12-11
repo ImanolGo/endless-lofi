@@ -8,7 +8,7 @@
 //! needed.
 
 use ebur128::{EbuR128, Mode};
-use endless_lofi_core::{Engine, Mood};
+use endless_lofi_core::Mood;
 use rustfft::{num_complex::Complex, FftPlanner};
 
 /// The measurements of one render.
@@ -40,7 +40,7 @@ pub struct Audit {
 /// Render `seconds` of `mood` from `seed` at `sr` and measure it.
 pub fn audit(mood: Mood, seed: u64, seconds: f32, sr: u32) -> Audit {
     const BLOCK: usize = 4096;
-    let mut engine = Engine::new(sr as f32, seed, mood);
+    let mut engine = crate::engine(sr as f32, seed, mood);
     let mut meter = EbuR128::new(2, sr, Mode::I | Mode::TRUE_PEAK).expect("ebur128 meter");
     let frames = (seconds * sr as f32) as usize;
     let mut mid = Vec::with_capacity(frames);

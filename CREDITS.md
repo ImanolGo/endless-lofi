@@ -14,13 +14,15 @@ endless-lofi contributors. MIT OR Apache-2.0.
 
 ## Assets
 
-No third-party audio assets are included yet. All current sounds are synthesized in code.
-
-When adding assets, use this format:
+The three default drum kits are recordings by Karoryfer Samples, released under CC0. Everything else is synthesized in code. The exact files used are listed in `assets/manifest.toml`; `cargo xtask assets` rebuilds the kits from it and prints this table.
 
 | File(s) | Title | Author | Source | License | Changes |
 |---|---|---|---|---|---|
-| `assets/textures/hiss.ogg` | Tape hiss | example_user | https://freesound.org/s/000000/ | CC0 1.0 | trimmed to 30 s, mono, Ogg q3 |
+| `crates/endless-lofi-assets/data/drums.lofikit`, kit "rusty" (48 source files) | Big Rusty Drums | Karoryfer Samples | https://github.com/sfzinstruments/karoryfer.big-rusty-drums | CC0-1.0 | mics mixed, pitched -3 semitones, trimmed, low-passed (hats), tape-saturated, softened attack, 12-bit at 26040 Hz |
+| `crates/endless-lofi-assets/data/drums.lofikit`, kit "swirly" (33 source files) | Swirly Drums | Karoryfer Samples | https://github.com/sfzinstruments/karoryfer.swirly-drums | CC0-1.0 | mics mixed, pitched -4 semitones, trimmed, low-passed (hats), tape-saturated, softened attack, 12-bit at 26040 Hz |
+| `crates/endless-lofi-assets/data/drums.lofikit`, kit "unruly" (45 source files) | Unruly Drums | Karoryfer Samples | https://github.com/sfzinstruments/karoryfer.unruly-drums | CC0-1.0 | mics mixed, pitched -2 semitones, trimmed, low-passed (hats), tape-saturated, softened attack, 12-bit at 26040 Hz |
+
+When adding assets, add them to the manifest and regenerate this table.
 
 ## Models
 

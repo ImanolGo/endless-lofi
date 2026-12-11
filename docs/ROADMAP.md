@@ -43,6 +43,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Audit tool (docs/PLAN.md S0): `Engine::render_stems` taps the music and drum buses; `cargo xtask audit` prints the measurements of docs/RESEARCH.md per mood
 - [x] Mix and dynamics (docs/PLAN.md S1): drum, bass and music buses saturated separately (drums hardest); kick sidechain on keys, pad and bass (4–8 dB, 150–250 ms, per track) timed to the hit; slow 2:1 bus compressor with a 150 Hz detector high-pass; lows mono below 150 Hz; band-limited reverb send with 0.4–0.8 s decay on moods with drums; wow on the keys only; lookahead peak limiter instead of the output `tanh`
 - [x] Groove (docs/PLAN.md S2, first half): per-track `Feel` with the kick on the grid, hats swung 54–62% with their own offset, snare and rim a fixed 10–25 ms late (sometimes 5–12 ms early), bass a few ms behind the kick, ±2 ms jitter; hat accents on the beat with off-beats at 40–60%; pitched jitter centred instead of always late. Templates from the Groove MIDI Dataset come later (PLAN order of work, #12)
+- [x] Sampler and drum kits (docs/PLAN.md S3): `SampleBank` in the core (velocity layers, round robins, level-matched to the synth voices); `endless-lofi-assets` with three embedded CC0 kits from Karoryfer (1.25 MB); `cargo xtask assets` with the lo-fi treatment; the 808 kit stays for energize and A/B
 - [ ] Listening pass on every mood; tune levels and timbres
 
 **Exit criterion:** 30 minutes of any mood that friends would leave on while working.

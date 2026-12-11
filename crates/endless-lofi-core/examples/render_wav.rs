@@ -2,8 +2,9 @@
 //!
 //! cargo run --release --example render_wav -- focus 120 out.wav [seed]
 
+use endless_lofi_core::drums::Lane;
 use endless_lofi_core::fx::Texture;
-use endless_lofi_core::{Engine, Mood};
+use endless_lofi_core::{Engine, Mood, SampleBank};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -22,6 +23,11 @@ fn main() -> std::io::Result<()> {
 
     let sr = 44_100u32;
     let mut engine = Engine::new(sr as f32, seed, mood);
+    // The embedded drum kits. Set ENDLESS_LOFI_808=1 to hear the 808 voices
+    // instead, for A/B.
+    if std::env::var_os("ENDLESS_LOFI_808").is_none() {
+        engine.load_samples(drum_bank());
+    }
     let frames = sr * seconds;
     let mut w = BufWriter::new(File::create(&path)?);
     write_header(&mut w, sr, frames)?;
@@ -57,6 +63,9 @@ fn main() -> std::io::Result<()> {
                 st.voicing,
                 st.bass
             );
+            if st.drums != "none" {
+                eprintln!("         drums: {} kit", engine.drum_kit());
+            }
             eprintln!(
                 "         kit: kick {:.0} Hz, crunch {:.2} · sidechain {:.1} dB, {:.0} ms · reverb {:.2} s",
                 st.kick_hz,
@@ -124,6 +133,27 @@ fn main() -> std::io::Result<()> {
         }
     );
     Ok(())
+}
+
+/// The embedded kits as a sample bank (as `endless_lofi_assets::drum_bank`
+/// does with its `engine` feature).
+fn drum_bank() -> SampleBank {
+    let mut bank = SampleBank::new();
+    for kit in endless_lofi_assets::default_drums() {
+        let k = bank.add_kit(&kit.name);
+        for hit in kit.hits {
+            for rr in hit.round_robins {
+                bank.add(
+                    k,
+                    Lane::ALL[hit.lane as usize],
+                    hit.layer,
+                    kit.rate as f32,
+                    rr,
+                );
+            }
+        }
+    }
+    bank
 }
 
 fn write_header(w: &mut impl Write, sr: u32, frames: u32) -> std::io::Result<()> {

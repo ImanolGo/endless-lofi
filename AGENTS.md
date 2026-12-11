@@ -14,6 +14,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --release                 # tests render audio, so use release
 cargo run --release --example render_wav -- focus 60 out.wav [seed]
 cargo xtask audit [seconds] [seed]              # mix measurements per mood (docs/RESEARCH.md)
+cargo xtask assets                               # rebuild the drum kits from assets/manifest.toml
 cargo run --release -p endless-lofi-desktop -- relax
 cargo check -p endless-lofi-core --target wasm32-unknown-unknown
 ```
@@ -45,8 +46,10 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: e-piano (3 FM pairs), FM vibraphone and bells, organ, Karplus-Strong plucks (pick position, body), flute, polyBLEP pads, basses, an 808-style drum kit (kick, snare, hats) varied per track, rimshot, shaker |
 | `src/fx.rs` | Filters, saturation (`drive`), sidechain ducker, bus compressor, lookahead limiter, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
 | `src/rng.rs` | Deterministic xorshift PRNG |
+| `src/sampler.rs` | `SampleBank`: sampled drum kits by lane, velocity layer and round robin, handed over with `Engine::load_samples` |
+| `crates/endless-lofi-assets` | The embedded drum kits (`data/drums.lofikit`, built by `cargo xtask assets` from `assets/manifest.toml`), their file format, `drum_bank()` (feature `engine`). No dependencies |
 | `apps/endless-lofi-desktop` | cpal terminal player; commands sent to the audio thread over `mpsc` |
-| `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
+| `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask assets` (`src/kits.rs`: downloads, treats and packs the drum kits); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
 
 ## Conventions
 

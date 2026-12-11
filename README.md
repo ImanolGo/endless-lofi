@@ -13,7 +13,7 @@ endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, ener
 - **Fully local:** a small binary with no runtime downloads required.
 - **Pure Rust core:** zero dependencies, deterministic (same seed, same music), and real-time safe.
 - **Cross-platform:** one engine crate for desktop (cpal), Android (cpal/AAudio) and web (WASM + AudioWorklet).
-- **Lo-fi sound:** FM electric piano, plucked strings, warm pads, synthesized drums, swing, humanization, tape saturation, wow and flutter, vinyl crackle, reverb and sidechain.
+- **Lo-fi sound:** FM electric piano, plucked strings, warm pads, sampled CC0 drum kits (or 808-style synthesized drums), swing, humanization, tape saturation, wow and flutter, vinyl crackle, reverb and sidechain.
 
 ## Quick start
 

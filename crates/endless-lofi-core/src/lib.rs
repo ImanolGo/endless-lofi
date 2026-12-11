@@ -21,9 +21,11 @@ pub mod harmony;
 pub mod melody;
 pub mod mood;
 pub mod rng;
+pub mod sampler;
 pub mod synth;
 pub mod theory;
 pub mod voicing;
 
 pub use engine::{Engine, Status};
 pub use mood::Mood;
+pub use sampler::SampleBank;

@@ -14,3 +14,4 @@ path = "src/main.rs"
 [dependencies]
 endless-lofi-core = { path = "../../crates/endless-lofi-core" }
 cpal = "0.18"
+endless-lofi-assets = { path = "../../crates/endless-lofi-assets", features = ["engine"] }
