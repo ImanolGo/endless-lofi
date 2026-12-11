@@ -77,7 +77,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 
 **Mix and tone:**
 - [x] M1 dark keys, shaped noise (#50): a low-pass per melodic instrument, textures filtered like tape and vinyl and under the track's ceiling, velocity to brightness, a low-pass on the drum bus
-- [x] M2 width (M2 PR): chorus, stereo tremolo, wider placement, azimuth drift; lows stay mono
+- [x] M2 width (#52): chorus, stereo tremolo, wider placement, azimuth drift; lows stay mono
 - [ ] M3 glue: one compressor for the whole beat with the noise inside, noise that follows the drums, parallel drum crush
 - [ ] M4 tape and vinyl: emphasis around an asymmetric clip, head bump, 1/f wow, wear, three-layer crackle, tape stops and needle drops, bass harmonics
 - [ ] M5 space: a plate reverb, a long diffuse one for sleep, a tape echo send, a snare room
