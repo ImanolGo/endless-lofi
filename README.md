@@ -1,69 +1,133 @@
 # endless-lofi
 
-**Endless lo-fi music, generated locally. Pure Rust. Runs on desktop, Android and the web.**
+**Endless lo-fi music, made on your device as it plays. Pure Rust. Web, desktop and Android.**
 
-endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, energy, relaxation and sleep. It runs entirely on your device, with no streaming, no account and no network. Each track writes a loop from music theory rules (chords, bass, a groove and a hook) and arranges it for two to three minutes. It is played by built-in synthesizers and sampled CC0 drum kits, then run through a tape-and-vinyl effects chain.
+### [▶ Listen in your browser](https://imanolgo.github.io/endless-lofi/)
 
-> Status: **prototype**. All five moods play in the browser (the web app) and in a terminal player on desktop. The Android app is next. What is done and what comes next is on the [roadmap](docs/ROADMAP.md); the reasoning is in the [plan](docs/PLAN.md).
+[![CI](https://github.com/ImanolGo/endless-lofi/actions/workflows/ci.yml/badge.svg)](https://github.com/ImanolGo/endless-lofi/actions/workflows/ci.yml)
+[![Web app](https://github.com/ImanolGo/endless-lofi/actions/workflows/pages.yml/badge.svg)](https://imanolgo.github.io/endless-lofi/)
+[![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
 
-## Features
+[![The app playing four moods: focus, energize, relax and sleep](docs/media/demo.gif)](docs/media/demo.mp4)
 
-- **Endless and always changing:** each track repeats and develops its own loop, the way the genre does; the next one changes key, tempo, progression, instruments and effects.
-- **Five moods:** `focus`, `work`, `energize`, `relax` and `sleep`, each with its own tempo, harmony, density and brightness ([details](docs/MOODS.md)).
-- **Fully local:** a small binary with no runtime downloads required.
-- **Controls for any app:** play, pause, skip, a sleep timer with a fade, volume, texture levels, and a seed you can share to hear the same music again.
-- **Pure Rust core:** zero dependencies, deterministic (same seed, same music), and real-time safe.
-- **Cross-platform:** one engine crate for desktop (cpal), Android (cpal/AAudio) and web (WASM + AudioWorklet).
-- **Lo-fi sound:** FM electric piano, plucked strings, warm pads, sampled CC0 drum kits (or 808-style synthesized drums), swing, humanization, tape saturation, wow and flutter, vinyl crackle, reverb and sidechain.
+*27 seconds of four moods. [Watch it with sound](docs/media/demo.mp4): the picture is the web app, the sound is what it played.*
 
-## Quick start
+endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, energy, relaxation and sleep. Nothing is streamed: each track is written on your device from music theory rules (chords, bass, a groove and a hook), arranged for two to three minutes, played by built-in synthesizers and sampled CC0 instruments, and run through a tape-and-vinyl effects chain. Then the next one starts.
+
+> Status: **prototype**. All five moods play on the web, on the desktop (a window with a tray icon and media keys, or a terminal player) and on Android (with background play). The sound is in its last round of listening and tuning before the first release. What is done and what comes next is on the [roadmap](docs/ROADMAP.md); the reasoning is in the [plan](docs/PLAN.md).
+
+## What it is
+
+- **Five moods:** `focus`, `work`, `energize`, `relax` and `sleep`, each with its own tempo, harmony, density, instruments and colours ([details](docs/MOODS.md)).
+- **Always changing:** each track repeats and develops its own loop, the way the genre does; the next one changes key, tempo, progression, instruments and drummer.
+- **Textures:** rain, tape hiss and room tone, each on its own slider.
+- **Offline, no account:** the music is made where it plays. The web app works offline once loaded.
+- **Same seed, same music:** every track comes from a seed, so a link brings back the same music.
+- **Controls:** play, pause, next track, a sleep timer that fades out, volume, and a share link.
+- **Lo-fi sound:** e-piano, vibraphone, harp, bells, upright and synth basses, drum kits from CC0 samples and the timing of real drummers, swing, tape saturation, wow and flutter, vinyl crackle, reverb and sidechain.
+
+**Try a mood** (seed 1; each link opens the web app on it):
+[focus](https://imanolgo.github.io/endless-lofi/#mood=focus&seed=1) ·
+[work](https://imanolgo.github.io/endless-lofi/#mood=work&seed=1) ·
+[energize](https://imanolgo.github.io/endless-lofi/#mood=energize&seed=1) ·
+[relax](https://imanolgo.github.io/endless-lofi/#mood=relax&seed=1) ·
+[sleep](https://imanolgo.github.io/endless-lofi/#mood=sleep&seed=1)
+
+## Platforms
+
+| Platform | How to get it | Notes |
+|---|---|---|
+| **Web** | [imanolgo.github.io/endless-lofi](https://imanolgo.github.io/endless-lofi/), installable as an app | Any recent desktop browser; phones are being tested |
+| **Linux desktop** | `cargo install` (below) | A window with a tray icon and media keys (MPRIS), or a terminal player |
+| **macOS, Windows** | `cargo install` (below) | Should build and play; not tested yet. Media keys on macOS through Now Playing; none yet on Windows |
+| **Android 8+** | `cargo xtask android install` (below) | Plays in the background with a media notification and lock-screen controls; not yet tested on a real phone |
+
+There are no downloads or app-store releases yet.
+
+## Install and run
 
 ```bash
-# Play through your speakers (Linux needs: sudo apt install libasound2-dev)
+# The desktop window, with a tray icon and media keys. Linux needs ALSA,
+# WebKitGTK 4.1, GTK 3 and libxdo (Debian/Ubuntu: libasound2-dev
+# libwebkit2gtk-4.1-dev libgtk-3-dev libxdo-dev), and for the tray
+# libayatana-appindicator
+cargo install --locked --git https://github.com/ImanolGo/endless-lofi endless-lofi-gui
+
+# The terminal player, installed as `endless-lofi` (Linux needs only ALSA)
+cargo install --locked --git https://github.com/ImanolGo/endless-lofi endless-lofi-desktop
+endless-lofi focus
+```
+
+From a clone of the repository:
+
+```bash
+# The desktop window, or the terminal player
+cargo run --release -p endless-lofi-gui
 cargo run --release -p endless-lofi-desktop -- focus
-# then type 1-5 or a mood name + Enter to switch, q to quit
-# Background textures work like sliders: rain 0.8 · hiss + · room off · rain auto · t to show
+# type 1-5 or a mood name + Enter to switch, q to quit
 # p play/pause · n skip · seed 42 · sleep 30 (minutes; sleep off) · vol 70 · s now playing
-# The player prints its seed on start; pass --seed N to hear the same music again
+# Textures work like sliders: rain 0.8 · hiss + · room off · rain auto · t to show
+# The player prints its seed on start; --seed N plays the same music again
 cargo run --release -p endless-lofi-desktop -- focus --seed 42
 # For scripts and plugins: commands on stdin, JSON lines on stdout (see --help)
 cargo run --release -p endless-lofi-desktop -- relax --json --volume 60 --rain 0.5
 
-# The desktop window, with a tray icon and media keys (Linux also needs
-# WebKitGTK 4.1, GTK 3 and libxdo; the tray, libayatana-appindicator)
-cargo run --release -p endless-lofi-gui
-# Or install both players into ~/.cargo/bin
-cargo install --locked --path apps/endless-lofi-gui
-cargo install --locked --path apps/endless-lofi-desktop
-
-# The Android app (needs the Android SDK and NDK and cargo-ndk), installed
-# on a connected phone or emulator
+# The Android app, installed on a connected phone or emulator (needs the
+# Android SDK and NDK, cargo-ndk and a JDK 17 or newer)
 cargo xtask android install
 
 # The web app: build it and open http://localhost:8080
 cargo xtask web serve
 
-# Or render to a WAV file (no audio device needed)
+# Render to a WAV file (no audio device needed)
 cargo run --release --example render_wav -- relax 120 relax.wav
 
-# Measure every mood's loudness (EBU R 128; target −16 LUFS, sleep −20)
+# Measure every mood's loudness (EBU R 128; target -16 LUFS, sleep -20),
+# and the mix per mood: drums vs music, crest, punch, loop-likeness
 cargo xtask loudness
-
-# Mix measurements per mood: drums vs music, crest, punch, loop-likeness
 cargo xtask audit
 ```
 
+## Use the engine in your own program
+
+The engine is one dependency-free crate, `endless-lofi-core`, that fills audio buffers. It doesn't allocate, lock or block while rendering, so it can run in an audio callback, and it builds for wasm32 and Android as well. It isn't on crates.io yet:
+
+```toml
+[dependencies]
+endless-lofi-core = { git = "https://github.com/ImanolGo/endless-lofi" }
+```
+
+```rust
+use endless_lofi_core::{Command, Engine, Mood};
+
+let mut engine = Engine::new(48_000.0, 42, Mood::Focus); // same seed, same music
+let mut buffer = [0.0f32; 2 * 512]; // interleaved stereo: [L, R, L, R, ...]
+engine.render(&mut buffer); // in your audio callback, again and again
+engine.apply(Command::SetMood(Mood::Relax)); // changes after a one-bar transition
+// Also: Play, Pause (with a fade), Skip, SetSeed, SetVolume, SetTexture, SleepTimer.
+```
+
+On its own the engine plays its synthesized instruments and drums. For the sampled drum kits and instruments, add `endless-lofi-assets` with its `engine` feature and call `engine.load_samples(endless_lofi_assets::bank())`. A complete program is in [`crates/endless-lofi-core/examples/quick_start.rs`](crates/endless-lofi-core/examples/quick_start.rs); [`render_wav.rs`](crates/endless-lofi-core/examples/render_wav.rs) writes a WAV file.
+
 ## How it works
 
-```
-Conductor ──► Composers ──► Performer ──► Renderer ──► FX bus ──► audio out
- (mood,        (the loop:    (per-track    (synth       (sat, comp,  (cpal /
-  loop,         chords,       feel,         voices,      wow, filter, AudioWorklet)
-  sections,     bass, hook,   swing,        sampled      reverb,
-  transitions)  drums)        strum)        drums)       vinyl)
+```mermaid
+flowchart LR
+    seed["seed + mood"] --> loop["the loop<br/>key, tempo, progression,<br/>bass, groove, hook"]
+    loop --> form["arrangement<br/>intro, groove, hook,<br/>B or breakdown, outro"]
+    form --> play["performance<br/>a drummer's timing,<br/>swing, strum, velocity"]
+    play --> inst["instruments<br/>synthesizers and<br/>CC0 samples"]
+    inst --> mix["mix<br/>saturation, sidechain, wow,<br/>reverb, vinyl, textures"]
+    mix --> out["audio out<br/>cpal, AAudio or<br/>an AudioWorklet"]
 ```
 
-The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the sound and instrument plan is in [docs/SOUND.md](docs/SOUND.md). All sources are collected in [docs/REFERENCES.md](docs/REFERENCES.md). There is no neural model: where data helps (drum timing, chord transitions), it comes in as tables the rules read ([docs/ML.md](docs/ML.md)).
+Every track starts from the seed: it picks a key, a tempo, a chord progression, a bass line, a groove and a hook, and writes them as a loop of four or eight bars. The arrangement brings layers in and out over two to three minutes, a drummer's template (from the Groove MIDI Dataset) shapes the timing, and the mix gives it the worn tape sound. There is no neural model: where data helps, it comes in as tables the rules read ([docs/ML.md](docs/ML.md)).
+
+The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the sound and instrument plan in [docs/SOUND.md](docs/SOUND.md), and the sources in [docs/REFERENCES.md](docs/REFERENCES.md).
+
+## How the sound is reviewed
+
+Tests check that the music is right in theory, but whether it sounds good is decided by ear. Every change to the sound comes with renders of every mood, made before and after the change, often as blind A/B pairs, and it waits until someone has listened to them. `cargo xtask audit` and `cargo xtask loudness` measure the mix and loudness of each mood, so a change can't drift there unnoticed. Listening notes from anyone are welcome in the [Listening feedback](https://github.com/ImanolGo/endless-lofi/issues/2) issue ([how](CONTRIBUTING.md)).
 
 ## Repository layout
 
@@ -81,6 +145,7 @@ xtask/                       dev tasks: loudness, audit, building the kits
 assets/manifest.toml         source, author and licence of every sample
 docs/                        roadmap (status), plan, architecture, moods, sound, assets
 tools/analysis/              Python scripts behind docs/RESEARCH.md
+tools/demo/                  makes the demo video above (docs/media)
 ```
 
 ## Contributing
@@ -90,5 +155,5 @@ Contributions are welcome, especially from musicians and sound designers. See [C
 ## License
 
 - **Code:** dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
-- **Assets and trained models:** each has its own license, listed in [CREDITS.md](CREDITS.md) and [docs/ASSETS.md](docs/ASSETS.md). Some may be non-commercial (CC BY-NC). endless-lofi itself is a non-commercial project.
+- **Samples and data:** each has its own license, listed in [CREDITS.md](CREDITS.md) and [docs/ASSETS.md](docs/ASSETS.md): CC0 or public domain, or CC BY with credit. Nothing non-commercial or share-alike goes into the build.
 - **Music you generate:** yours to enjoy. If you publish it, check the licenses of the assets that were active.

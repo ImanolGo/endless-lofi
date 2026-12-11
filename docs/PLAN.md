@@ -171,6 +171,8 @@ Chordonomicon transition tables to weight and extend the progression library. Dr
 
 Rewrite when the web demo exists. GitHub cannot embed audio; an uploaded MP4 plays with sound after the viewer unmutes.
 
+As built: the README shows the GIF, linked to the MP4 in `docs/media` (0.9 MB), both made by `tools/demo/make_demo.py` from the real web app and the engine's render of the same seed. Not done: desktop downloads (there are none, by decision).
+
 1. Name, one-line pitch, and a large "Listen in your browser" link.
 2. A 20 to 30 s MP4 of the app with sound, and a GIF fallback.
 3. Badges: CI, licence, demo.
@@ -198,7 +200,7 @@ Drop the claim "non-repeating" and say "always changing" instead.
 | 8 | S5 melodic samples, one instrument each | yes | 4 | done, #30–#36 (web loading #33) |
 | 9 | Desktop app | no | 7 | done, #38–#40 (no packages: `cargo install`) |
 | 10 | Android app | no | 6 | **in progress**: plays in the foreground and background; a real phone test next |
-| 11 | README, demo video | no | 7 | open |
+| 11 | README, demo video | no | 7 | done; remake the video after tuning (`tools/demo/make_demo.py`) |
 | 12 | S2 tables from Groove MIDI, S6 harmony tables | yes | 3 | S2 tables done, #43; S6 dropped (CC BY-NC) |
 
 PRs 6 and 7 do not change the sound, so they can proceed while a sound PR waits for a listening pass. In the PR that makes each change real, update this table, the checkbox in `docs/ROADMAP.md`, and whichever of `docs/ARCHITECTURE.md`, `docs/SOUND.md`, `docs/MOODS.md`, `docs/ML.md` and `docs/REFERENCES.md` it touches.

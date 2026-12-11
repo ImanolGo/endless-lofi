@@ -35,4 +35,4 @@ When adding assets, add them to the manifest and regenerate this table.
 
 ## Models
 
-None yet. Models trained on CC BY-NC-SA data (e.g. Hooktheory) will be released under CC BY-NC-SA.
+None. Data the engine learns from (such as the drummers' templates above) comes in as tables, under the same rule as every asset: CC0, public domain or CC BY, nothing non-commercial or share-alike (PLAN decision 4).
