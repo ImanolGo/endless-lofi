@@ -26,6 +26,8 @@ cargo run --release -p endless-lofi-desktop -- focus
 # p play/pause · n skip · seed 42 · sleep 30 (minutes; sleep off) · vol 70 · s now playing
 # The player prints its seed on start; pass --seed N to hear the same music again
 cargo run --release -p endless-lofi-desktop -- focus --seed 42
+# For scripts and plugins: commands on stdin, JSON lines on stdout (see --help)
+cargo run --release -p endless-lofi-desktop -- relax --json --volume 60 --rain 0.5
 
 # The web app: build it and open http://localhost:8080
 cargo xtask web serve
@@ -59,7 +61,7 @@ crates/endless-lofi-core/    engine: theory, composition, synth, sampler, FX (no
 crates/endless-lofi-assets/  the embedded drum kits and their format
 crates/endless-lofi-wasm/    the engine for the browser (a C ABI for the AudioWorklet)
 apps/endless-lofi-web/       the web app: Dioxus UI, AudioWorklet, PWA
-apps/endless-lofi-desktop/   terminal player using cpal
+apps/endless-lofi-desktop/   terminal player using cpal; --json for scripts and plugins
 xtask/                       dev tasks: loudness, audit, building the kits
 assets/manifest.toml         source, author and licence of every sample
 docs/                        roadmap (status), plan, architecture, moods, sound, assets

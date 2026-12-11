@@ -133,12 +133,17 @@ pub struct Status {
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
     pub instruments: [&'static str; ROLES],
-    /// Which of them a sampled stand-in plays on this track (its name:
-    /// `Engine::instrument_name`).
-    pub sampled: [bool; ROLES],
+    /// Which of them a sampled stand-in plays on this track: its index in
+    /// the loaded bank (`SampleBank::instrument`, whose name
+    /// `Engine::instrument_name` gives), so a UI on another thread can name
+    /// it without the engine.
+    pub sampled: [Option<usize>; ROLES],
     /// Target level of each background texture (0 = off), in
     /// `fx::Texture::ALL` order: rain, tape hiss, room tone.
     pub textures: [f32; 3],
+    /// The user's level for each texture, `None` while the mood decides
+    /// (`Engine::texture`).
+    pub user_textures: [Option<f32>; 3],
     pub track: u64,
     pub bar: u32,
     /// Index of the section playing now, in the track's form.
@@ -660,8 +665,9 @@ impl Engine {
             sample_kit: self.sample_kit(),
             melody: FORMS[self.track.hook.form].name,
             instruments: self.track.inst.map(Inst::name),
-            sampled: Role::ALL.map(|r| self.sampled(r).is_some()),
+            sampled: Role::ALL.map(|r| self.sampled(r)),
             textures: Texture::ALL.map(|t| self.ambience.target(t)),
+            user_textures: Texture::ALL.map(|t| self.ambience.user(t)),
             track: self.track_count,
             bar: self.bar,
             section: self.track.song.index(self.bar) as u32,
@@ -2207,7 +2213,7 @@ mod tests {
         sampled.load_samples(bank);
         sampled.force_sampled(Some(true));
         assert_eq!(sampled.instrument_name(Role::Keys as usize), "test keys");
-        assert!(sampled.status().sampled[Role::Keys as usize]);
+        assert_eq!(sampled.status().sampled[Role::Keys as usize], Some(0));
         assert_eq!(plain.instrument_name(Role::Keys as usize), "e-piano");
         let mut a = vec![0.0; 11_025 * 2];
         let mut b = vec![0.0; 11_025 * 2];

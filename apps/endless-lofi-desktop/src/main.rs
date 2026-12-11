@@ -7,13 +7,17 @@
 //! Commands reach the audio thread through a lock-free ring buffer
 //! (`rtrb`), and the audio thread sends its `Status` back the same way.
 //!
+//! With `--json` it is for scripts and plugins: commands on stdin, one per
+//! line, and only JSON lines on stdout (`--help` lists them all).
+//!
 //! cargo run --release -p endless-lofi-desktop -- focus
 //! cargo run --release -p endless-lofi-desktop -- focus --seed 42
+//! cargo run --release -p endless-lofi-desktop -- relax --json --volume 60
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use endless_lofi_core::fx::{Ambience, Texture};
 use endless_lofi_core::{Command, Engine, Mood, Status};
-use std::io::BufRead;
+use std::io::{BufRead, Write};
 
 /// Default fade of the sleep timer (s), and the volume step of `vol +`.
 const SLEEP_FADE_S: f32 = 45.0;
@@ -86,15 +90,16 @@ fn parse_control(
                 (Command::SetVolume(l), format!("volume {:.0}%", l * 100.0))
             })
         }
-        ("seed" | "sleep" | "vol", None) => Err(format!("{first} needs a value")),
+        // A bare `sleep` is the mood (left to the mood parser).
+        ("seed" | "vol", None) => Err(format!("{first} needs a value")),
         _ => return None,
     })
 }
 
 /// A now-playing line from the engine's status.
-fn now_playing(st: &Status) -> String {
+fn now_playing(st: &Status, names: [&str; 5]) -> String {
     let t = |s: f32| format!("{}:{:02}", s as u32 / 60, s as u32 % 60);
-    let [keys, lead, _, _, bass] = st.instruments;
+    let [keys, lead, _, _, bass] = names;
     let mut line = format!(
         "{} {} · seed {} track {} · {} · {} bpm, key {} · {} · {keys}, {lead}, {bass} · {} in track",
         if st.playing { "▶" } else { "⏸" },
@@ -184,60 +189,330 @@ fn texture_bars(current: &[Option<f32>; 3]) -> String {
 /// the host buffer in chunks of this size, so it never has to allocate.
 const CHUNK_FRAMES: usize = 1024;
 
-/// Parse `[mood] [--seed N]` in any order. Without `--seed`, use the clock.
-fn parse_args() -> (Mood, u64) {
-    let mut mood = Mood::Focus;
-    let mut seed = None;
-    let mut args = std::env::args().skip(1);
-    while let Some(arg) = args.next() {
-        if arg == "--seed" {
-            let value = args.next().unwrap_or_default();
-            match value.parse::<u64>() {
-                Ok(s) => seed = Some(s),
-                Err(_) => {
-                    eprintln!("--seed needs a whole number, got '{value}'");
-                    std::process::exit(2);
-                }
-            }
-        } else if let Some(m) = Mood::from_name(&arg) {
-            mood = m;
-        } else {
-            eprintln!("unknown argument '{arg}' (usage: endless-lofi [mood] [--seed N])");
-            std::process::exit(2);
+const USAGE: &str = "\
+usage: endless-lofi [MOOD] [options]
+
+  MOOD                 focus, work, energize, relax or sleep (default focus)
+  --seed N             start from this seed (default: from the clock)
+  --volume 0-100       start at this volume (default 100)
+  --rain|--hiss|--room LEVEL
+                       a texture's level, 0-1.5, or off or auto (default auto)
+  --sleep MIN          pause after MIN minutes, fading over the last 45 s
+  --paused             start paused
+  --json               for scripts and plugins: commands on stdin, one per
+                       line; only JSON lines on stdout (see below); stops
+                       when stdin closes
+  --status-every S     with --json, a status line every S seconds (default
+                       1; 0 for only on the `status` command)
+  -h, --help           this help
+
+Commands (typed, or one per line on stdin): a mood name or 1-5 (a bare
+`sleep` is the mood), p (play or pause), play, pause, n/skip, seed N,
+sleep MIN [FADE_S] | off,
+vol 0-100 | + | -, rain|hiss|room 0-1.5 | + | - | on | off | auto, s/status,
+t (textures), q/quit.
+
+With --json each stdout line is a JSON object with an \"event\":
+  status  what plays: mood, seed (a string), track, playing, bpm, key,
+          section, progression, drums, kit, instruments, volume, elapsed,
+          track_elapsed, rms, sleep, textures, user
+  ok      a command was taken: {\"event\":\"ok\",\"message\":\"paused\"}
+  error   a command was not:   {\"event\":\"error\",\"message\":\"...\"}
+";
+
+/// What the command line asks for.
+#[derive(Debug, PartialEq)]
+struct Options {
+    mood: Mood,
+    seed: Option<u64>,
+    /// 0..1.
+    volume: Option<f32>,
+    textures: [Option<f32>; 3],
+    /// Minutes.
+    sleep: Option<f32>,
+    paused: bool,
+    json: bool,
+    /// Seconds between status lines with `--json`; 0 for none.
+    status_every: f32,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options {
+            mood: Mood::Focus,
+            seed: None,
+            volume: None,
+            textures: [None; 3],
+            sleep: None,
+            paused: false,
+            json: false,
+            status_every: 1.0,
         }
     }
-    let seed = seed.unwrap_or_else(|| {
+}
+
+/// Parse the arguments, in any order. `Ok(None)` for `--help`.
+fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Options>, String> {
+    let mut o = Options::default();
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
+        let mut value = |name: &str| args.next().ok_or(format!("{name} needs a value"));
+        match arg.as_str() {
+            "-h" | "--help" => return Ok(None),
+            "--json" => o.json = true,
+            "--paused" => o.paused = true,
+            "--seed" => {
+                let v = value("--seed")?;
+                o.seed = Some(
+                    v.parse()
+                        .map_err(|_| format!("--seed needs a whole number, got '{v}'"))?,
+                );
+            }
+            "--mood" => {
+                let v = value("--mood")?;
+                o.mood = Mood::from_name(&v).ok_or(format!("unknown mood '{v}'"))?;
+            }
+            "--volume" => {
+                let v = value("--volume")?;
+                match v.trim_end_matches('%').parse::<f32>() {
+                    Ok(p) if (0.0..=100.0).contains(&p) => o.volume = Some(p / 100.0),
+                    _ => return Err(format!("--volume needs 0-100, got '{v}'")),
+                }
+            }
+            "--sleep" => {
+                let v = value("--sleep")?;
+                match v.parse::<f32>() {
+                    Ok(m) if m.is_finite() && m > 0.0 => o.sleep = Some(m),
+                    _ => return Err(format!("--sleep needs minutes, got '{v}'")),
+                }
+            }
+            "--status-every" => {
+                let v = value("--status-every")?;
+                match v.parse::<f32>() {
+                    Ok(s) if s.is_finite() && s >= 0.0 => o.status_every = s,
+                    _ => return Err(format!("--status-every needs seconds, got '{v}'")),
+                }
+            }
+            flag if flag.starts_with("--") && Texture::from_name(&flag[2..]).is_some() => {
+                let v = value(flag)?;
+                let (t, level) = match parse_texture(&format!("{} {v}", &flag[2..]), &[None; 3]) {
+                    Some(Ok(r)) => r,
+                    Some(Err(e)) => return Err(e),
+                    None => unreachable!("checked above"),
+                };
+                o.textures[t as usize] = level;
+            }
+            other => match Mood::from_name(other) {
+                Some(m) => o.mood = m,
+                None => return Err(format!("unknown argument '{other}'")),
+            },
+        }
+    }
+    Ok(Some(o))
+}
+
+/// The UI side of the player: what it knows of the engine, which lives on
+/// the audio thread.
+struct Player {
+    /// The user's texture settings.
+    textures: [Option<f32>; 3],
+    /// The latest status from the audio thread.
+    status: Option<Status>,
+    /// Names of the loaded drum kits and sampled instruments, by index, so
+    /// a status can be named off the audio thread.
+    kits: Vec<String>,
+    instruments: Vec<String>,
+}
+
+/// What a line of input asks for.
+#[derive(Debug, PartialEq)]
+enum Reply {
+    /// Send this to the engine, and say this.
+    Send(Command, String),
+    /// Only say this.
+    Say(String),
+    /// Show the status.
+    Status,
+    Error(String),
+    Quit,
+}
+
+impl Player {
+    /// What plays each role, and the kit, as `Engine::instrument_name` and
+    /// `Engine::drum_kit` name them.
+    fn names<'a>(&'a self, st: &'a Status) -> ([&'a str; 5], &'a str) {
+        let names = std::array::from_fn(|r| match st.sampled[r] {
+            Some(i) => self.instruments.get(i).map_or("", |s| s.as_str()),
+            None => st.instruments[r],
+        });
+        let kit = st
+            .sample_kit
+            .and_then(|k| self.kits.get(k))
+            .map_or("808", |s| s.as_str());
+        (names, kit)
+    }
+
+    /// The status as a JSON line: the web app's status object, with
+    /// `"event":"status"` first.
+    fn status_json(&self, st: &Status) -> String {
+        let (names, kit) = self.names(st);
+        let mut json = String::from("{\"event\":\"status\",");
+        let mut body = String::new();
+        let _ = endless_lofi_wasm::write_status(&mut body, st, kit, names, st.user_textures);
+        json.push_str(body.strip_prefix('{').unwrap_or(&body));
+        json
+    }
+
+    /// Read one line of input.
+    fn handle(&mut self, input: &str) -> Reply {
+        let input = input.trim();
+        match input {
+            "" => return Reply::Say(String::new()),
+            "q" | "quit" | "exit" => return Reply::Quit,
+            "s" | "status" => return Reply::Status,
+            "t" | "textures" => return Reply::Say(texture_bars(&self.textures)),
+            _ => {}
+        }
+        let (playing, volume) = self
+            .status
+            .as_ref()
+            .map_or((true, 1.0), |s| (s.playing, s.volume));
+        match parse_control(input, playing, volume) {
+            Some(Ok((cmd, msg))) => {
+                // Keep `p` and `vol +` right until the next status arrives.
+                if let Some(st) = &mut self.status {
+                    match cmd {
+                        Command::Play => st.playing = true,
+                        Command::Pause => st.playing = false,
+                        Command::SetVolume(v) => st.volume = v,
+                        _ => {}
+                    }
+                }
+                return Reply::Send(cmd, msg);
+            }
+            Some(Err(e)) => return Reply::Error(e),
+            None => {}
+        }
+        match parse_texture(input, &self.textures) {
+            Some(Ok((t, level))) => {
+                self.textures[t as usize] = level;
+                let msg = match level {
+                    Some(l) => format!("{} {l:.1}", t.name()),
+                    None => format!("{} auto", t.name()),
+                };
+                return Reply::Send(Command::SetTexture(t, level), msg);
+            }
+            Some(Err(e)) => return Reply::Error(e),
+            None => {}
+        }
+        let mood = input
+            .parse::<usize>()
+            .ok()
+            .and_then(|i| Mood::ALL.get(i.wrapping_sub(1)).copied())
+            .or_else(|| Mood::from_name(input));
+        match mood {
+            Some(m) => Reply::Send(
+                Command::SetMood(m),
+                format!("→ switching to {} (after a one-bar transition)", m.name()),
+            ),
+            None => Reply::Error(format!("unknown command '{input}'")),
+        }
+    }
+}
+
+/// A JSON line for an `ok` or `error` event.
+fn event_json(event: &str, message: &str) -> String {
+    let mut m = String::new();
+    for c in message.chars() {
+        match c {
+            '"' => m.push_str("\\\""),
+            '\\' => m.push_str("\\\\"),
+            c if (c as u32) < 0x20 => m.push_str(&format!("\\u{:04x}", c as u32)),
+            c => m.push(c),
+        }
+    }
+    format!("{{\"event\":\"{event}\",\"message\":\"{m}\"}}")
+}
+
+fn main() {
+    let o = match parse_args(std::env::args().skip(1)) {
+        Ok(Some(o)) => o,
+        Ok(None) => {
+            print!("{USAGE}");
+            return;
+        }
+        Err(e) => {
+            eprintln!("{e}\n\n{USAGE}");
+            std::process::exit(2);
+        }
+    };
+    if let Err(e) = run(o) {
+        eprintln!("endless-lofi: {e}");
+        std::process::exit(1);
+    }
+}
+
+fn run(o: Options) -> Result<(), String> {
+    let seed = o.seed.unwrap_or_else(|| {
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(1)
     });
-    (mood, seed)
-}
-
-fn main() {
-    let (start_mood, seed) = parse_args();
-
-    let host = cpal::default_host();
-    let device = host
+    let device = cpal::default_host()
         .default_output_device()
-        .expect("no audio output device");
+        .ok_or("no audio output device")?;
     let config = device
         .default_output_config()
-        .expect("no default output config");
+        .map_err(|e| format!("no output configuration: {e}"))?;
     let sample_rate = config.sample_rate() as f32;
     let channels = config.channels() as usize;
     let stream_config: cpal::StreamConfig = config.into();
 
     // Lock-free single-producer queues: commands to the audio thread, and
-    // its status back, about four times a second.
+    // its status back, at least four times a second.
     let (mut tx, mut rx) = rtrb::RingBuffer::<Command>::new(64);
-    let (mut status_tx, mut status_rx) = rtrb::RingBuffer::<Status>::new(8);
-    let status_every = (sample_rate / 4.0) as usize;
+    let (mut status_tx, status_rx) = rtrb::RingBuffer::<Status>::new(8);
+    let per_second = if o.status_every > 0.0 {
+        (1.0 / o.status_every).max(4.0)
+    } else {
+        4.0
+    };
+    let status_every = (sample_rate / per_second) as usize;
     let mut since_status = status_every;
-    let mut engine = Engine::new(sample_rate, seed, start_mood);
-    // The embedded drum kits, loaded before the audio thread starts.
-    engine.load_samples(endless_lofi_assets::bank());
+    let mut engine = Engine::new(sample_rate, seed, o.mood);
+    // The embedded drum kits and instruments, loaded before the audio
+    // thread starts; their names stay here for the status.
+    let bank = endless_lofi_assets::bank();
+    let player = Player {
+        textures: o.textures,
+        status: None,
+        kits: (0..bank.kit_count())
+            .map(|k| bank.kit_name(k).to_string())
+            .collect(),
+        instruments: (0..bank.instrument_count())
+            .map(|i| bank.instrument(i).name.clone())
+            .collect(),
+    };
+    engine.load_samples(bank);
+    // The starting settings, applied before the first sample.
+    for (t, level) in Texture::ALL.iter().zip(o.textures) {
+        if level.is_some() {
+            engine.apply(Command::SetTexture(*t, level));
+        }
+    }
+    if let Some(v) = o.volume {
+        engine.apply(Command::SetVolume(v));
+    }
+    if let Some(min) = o.sleep {
+        engine.apply(Command::SleepTimer {
+            seconds: min * 60.0,
+            fade_seconds: SLEEP_FADE_S,
+        });
+    }
+    if o.paused {
+        engine.apply(Command::Pause);
+    }
     // Fixed scratch buffer, allocated once here and never resized.
     let mut scratch = vec![0.0f32; CHUNK_FRAMES * 2];
 
@@ -274,97 +549,125 @@ fn main() {
             |err| eprintln!("audio stream error: {err}"),
             None,
         )
-        .expect("failed to build output stream (is the device f32?)");
-    stream.play().expect("failed to start audio stream");
+        .map_err(|e| format!("could not open the audio output (is it f32?): {e}"))?;
+    stream
+        .play()
+        .map_err(|e| format!("could not start the audio output: {e}"))?;
 
-    println!(
-        "endless-lofi — playing '{}' at {} Hz, seed {}",
-        start_mood.name(),
-        sample_rate,
-        seed
-    );
-    println!("moods: 1 focus · 2 work · 3 energize · 4 relax · 5 sleep · q quit");
-    println!("textures: rain|hiss|room <0–1.5 | + | - | off | auto> · t to show");
-    println!(
-        "p play/pause · n skip · seed N · sleep MIN [FADE_S] | off · vol 0–100 | + | - · s status"
-    );
-    // The UI's copy of the texture settings (the engine lives on the audio
-    // thread), and the latest status it sent.
-    let mut textures: [Option<f32>; 3] = [None; 3];
-    let mut status: Option<Status> = None;
-    let mut send = |cmd: Command| {
-        if tx.push(cmd).is_err() {
-            println!("busy, try again");
-        }
-    };
+    let mut send = move |cmd: Command| tx.push(cmd).is_ok();
+    if o.json {
+        json_mode(player, status_rx, &mut send, o.status_every);
+    } else {
+        println!(
+            "endless-lofi — playing '{}' at {} Hz, seed {} (--help for options)",
+            o.mood.name(),
+            sample_rate,
+            seed
+        );
+        println!("moods: 1 focus · 2 work · 3 energize · 4 relax · 5 sleep · q quit");
+        println!("textures: rain|hiss|room <0–1.5 | + | - | off | auto> · t to show");
+        println!(
+            "p play/pause · n skip · seed N · sleep MIN [FADE_S] | off · vol 0–100 | + | - · s status"
+        );
+        terminal_mode(player, status_rx, &mut send);
+    }
+    Ok(())
+}
+
+/// For people: answers in words.
+fn terminal_mode(
+    mut player: Player,
+    mut status_rx: rtrb::Consumer<Status>,
+    send: &mut impl FnMut(Command) -> bool,
+) {
     for line in std::io::stdin().lock().lines() {
-        let line = line.unwrap_or_default();
-        let input = line.trim();
+        let Ok(line) = line else { break };
         while let Ok(st) = status_rx.pop() {
-            status = Some(st);
+            player.status = Some(st);
         }
-        if input == "q" {
-            break;
-        }
-        if input == "t" {
-            println!("{}", texture_bars(&textures));
-            continue;
-        }
-        if input == "s" {
-            match &status {
-                Some(st) => println!("{}", now_playing(st)),
+        match player.handle(&line) {
+            Reply::Quit => break,
+            Reply::Status => match &player.status {
+                Some(st) => println!("{}", now_playing(st, player.names(st).0)),
                 None => println!("starting…"),
-            }
-            continue;
-        }
-        let (playing, volume) = status
-            .as_ref()
-            .map_or((true, 1.0), |s| (s.playing, s.volume));
-        match parse_control(input, playing, volume) {
-            Some(Ok((cmd, msg))) => {
-                send(cmd);
-                // Keep `p` and `vol +` right until the next status arrives.
-                if let Some(st) = &mut status {
+            },
+            Reply::Say(msg) if msg.is_empty() => {}
+            Reply::Say(msg) | Reply::Error(msg) => println!("{msg}"),
+            Reply::Send(cmd, msg) => {
+                if send(cmd) {
                     match cmd {
-                        Command::Play => st.playing = true,
-                        Command::Pause => st.playing = false,
-                        Command::SetVolume(v) => st.volume = v,
-                        _ => {}
+                        Command::SetTexture(..) => println!("{}", texture_bars(&player.textures)),
+                        _ => println!("{msg}"),
                     }
+                } else {
+                    println!("busy, try again");
                 }
-                println!("{msg}");
-                continue;
             }
-            Some(Err(e)) => {
-                println!("{e}");
-                continue;
-            }
-            None => {}
         }
-        match parse_texture(input, &textures) {
-            Some(Ok((t, level))) => {
-                textures[t as usize] = level;
-                send(Command::SetTexture(t, level));
-                println!("{}", texture_bars(&textures));
-                continue;
+    }
+}
+
+/// For scripts and plugins: JSON lines out, until stdin closes or `quit`.
+/// A thread prints the status every `every` seconds while this one reads
+/// commands; each line is written whole.
+fn json_mode(
+    player: Player,
+    mut status_rx: rtrb::Consumer<Status>,
+    send: &mut impl FnMut(Command) -> bool,
+    every: f32,
+) {
+    use std::sync::{Arc, Mutex};
+    let player = Arc::new(Mutex::new(player));
+    let out = |line: &str| {
+        let mut o = std::io::stdout().lock();
+        let _ = writeln!(o, "{line}");
+        let _ = o.flush();
+    };
+    let shared = player.clone();
+    std::thread::spawn(move || {
+        let tick = std::time::Duration::from_millis(50);
+        let mut since = std::time::Instant::now();
+        let mut first = true;
+        loop {
+            let mut latest = None;
+            while let Ok(st) = status_rx.pop() {
+                latest = Some(st);
             }
-            Some(Err(e)) => {
-                println!("{e}");
-                continue;
+            if let Some(st) = latest {
+                let mut p = shared.lock().unwrap_or_else(|e| e.into_inner());
+                p.status = Some(st);
+                // The first status as soon as there is one, then on time.
+                let due = every > 0.0 && since.elapsed().as_secs_f32() >= every;
+                if (first && every > 0.0) || due {
+                    first = false;
+                    since = std::time::Instant::now();
+                    out(&p.status_json(p.status.as_ref().unwrap()));
+                }
+            } else if status_rx.is_abandoned() {
+                return;
             }
-            None => {}
+            std::thread::sleep(tick);
         }
-        let mood = input
-            .parse::<usize>()
-            .ok()
-            .and_then(|i| Mood::ALL.get(i.wrapping_sub(1)).copied())
-            .or_else(|| Mood::from_name(input));
-        match mood {
-            Some(m) => {
-                send(Command::SetMood(m));
-                println!("→ switching to {} (after a one-bar transition)", m.name());
+    });
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let mut p = player.lock().unwrap_or_else(|e| e.into_inner());
+        match p.handle(&line) {
+            Reply::Quit => break,
+            Reply::Status => match &p.status {
+                Some(st) => out(&p.status_json(st)),
+                None => out(&event_json("error", "starting, no status yet")),
+            },
+            Reply::Say(msg) if msg.is_empty() => {}
+            Reply::Say(msg) => out(&event_json("ok", &msg)),
+            Reply::Error(e) => out(&event_json("error", &e)),
+            Reply::Send(cmd, msg) => {
+                if send(cmd) {
+                    out(&event_json("ok", &msg));
+                } else {
+                    out(&event_json("error", "busy, try again"));
+                }
             }
-            None => println!("unknown mood '{input}'"),
         }
     }
 }
@@ -372,6 +675,113 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn args(line: &str) -> Result<Option<Options>, String> {
+        parse_args(line.split_whitespace().map(String::from))
+    }
+
+    #[test]
+    fn arguments() {
+        assert_eq!(args("").unwrap().unwrap(), Options::default());
+        let o = args("relax --seed 42 --volume 60 --rain 0.5 --hiss off --room auto --sleep 30 --paused --json --status-every 0.5")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            o,
+            Options {
+                mood: Mood::Relax,
+                seed: Some(42),
+                volume: Some(0.6),
+                textures: [Some(0.5), Some(0.0), None],
+                sleep: Some(30.0),
+                paused: true,
+                json: true,
+                status_every: 0.5,
+            }
+        );
+        assert_eq!(args("--mood sleep").unwrap().unwrap().mood, Mood::Sleep);
+        assert_eq!(args("--help").unwrap(), None);
+        for bad in [
+            "--seed x",
+            "--volume 120",
+            "--rain lots",
+            "--sleep 0",
+            "--bogus",
+            "jazz",
+            "--seed",
+        ] {
+            assert!(args(bad).is_err(), "{bad}");
+        }
+    }
+
+    fn player() -> Player {
+        Player {
+            textures: [None; 3],
+            status: None,
+            kits: vec!["rusty".into()],
+            instruments: vec!["wurlitzer".into()],
+        }
+    }
+
+    #[test]
+    fn lines_of_input() {
+        let mut p = player();
+        assert_eq!(p.handle("quit"), Reply::Quit);
+        assert_eq!(p.handle(" status "), Reply::Status);
+        assert!(matches!(p.handle("pause"), Reply::Send(Command::Pause, _)));
+        assert!(matches!(
+            p.handle("3"),
+            Reply::Send(Command::SetMood(Mood::Energize), _)
+        ));
+        assert!(matches!(
+            p.handle("sleep"),
+            Reply::Send(Command::SetMood(Mood::Sleep), _)
+        ));
+        assert!(matches!(
+            p.handle("rain 0.4"),
+            Reply::Send(Command::SetTexture(Texture::Rain, Some(_)), _)
+        ));
+        assert_eq!(p.textures[0], Some(0.4));
+        assert!(matches!(p.handle("vol 200%x"), Reply::Error(_)));
+        assert!(matches!(p.handle("jazz"), Reply::Error(_)));
+        assert_eq!(p.handle(""), Reply::Say(String::new()));
+    }
+
+    #[test]
+    fn json_lines() {
+        assert_eq!(
+            event_json("error", "bad \"x\"\n"),
+            r#"{"event":"error","message":"bad \"x\"\u000a"}"#
+        );
+        // A status, named off the engine's thread as the engine names it.
+        let mut engine = Engine::new(8000.0, 3, Mood::Relax);
+        let bank = endless_lofi_assets::bank();
+        let p = Player {
+            textures: [None; 3],
+            status: None,
+            kits: (0..bank.kit_count())
+                .map(|k| bank.kit_name(k).to_string())
+                .collect(),
+            instruments: (0..bank.instrument_count())
+                .map(|i| bank.instrument(i).name.clone())
+                .collect(),
+        };
+        engine.load_samples(bank);
+        engine.force_sampled(Some(true));
+        engine.apply(Command::SetTexture(Texture::Rain, Some(0.4)));
+        engine.render(&mut vec![0.0; 2 * 8000]);
+        let st = engine.status();
+        assert!(st.sampled.iter().any(|s| s.is_some()));
+        let mut body = String::new();
+        let names = std::array::from_fn(|i| engine.instrument_name(i));
+        let user = Texture::ALL.map(|t| engine.texture(t));
+        endless_lofi_wasm::write_status(&mut body, &st, engine.drum_kit(), names, user).unwrap();
+        assert_eq!(
+            p.status_json(&st),
+            format!("{{\"event\":\"status\",{}", &body[1..])
+        );
+        assert!(p.status_json(&st).ends_with('}'));
+    }
 
     #[test]
     fn texture_commands() {
@@ -446,16 +856,11 @@ mod tests {
         // Not a control command: left to the other parsers.
         assert!(parse_control("focus", true, 1.0).is_none());
         assert!(parse_control("rain 0.5", true, 1.0).is_none());
-        for bad in [
-            "seed x",
-            "seed",
-            "sleep",
-            "sleep -5",
-            "sleep 10 x",
-            "vol loud",
-        ] {
+        for bad in ["seed x", "seed", "sleep -5", "sleep 10 x", "vol loud"] {
             assert!(parse_control(bad, true, 1.0).unwrap().is_err(), "{bad}");
         }
+        // A bare `sleep` is the mood, not the timer.
+        assert!(parse_control("sleep", true, 1.0).is_none());
     }
 
     #[test]
