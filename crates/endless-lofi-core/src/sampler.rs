@@ -251,9 +251,22 @@ impl SampleBank {
     /// velocity's. Returns the buffer and how many semitones to
     /// shift it. No allocation.
     pub fn pick_note(&self, ins: usize, note: f32, vel: f32) -> Option<(usize, f32)> {
+        self.pick_note_from(ins, note, note, vel)
+    }
+
+    /// As `pick_note`, but the recording is the one for `from`, shifted to
+    /// play `note`: with `from` above `note`, a higher recording slowed
+    /// down (the "resample" trick).
+    pub fn pick_note_from(
+        &self,
+        ins: usize,
+        from: f32,
+        note: f32,
+        vel: f32,
+    ) -> Option<(usize, f32)> {
         let inst = &self.instruments[ins];
         let want = self.layer_for(ins, vel) as i32;
-        let key = note.round().clamp(0.0, 127.0) as u8;
+        let key = from.round().clamp(0.0, 127.0) as u8;
         // Rank by distance in keys, then by distance in layers.
         let distance = |z: &Zone| {
             let off = if key < z.lo {
@@ -408,6 +421,8 @@ mod tests {
         assert_eq!(b.pick_note(i, 50.0, 0.3), Some((soft, -2.0)));
         assert_eq!(b.pick_note(i, 50.0, 0.8), Some((hard, -3.5)));
         assert_eq!(b.pick_note(i, 70.0, 0.9), Some((high, 4.0)));
+        // From a higher recording: the high zone's, 6 semitones down.
+        assert_eq!(b.pick_note_from(i, 62.0, 60.0, 0.9), Some((high, -6.0)));
         // No soft zone up there: the hard one, rather than a far soft one.
         assert_eq!(b.pick_note(i, 70.0, 0.2), Some((high, 4.0)));
         // Below every zone: the nearest ones, then the layer's.
