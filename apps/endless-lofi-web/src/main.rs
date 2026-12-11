@@ -5,6 +5,7 @@
 // Off the web, only the tests use the modules.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+mod android;
 mod audio;
 mod host;
 mod web;
@@ -19,8 +20,15 @@ fn root() -> dioxus::prelude::Element {
     use dioxus::prelude::*;
     use endless_lofi_ui::{App, HostRef};
     use std::rc::Rc;
-    // Made once, not on every render.
-    let host = use_hook(|| HostRef(Rc::new(host::WebHost::default())));
+    // Made once, not on every render. Inside the Android app, the app's
+    // bridge plays the sound.
+    let host = use_hook(|| {
+        if android::present() {
+            HostRef(Rc::new(android::AndroidHost))
+        } else {
+            HostRef(Rc::new(host::WebHost::default()))
+        }
+    });
     rsx! { App { host } }
 }
 

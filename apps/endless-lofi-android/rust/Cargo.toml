@@ -1,0 +1,22 @@
+[package]
+name = "endless-lofi-android"
+description = "The Android app's native library: the engine on AAudio (cpal), reached from Kotlin through JNI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+name = "endless_lofi_android"
+crate-type = ["cdylib"]
+
+[dependencies]
+endless-lofi-core = { path = "../../../crates/endless-lofi-core" }
+endless-lofi-player = { path = "../../../crates/endless-lofi-player" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+# The same versions cpal uses for AAudio.
+jni = "0.22"
+ndk-context = "0.1"

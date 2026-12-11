@@ -1,5 +1,6 @@
 //! Development tasks that need dependencies the core must not have.
 
+pub mod android;
 pub mod audit;
 pub mod groove;
 pub mod instruments;

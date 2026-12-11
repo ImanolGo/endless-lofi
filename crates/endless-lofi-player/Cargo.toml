@@ -1,0 +1,17 @@
+[package]
+name = "endless-lofi-player"
+description = "The engine on a native audio thread (cpal), for the desktop window and Android."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+endless-lofi-core = { path = "../endless-lofi-core" }
+endless-lofi-assets = { path = "../endless-lofi-assets", features = ["engine"] }
+# For `write_status`: the same status JSON the web worklet posts.
+endless-lofi-wasm = { path = "../endless-lofi-wasm" }
+cpal = "0.18"
+rtrb = "0.4.1"

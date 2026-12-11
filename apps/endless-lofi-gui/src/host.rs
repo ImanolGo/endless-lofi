@@ -17,7 +17,24 @@ use futures_channel::mpsc::UnboundedSender;
 
 use crate::media::Media;
 use crate::tray::{Pick, Tray};
-use crate::{sound, ICON};
+use crate::ICON;
+
+/// The native player as the screen's `Sound`.
+struct DesktopSound(endless_lofi_player::Player);
+
+impl Sound for DesktopSound {
+    fn send(&self, command: endless_lofi_core::Command) {
+        self.0.send(command)
+    }
+
+    fn resume(&self) {
+        self.0.resume()
+    }
+
+    fn suspend(&self) {
+        self.0.suspend()
+    }
+}
 
 /// Where the web app lives: shared links open there.
 const WEB_APP: &str = "https://imanolgo.github.io/endless-lofi/";
@@ -55,9 +72,13 @@ impl Host for DesktopHost {
         mood: Mood,
         events: UnboundedSender<Event>,
     ) -> Result<Started, String> {
-        let sound = sound::start(seed, mood, events)
-            .map_err(|e| format!("Could not start the sound: {e}"))?;
-        Ok(Box::pin(async move { Ok(Rc::new(sound) as Rc<dyn Sound>) }))
+        let player = endless_lofi_player::start(seed, mood, move |json| {
+            events.unbounded_send(Event::Status(json)).is_ok()
+        })
+        .map_err(|e| format!("Could not start the sound: {e}"))?;
+        Ok(Box::pin(async move {
+            Ok(Rc::new(DesktopSound(player)) as Rc<dyn Sound>)
+        }))
     }
 
     fn random_seed(&self) -> u64 {

@@ -80,6 +80,10 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - run: cargo check -p endless-lofi-core --target ${{ matrix.target }}
+      # The Android app's native library (the APK itself is built locally:
+      # cargo xtask android).
+      - if: matrix.target == 'aarch64-linux-android'
+        run: cargo check -p endless-lofi-android --target aarch64-linux-android
 
   web:
     name: Web app builds

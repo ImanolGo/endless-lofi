@@ -1,11 +1,10 @@
 //! endless-lofi in a desktop window: the shared screen (`endless-lofi-ui`)
 //! in a Dioxus desktop webview, on the desktop's `Host` (`host.rs`), with
-//! the engine on a cpal audio thread (`sound.rs`). The terminal player
+//! the engine on a cpal audio thread (`endless-lofi-player`). The terminal player
 //! (`apps/endless-lofi-desktop`) stays.
 
 mod host;
 mod media;
-mod sound;
 mod tray;
 
 use std::rc::Rc;
