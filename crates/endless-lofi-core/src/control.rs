@@ -37,3 +37,107 @@ pub enum Command {
     /// comes after the limiter, so the mix itself doesn't change.
     SetVolume(f32),
 }
+
+/// A `Command` as plain numbers, for shells that cross a language boundary:
+/// the web app's `postMessage` into its AudioWorklet and the wasm C ABI,
+/// later JNI on Android. `op` picks the command; `a` and `b` carry an index
+/// or the two halves of a seed; `x` and `y` carry levels and times.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Words {
+    pub op: u32,
+    pub a: u32,
+    pub b: u32,
+    pub x: f32,
+    pub y: f32,
+}
+
+impl Command {
+    /// Encode as plain numbers. `Words::decode` gives the command back.
+    pub fn encode(self) -> Words {
+        let w = |op, a, b, x, y| Words { op, a, b, x, y };
+        match self {
+            Command::Play => w(0, 0, 0, 0.0, 0.0),
+            Command::Pause => w(1, 0, 0, 0.0, 0.0),
+            Command::SetMood(m) => w(2, m as u32, 0, 0.0, 0.0),
+            // `b` = 1 when the level is pinned, 0 when the mood decides.
+            Command::SetTexture(t, level) => w(
+                3,
+                t as u32,
+                level.is_some() as u32,
+                level.unwrap_or(0.0),
+                0.0,
+            ),
+            Command::Skip => w(4, 0, 0, 0.0, 0.0),
+            Command::SetSeed(s) => w(5, (s >> 32) as u32, s as u32, 0.0, 0.0),
+            Command::SleepTimer {
+                seconds,
+                fade_seconds,
+            } => w(6, 0, 0, seconds, fade_seconds),
+            Command::SetVolume(v) => w(7, 0, 0, v, 0.0),
+        }
+    }
+}
+
+impl Words {
+    /// The command these numbers encode, or `None` for an unknown `op` or
+    /// index. Never panics, whatever arrives from the other side.
+    pub fn decode(self) -> Option<Command> {
+        let Words { op, a, b, x, y } = self;
+        Some(match op {
+            0 => Command::Play,
+            1 => Command::Pause,
+            2 => Command::SetMood(*Mood::ALL.get(a as usize)?),
+            3 => Command::SetTexture(*Texture::ALL.get(a as usize)?, (b != 0).then_some(x)),
+            4 => Command::Skip,
+            5 => Command::SetSeed(((a as u64) << 32) | b as u64),
+            6 => Command::SleepTimer {
+                seconds: x,
+                fade_seconds: y,
+            },
+            7 => Command::SetVolume(x),
+            _ => return None,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commands_survive_their_words() {
+        let mut all = vec![
+            Command::Play,
+            Command::Pause,
+            Command::Skip,
+            Command::SetSeed(u64::MAX - 12345),
+            Command::SetSeed(7),
+            Command::SleepTimer {
+                seconds: 1800.0,
+                fade_seconds: 45.0,
+            },
+            Command::SetVolume(0.7),
+        ];
+        all.extend(Mood::ALL.map(Command::SetMood));
+        for t in Texture::ALL {
+            all.push(Command::SetTexture(t, None));
+            all.push(Command::SetTexture(t, Some(0.0)));
+            all.push(Command::SetTexture(t, Some(0.8)));
+        }
+        for c in all {
+            assert_eq!(c.encode().decode(), Some(c), "{c:?}");
+        }
+    }
+
+    #[test]
+    fn unknown_words_decode_to_nothing() {
+        let w = |op, a| Words {
+            op,
+            a,
+            ..Words::default()
+        };
+        assert_eq!(w(8, 0).decode(), None);
+        assert_eq!(w(2, 5).decode(), None);
+        assert_eq!(w(3, 3).decode(), None);
+    }
+}

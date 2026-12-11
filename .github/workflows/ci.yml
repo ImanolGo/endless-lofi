@@ -70,3 +70,33 @@ jobs:
         with:
           key: ${{ matrix.target }}
       - run: cargo check -p endless-lofi-core --target ${{ matrix.target }}
+
+  web:
+    name: Web app builds
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: web
+      - run: cargo clippy -p endless-lofi-web -p endless-lofi-wasm --target wasm32-unknown-unknown -- -D warnings
+      # The engine module must need no imports: the worklet gives it none.
+      - run: cargo xtask web site
+      - name: Engine renders in Node
+        run: |
+          node -e '
+            const fs = require("fs");
+            const m = new WebAssembly.Module(fs.readFileSync("site/engine.wasm"));
+            if (WebAssembly.Module.imports(m).length) throw new Error("engine.wasm has imports");
+            const x = new WebAssembly.Instance(m, {}).exports;
+            const p = x.lofi_new(48000, 0, 1, 0);
+            for (let i = 0; i < 375 * 10; i++) x.lofi_render(p, 128);
+            const json = new TextDecoder().decode(new Uint8Array(x.memory.buffer, x.lofi_status(p), x.lofi_status_len(p)));
+            const st = JSON.parse(json);
+            if (!(st.rms > 0.001)) throw new Error("silent: " + json);
+            console.log(json);
+          '

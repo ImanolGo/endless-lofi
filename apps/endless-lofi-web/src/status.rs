@@ -1,0 +1,116 @@
+//! The engine's status as the worklet posts it: the JSON that
+//! `endless_lofi_wasm::write_status` writes.
+
+use serde::Deserialize;
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Status {
+    pub mood: String,
+    /// A string, since a `u64` does not fit a JavaScript number.
+    pub seed: String,
+    pub track: u64,
+    pub playing: bool,
+    pub bpm: f32,
+    pub key: String,
+    pub section: String,
+    pub progression: String,
+    pub drums: String,
+    pub kit: String,
+    pub instruments: Instruments,
+    pub volume: f32,
+    pub elapsed: f32,
+    pub track_elapsed: f32,
+    pub rms: f32,
+    /// Seconds until the sleep timer pauses playback.
+    pub sleep: Option<f32>,
+    /// Where each texture is heading (rain, tape hiss, room tone).
+    pub textures: [f32; 3],
+    /// The user's setting per texture; `None` while the mood decides.
+    pub user: [Option<f32>; 3],
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Instruments {
+    pub keys: String,
+    pub lead: String,
+    pub counter: String,
+    pub pad: String,
+    pub bass: String,
+}
+
+impl Status {
+    pub fn parse(json: &str) -> Option<Status> {
+        serde_json::from_str(json).ok()
+    }
+
+    /// The now-playing line: key, tempo, instruments, the drum kit when
+    /// the mood has drums, and the section.
+    pub fn now_playing(&self) -> String {
+        let i = &self.instruments;
+        let drums = if self.drums == "none" {
+            String::new()
+        } else {
+            format!(" · {} drums", self.kit)
+        };
+        format!(
+            "{} · {:.0} bpm · {}, {}, {}{drums} · {}",
+            self.key, self.bpm, i.keys, i.lead, i.bass, self.section
+        )
+    }
+}
+
+/// `m:ss`.
+pub fn clock(seconds: f32) -> String {
+    let s = seconds.max(0.0) as u32;
+    format!("{}:{:02}", s / 60, s % 60)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use endless_lofi_core::{Engine, Mood};
+
+    #[test]
+    fn reads_what_the_engine_writes() {
+        let mut engine = Engine::new(8000.0, 42, Mood::Work);
+        engine.render(&mut vec![0.0; 2 * 8000]);
+        let mut json = String::new();
+        endless_lofi_wasm::write_status(
+            &mut json,
+            &engine.status(),
+            engine.drum_kit(),
+            [Some(0.5), None, None],
+        )
+        .unwrap();
+        let st = Status::parse(&json).expect(&json);
+        assert_eq!(st.mood, "work");
+        assert_eq!(st.seed, "42");
+        assert_eq!(st.track, 1);
+        assert!(st.playing);
+        assert_eq!(st.user, [Some(0.5), None, None]);
+        assert_eq!(st.sleep, None);
+        assert!(
+            st.now_playing().contains(" drums · "),
+            "{}",
+            st.now_playing()
+        );
+    }
+
+    #[test]
+    fn sleep_names_no_drum_kit() {
+        let mut engine = Engine::new(8000.0, 42, Mood::Sleep);
+        engine.render(&mut vec![0.0; 2 * 8000]);
+        let mut json = String::new();
+        endless_lofi_wasm::write_status(&mut json, &engine.status(), engine.drum_kit(), [None; 3])
+            .unwrap();
+        let st = Status::parse(&json).unwrap();
+        assert!(!st.now_playing().contains("drums"), "{}", st.now_playing());
+    }
+
+    #[test]
+    fn clock_reads_minutes() {
+        assert_eq!(clock(0.0), "0:00");
+        assert_eq!(clock(605.4), "10:05");
+        assert_eq!(clock(-3.0), "0:00");
+    }
+}

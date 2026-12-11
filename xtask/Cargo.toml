@@ -17,3 +17,4 @@ hound = "3.5.1"
 rustfft = "6.4.1"
 serde = { version = "1.0.230", features = ["derive"] }
 toml = "1.0.7"
+wasm-bindgen-cli-support = "=0.2.130"

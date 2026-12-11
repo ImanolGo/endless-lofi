@@ -2,6 +2,7 @@
 
 pub mod audit;
 pub mod kits;
+pub mod web;
 
 use ebur128::{EbuR128, Mode};
 use endless_lofi_core::{Engine, Mood};

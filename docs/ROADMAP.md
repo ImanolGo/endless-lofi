@@ -2,9 +2,9 @@
 
 **This is the status page.** Every piece of work is a checkbox here. The reasoning behind the current work and its order are in [PLAN.md](PLAN.md) (section 7 lists the same steps with their PRs). Details of the sound work are in [SOUND.md](SOUND.md), and sources in [REFERENCES.md](REFERENCES.md).
 
-**Now (December 2026):** Phase 0 sound work is done through PLAN step S4 (audit tool, mix, groove, sampled drum kits, loop-first composer), and the control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume. All five moods play in the terminal player.
+**Now (December 2026):** Phase 0 sound work is done through PLAN step S4 (audit tool, mix, groove, sampled drum kits, loop-first composer), the control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume, and the web app (#29) plays all five moods in the browser. The terminal player stays for desktop.
 
-**Next:** the web app (PLAN order of work #7), then S5 melodic samples (#8). The listening pass on every mood stays open, and every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
+**Next:** S5 melodic samples (PLAN order of work #8), then the desktop app (#9). Testing the web app on phones (Android Chrome, iOS Safari) is open. The listening pass on every mood stays open, and every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
 
 ## Phase 0: sound and core (desktop)
 
@@ -57,8 +57,10 @@
 ## Phase 1: apps ([PLAN.md](PLAN.md) section 5)
 
 - [x] Control layer (#26): `Command` and `Engine::apply` for play, pause (fade), mood, textures, skip, seed, sleep timer (in the engine) and volume; `Status` with seed, elapsed time, sleep time left and output RMS; the desktop player uses `rtrb` queues both ways
-- [ ] Web (PLAN order #7): wasm build with a small C ABI, a hand-written AudioWorklet, PWA, static hosting on GitHub Pages
-- [ ] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 30–60 s fade), seed and share link, now-playing line, a small animated scene (UI in Dioxus, PLAN decision 5)
+- [x] Web (#29): `endless-lofi-wasm` (C ABI, no imports), a hand-written AudioWorklet, the Dioxus UI, a PWA (manifest, offline service worker), `cargo xtask web`, and a workflow that publishes `main` to GitHub Pages
+- [ ] Web on phones: try the media-element route, lock-screen controls and background play on Android Chrome and iOS Safari (tested so far on desktop Chrome)
+- [ ] "Save this track": return to a track, not only to a seed's first track (needs a fast way to reach track N)
+- [ ] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 45 s fade), seed and share link, now-playing line, a small animated scene (done on the web, #29; desktop and Android to follow)
 - [ ] Desktop app (#9): the same UI in a window, tray icon, media keys (MPRIS / SMTC / Now Playing); keep the terminal player
 - [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal
 - [ ] README rewrite with a web demo link and a short video (#11, PLAN section 6)

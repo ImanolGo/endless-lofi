@@ -1,0 +1,68 @@
+// endless-lofi's AudioWorklet. Platform glue only (AGENTS.md rule 1): it
+// instantiates the engine (engine.wasm, built from crates/endless-lofi-wasm),
+// pulls one block from it per callback, forwards the commands the UI posts
+// (control::Words as five numbers), and posts the engine's status back as
+// JSON bytes. No musical logic lives here.
+
+const BLOCK = 128; // frames per lofi_render call (endless_lofi_wasm::BLOCK_FRAMES)
+const STATUS_EVERY = 25; // blocks between status posts: ~15 a second at 48 kHz
+const STATUS_EVERY_HIDDEN = 750; // ~2 s while the page is hidden
+
+class EndlessLofi extends AudioWorkletProcessor {
+  constructor(options) {
+    super();
+    const o = options.processorOptions;
+    // Synchronous compile is allowed off the main thread.
+    const module = new WebAssembly.Module(o.wasm);
+    this.x = new WebAssembly.Instance(module, {}).exports;
+    this.player = this.x.lofi_new(sampleRate, o.seedHi >>> 0, o.seedLo >>> 0, o.mood >>> 0);
+    this.every = STATUS_EVERY;
+    this.count = 0;
+    this.bind();
+    this.port.onmessage = (e) => {
+      const d = e.data;
+      if (typeof d === "boolean") {
+        this.every = d ? STATUS_EVERY_HIDDEN : STATUS_EVERY;
+      } else if (d && d.length === 5) {
+        this.x.lofi_apply(this.player, d[0] >>> 0, d[1] >>> 0, d[2] >>> 0, d[3], d[4]);
+      }
+    };
+  }
+
+  // A view of the engine's output buffer, rebuilt if wasm memory grows.
+  bind() {
+    this.memory = this.x.memory.buffer;
+    this.out = new Float32Array(this.memory, this.x.lofi_output(this.player), 2 * BLOCK);
+  }
+
+  process(_inputs, outputs) {
+    const channels = outputs[0];
+    const left = channels[0];
+    const right = channels.length > 1 ? channels[1] : null;
+    for (let start = 0; start < left.length; start += BLOCK) {
+      const n = Math.min(BLOCK, left.length - start);
+      this.x.lofi_render(this.player, n);
+      if (this.x.memory.buffer !== this.memory) this.bind();
+      const out = this.out;
+      for (let i = 0; i < n; i++) {
+        if (right) {
+          left[start + i] = out[2 * i];
+          right[start + i] = out[2 * i + 1];
+        } else {
+          left[start + i] = 0.5 * (out[2 * i] + out[2 * i + 1]);
+        }
+      }
+    }
+    if (++this.count >= this.every) {
+      this.count = 0;
+      const ptr = this.x.lofi_status(this.player);
+      const len = this.x.lofi_status_len(this.player);
+      if (this.x.memory.buffer !== this.memory) this.bind();
+      // TextDecoder is not available in worklets: the UI decodes.
+      this.port.postMessage(new Uint8Array(this.x.memory.buffer, ptr, len).slice());
+    }
+    return true;
+  }
+}
+
+registerProcessor("endless-lofi", EndlessLofi);

@@ -1,0 +1,99 @@
+//! The share link: what plays, in the URL's fragment, such as
+//! `#mood=focus&seed=42&rain=0.3&hiss=auto`. Opening it plays the same
+//! music from the seed's first track, with the same texture settings.
+//! The fragment never reaches a server.
+
+use endless_lofi_core::Mood;
+
+/// Short names of the textures in links, in `Texture::ALL` order.
+pub const TEXTURE_KEYS: [&str; 3] = ["rain", "hiss", "room"];
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Link {
+    pub mood: Mood,
+    pub seed: Option<u64>,
+    /// `None` while the mood decides (left out of the link, or `auto`).
+    pub textures: [Option<f32>; 3],
+}
+
+impl Default for Link {
+    fn default() -> Self {
+        Link {
+            mood: Mood::Focus,
+            seed: None,
+            textures: [None; 3],
+        }
+    }
+}
+
+impl Link {
+    /// Read a fragment, with or without its `#`. Unknown keys and bad
+    /// values are skipped, so an old or mangled link still plays.
+    pub fn parse(fragment: &str) -> Link {
+        let mut link = Link::default();
+        for pair in fragment.trim_start_matches('#').split('&') {
+            let Some((key, value)) = pair.split_once('=') else {
+                continue;
+            };
+            match key {
+                "mood" => link.mood = Mood::from_name(value).unwrap_or(link.mood),
+                "seed" => link.seed = value.parse().ok().or(link.seed),
+                _ => {
+                    if let Some(i) = TEXTURE_KEYS.iter().position(|k| *k == key) {
+                        link.textures[i] = value
+                            .parse::<f32>()
+                            .ok()
+                            .filter(|l| l.is_finite())
+                            .map(|l| l.clamp(0.0, MAX_TEXTURE));
+                    }
+                }
+            }
+        }
+        link
+    }
+
+    /// The fragment for this link, with its `#`.
+    pub fn fragment(&self) -> String {
+        let mut s = format!("#mood={}", self.mood.name());
+        if let Some(seed) = self.seed {
+            s += &format!("&seed={seed}");
+        }
+        for (key, level) in TEXTURE_KEYS.iter().zip(self.textures) {
+            if let Some(l) = level {
+                s += &format!("&{key}={}", (l * 100.0).round() / 100.0);
+            }
+        }
+        s
+    }
+}
+
+/// The highest level a texture slider goes to (`fx::Ambience::MAX_LEVEL`).
+pub const MAX_TEXTURE: f32 = endless_lofi_core::fx::Ambience::MAX_LEVEL;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_link_reads_back() {
+        let link = Link {
+            mood: Mood::Relax,
+            seed: Some(u64::MAX),
+            textures: [Some(0.3), None, Some(0.0)],
+        };
+        assert_eq!(
+            link.fragment(),
+            "#mood=relax&seed=18446744073709551615&rain=0.3&room=0"
+        );
+        assert_eq!(Link::parse(&link.fragment()), link);
+    }
+
+    #[test]
+    fn bad_parts_are_skipped() {
+        let link = Link::parse("mood=loud&seed=x&rain=9&hiss=auto&volume=3&&=");
+        assert_eq!(link.mood, Mood::Focus);
+        assert_eq!(link.seed, None);
+        assert_eq!(link.textures, [Some(MAX_TEXTURE), None, None]);
+        assert_eq!(Link::parse(""), Link::default());
+    }
+}

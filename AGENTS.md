@@ -30,13 +30,15 @@ cargo xtask audit [seconds] [seed]              # mix measurements per mood (doc
 cargo xtask assets                               # rebuild the drum kits from assets/manifest.toml
 cargo run --release -p endless-lofi-desktop -- relax
 cargo check -p endless-lofi-core --target wasm32-unknown-unknown
+cargo xtask web                                  # build the web app into target/web
+cargo xtask web serve                            # build it and serve it at http://localhost:8080
 ```
 
 On Linux, the desktop app needs `libasound2-dev`.
 
 ## Hard rules
 
-1. **Pure Rust for the engine and the UI.** No C/C++ dependencies in `endless-lofi-core`, and no musical or audio logic outside Rust. Two exceptions, both platform glue only: a small hand-written AudioWorklet script on the web, and a thin Kotlin shell on Android (media session, foreground service, audio focus). Python is allowed for development tools in `tools/`; it is never part of a build.
+1. **Pure Rust for the engine and the UI.** No C/C++ dependencies in `endless-lofi-core`, and no musical or audio logic outside Rust. Two exceptions, both platform glue only: small hand-written scripts on the web (the AudioWorklet, a service worker for offline use, and the two-line bootstrap in `index.html`), and a thin Kotlin shell on Android (media session, foreground service, audio focus). Python is allowed for development tools in `tools/`; it is never part of a build.
 2. **`endless-lofi-core` stays dependency-free and platform-free.** No I/O, no threads, no `std::time`, no platform APIs. It must build for `wasm32-unknown-unknown` and Android. Discuss before adding any dependency. The core may play samples: it receives already-decoded `f32` buffers before playback. Reading and decoding files lives in a separate crate (`endless-lofi-assets`), which may embed a default kit in the binary.
 3. **Real-time safety in the audio path.** Nothing reachable from `Engine::render` may allocate, lock, block, do I/O, or panic on valid input. Preallocate in constructors. Use `try_recv` and lock-free queues to talk to the audio thread.
 4. **Determinism.** All randomness goes through `rng::Rng`, seeded from the engine seed. The same seed and the same sequence of commands must produce bit-identical audio. Never use `rand` with OS entropy inside the core.
@@ -52,6 +54,7 @@ On Linux, the desktop app needs `libasound2-dev`.
   2. Put `cargo xtask audit` before and after in the PR body (600 s, seed 1; average a few seeds when one seed is noisy), and say what to listen for.
   3. Open the PR, wait for CI, and **stop until the owner has listened and says to merge**. Don't stack sound PRs.
 - **Other PRs** must leave the sound alone: show that `render_wav` output for a few moods is byte-identical before and after.
+- **Web PRs:** run `cargo xtask web serve` and try the change in a browser (play, pause, a mood, skip, the drawer), and check the console for errors. Phone browsers (Android Chrome, iOS Safari) behave differently; say in the PR which ones were tried.
 - If a change moves loudness, recalibrate `MoodParams::level_db` over seeds 1–6 (`cargo xtask loudness 300 <seed>`) so the loudness test stays green.
 - Downloaded sources and datasets go in `training/` (gitignored).
 
@@ -70,15 +73,18 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/voicing.rs` | Chord voicings: styles (close, drop 2, rootless, shell, spread), voice leading, registers |
 | `src/harmony.rs` | Harmony: the chords of a track's loop per half bar (harmonic rhythm, tritone subs), and approach chords into sections |
 | `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: e-piano (3 FM pairs), FM vibraphone and bells, organ, Karplus-Strong plucks (pick position, body), flute, polyBLEP pads, basses, an 808-style drum kit (kick, snare, hats) varied per track, rimshot, shaker |
-| `src/control.rs` | `Command`: every control a UI has (play, pause, mood, textures, skip, seed, sleep timer, volume), applied with `Engine::apply` |
+| `src/control.rs` | `Command`: every control a UI has (play, pause, mood, textures, skip, seed, sleep timer, volume), applied with `Engine::apply`; `Words`: a command as five numbers, for shells across a language boundary |
 | `src/fx.rs` | Filters, saturation (`drive`), sidechain ducker, bus compressor, lookahead limiter, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
 | `src/rng.rs` | Deterministic xorshift PRNG |
 | `src/sampler.rs` | `SampleBank`: sampled drum kits by lane, velocity layer and round robin, handed over with `Engine::load_samples` |
 | `crates/endless-lofi-assets` | The embedded drum kits (`data/drums.lofikit`, built by `cargo xtask assets` from `assets/manifest.toml`), their file format, `drum_bank()` (feature `engine`). No dependencies |
+| `crates/endless-lofi-wasm` | The engine for the web: a C ABI (`lofi_new`, `lofi_render`, `lofi_apply`, `lofi_status`) built to `engine.wasm`, with no imports, for the AudioWorklet. The status is JSON written into a preallocated buffer |
+| `apps/endless-lofi-web` | The web app: a Dioxus UI (`app.rs`: the one screen; `scene.rs`: the pixel-art room; `link.rs`: the share link; `audio.rs`: the audio graph and media element; `web.rs`: browser helpers). `static/`: `worklet.js`, `sw.js`, the page, the manifest, the styles and icons. Built by `cargo xtask web` |
 | `apps/endless-lofi-desktop` | cpal terminal player; `Command`s go to the audio thread and `Status` comes back over lock-free `rtrb` queues |
 | `crates/endless-lofi-core/examples/render_wav.rs` | Render a mood to a WAV file and print the timeline (tracks, sections, kits, feel); `ENDLESS_LOFI_808=1` plays the 808 voices |
 | `tools/analysis` | Python scripts behind `docs/RESEARCH.md` (development only) |
-| `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask assets` (`src/kits.rs`: downloads, treats and packs the drum kits); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
+| `tools/icon.py` | Draws the web app's icons (SVG and PNG) from one list of pixels |
+| `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask assets` (`src/kits.rs`: downloads, treats and packs the drum kits); `cargo xtask web` (`src/web.rs`: builds both wasm modules, runs wasm-bindgen, writes the site and its service worker list; `serve` for local testing); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
 
 ## Conventions
 

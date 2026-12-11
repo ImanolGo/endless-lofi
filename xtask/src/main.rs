@@ -5,6 +5,8 @@
 //!   docs/RESEARCH.md for every mood.
 //! - `cargo xtask assets`: build the embedded drum kits from
 //!   assets/manifest.toml.
+//! - `cargo xtask web [out]`: build the web app into `out` (target/web);
+//!   `cargo xtask web serve [port]` builds it and serves it on localhost.
 
 use endless_lofi_core::Mood;
 use xtask::audit::{audit, Audit};
@@ -12,7 +14,9 @@ use xtask::{measure, target, CEILING_DBTP, TOLERANCE_LU};
 
 const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask audit    [seconds = 600] [seed = 1]
-       cargo xtask assets";
+       cargo xtask assets
+       cargo xtask web [out = target/web]
+       cargo xtask web serve [port = 8080]";
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -28,6 +32,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        Some("web") => web(&args[1..]),
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);
@@ -92,6 +97,33 @@ fn loudness(seconds: f32, seed: u64) {
         );
     }
     if !ok {
+        std::process::exit(1);
+    }
+}
+
+/// `cargo xtask web [out]` and `cargo xtask web serve [port]`.
+fn web(args: &[String]) {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let serve = args.first().is_some_and(|a| a == "serve");
+    let out = match (serve, args.first()) {
+        (false, Some(dir)) => std::path::PathBuf::from(dir),
+        _ => root.join("target/web"),
+    };
+    let result = xtask::web::build(&root, &out).and_then(|files| {
+        for f in &files {
+            let size = std::fs::metadata(out.join(f)).map_or(0, |m| m.len());
+            println!("{:>10}  {f}", size);
+        }
+        println!("built {}", out.display());
+        if serve {
+            let port = args.get(1).and_then(|p| p.parse().ok()).unwrap_or(8080);
+            xtask::web::serve(&out, port)
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(e) = result {
+        eprintln!("error: {e}");
         std::process::exit(1);
     }
 }

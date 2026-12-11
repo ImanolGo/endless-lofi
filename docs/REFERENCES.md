@@ -105,11 +105,16 @@ Licenses checked on crates.io.
 | tract | ONNX inference, pure Rust, WASM-capable | MIT OR Apache-2.0 | https://github.com/sonos/tract |
 | Burn | Deep-learning framework, ONNX → Rust codegen | MIT OR Apache-2.0 | https://github.com/tracel-ai/burn |
 
-## UI frameworks (Phase 1 spike)
+## UI frameworks and the web
 
 | Framework | Targets | License | Link |
 |---|---|---|---|
-| Dioxus | Web, desktop, mobile | MIT OR Apache-2.0 | https://github.com/DioxusLabs/dioxus |
+| Dioxus | Web, desktop, mobile. **Used** for the web app (0.7, `web` feature, no `dx` CLI) | MIT OR Apache-2.0 | https://github.com/DioxusLabs/dioxus |
+| wasm-bindgen, js-sys, web-sys | The web UI's bindings; `wasm-bindgen-cli-support` runs the bindgen step inside `cargo xtask web` (versions pinned together) | MIT OR Apache-2.0 | https://github.com/wasm-bindgen/wasm-bindgen |
+| serde, serde_json, futures | The web UI: reading the engine's status JSON, and the event channel | MIT OR Apache-2.0 | https://serde.rs |
+| Web Audio: AudioWorklet | The engine runs in an `AudioWorkletProcessor`, pulling render quanta | W3C | https://www.w3.org/TR/webaudio/#AudioWorklet |
+| Media Session API | Lock-screen and media-key controls | W3C | https://www.w3.org/TR/mediasession/ |
+| Pillow | `tools/icon.py` draws the app icons (development only) | MIT-CMU | https://python-pillow.org |
 | egui | Web, desktop (Android possible) | MIT OR Apache-2.0 | https://github.com/emilk/egui |
 | Slint | Desktop, Android, web | **GPL-3.0 or Slint royalty-free / commercial license** | https://github.com/slint-ui/slint |
 

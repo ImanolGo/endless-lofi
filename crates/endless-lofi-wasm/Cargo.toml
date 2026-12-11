@@ -1,0 +1,18 @@
+[package]
+name = "endless-lofi-wasm"
+description = "endless-lofi's engine for the web: a C ABI over endless-lofi-core, for an AudioWorklet."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+# No wasm-bindgen: the AudioWorklet instantiates this module itself and calls
+# a handful of `extern "C"` functions, so the module needs no JavaScript glue
+# and runs in the worklet's scope, which has no `fetch` or DOM.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+endless-lofi-core = { path = "../endless-lofi-core" }
+endless-lofi-assets = { path = "../endless-lofi-assets", features = ["engine"] }

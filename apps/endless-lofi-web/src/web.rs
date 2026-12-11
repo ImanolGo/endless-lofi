@@ -1,0 +1,252 @@
+//! Small browser helpers: the URL, the media session, keys, visibility and
+//! the service worker. Everything degrades to doing nothing where an API is
+//! missing.
+
+use futures_channel::mpsc::UnboundedSender;
+use js_sys::{Array, ArrayBuffer, Function, Object, Reflect};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::JsFuture;
+
+/// What arrives from outside the UI's own buttons.
+#[derive(Clone, Debug)]
+pub enum Event {
+    /// Status JSON from the worklet.
+    Status(String),
+    /// Media keys, headset buttons and lock-screen controls.
+    MediaPlay,
+    MediaPause,
+    MediaNext,
+    /// A key pressed anywhere on the page but in a form field.
+    Key(String),
+    /// The page was hidden (`true`) or shown again.
+    Hidden(bool),
+}
+
+fn window() -> Option<web_sys::Window> {
+    web_sys::window()
+}
+
+fn get(target: &JsValue, key: &str) -> Option<JsValue> {
+    Reflect::get(target, &key.into())
+        .ok()
+        .filter(|v| !v.is_undefined() && !v.is_null())
+}
+
+/// The URL fragment, with its `#`.
+pub fn hash() -> String {
+    window()
+        .and_then(|w| w.location().hash().ok())
+        .unwrap_or_default()
+}
+
+/// Replace the fragment without adding a history entry.
+pub fn set_hash(fragment: &str) {
+    if let Some(history) = window().and_then(|w| w.history().ok()) {
+        let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(fragment));
+    }
+}
+
+/// The page's address with `fragment`, for sharing.
+pub fn share_url(fragment: &str) -> String {
+    let location = window().map(|w| w.location());
+    let base = location
+        .and_then(|l| Some(format!("{}{}", l.origin().ok()?, l.pathname().ok()?)))
+        .unwrap_or_default();
+    format!("{base}{fragment}")
+}
+
+/// `?audio=direct` skips the media element route (see `audio.rs`).
+pub fn wants_direct_audio() -> bool {
+    window()
+        .and_then(|w| w.location().search().ok())
+        .is_some_and(|s| s.contains("audio=direct"))
+}
+
+/// A short random seed, easy to read out and type.
+pub fn random_seed() -> u64 {
+    1 + (js_sys::Math::random() * 999_999.0) as u64
+}
+
+/// Fetch a file as bytes.
+pub async fn fetch_bytes(url: &str) -> Result<ArrayBuffer, JsValue> {
+    let w = window().ok_or("no window")?;
+    let response: web_sys::Response = JsFuture::from(w.fetch_with_str(url)).await?.dyn_into()?;
+    if !response.ok() {
+        return Err(format!("{url}: HTTP {}", response.status()).into());
+    }
+    JsFuture::from(response.array_buffer()?).await?.dyn_into()
+}
+
+/// Share a link: the share sheet where there is one (phones), else the
+/// clipboard. Returns what happened, for a short notice.
+pub async fn share(url: &str, title: &str) -> &'static str {
+    let Some(navigator) = window().map(|w| JsValue::from(w.navigator())) else {
+        return "could not share";
+    };
+    if let Some(share) = get(&navigator, "share").and_then(|f| f.dyn_into::<Function>().ok()) {
+        let data = Object::new();
+        let _ = Reflect::set(&data, &"title".into(), &title.into());
+        let _ = Reflect::set(&data, &"url".into(), &url.into());
+        if let Ok(p) = share.call1(&navigator, &data) {
+            if let Ok(p) = p.dyn_into::<js_sys::Promise>() {
+                return match JsFuture::from(p).await {
+                    Ok(_) => "shared",
+                    Err(_) => "",
+                };
+            }
+        }
+    }
+    let write = get(&navigator, "clipboard")
+        .and_then(|c| Some((get(&c, "writeText")?.dyn_into::<Function>().ok()?, c)));
+    if let Some((write, clipboard)) = write {
+        if let Ok(p) = write.call1(&clipboard, &url.into()) {
+            if let Ok(p) = p.dyn_into::<js_sys::Promise>() {
+                if JsFuture::from(p).await.is_ok() {
+                    return "link copied";
+                }
+            }
+        }
+    }
+    "could not share"
+}
+
+/// On iOS, ask for the playback audio session, which plays with the
+/// silent switch on and keeps playing when the screen locks.
+pub fn prefer_playback_session() {
+    if let Some(session) = window().and_then(|w| get(&w.navigator(), "audioSession")) {
+        let _ = Reflect::set(&session, &"type".into(), &"playback".into());
+    }
+}
+
+fn media_session() -> Option<JsValue> {
+    window().and_then(|w| get(&w.navigator(), "mediaSession"))
+}
+
+/// Route media keys and lock-screen controls to `events`. Call once.
+pub fn listen_media_session(events: UnboundedSender<Event>) {
+    let Some(session) = media_session() else {
+        return;
+    };
+    let Some(set) = get(&session, "setActionHandler").and_then(|f| f.dyn_into::<Function>().ok())
+    else {
+        return;
+    };
+    let actions = [
+        ("play", Event::MediaPlay),
+        ("pause", Event::MediaPause),
+        ("nexttrack", Event::MediaNext),
+    ];
+    for (action, event) in actions {
+        let events = events.clone();
+        let handler = Closure::<dyn FnMut()>::new(move || {
+            let _ = events.unbounded_send(event.clone());
+        });
+        let _ = set.call2(&session, &action.into(), handler.as_ref());
+        // The handler lives as long as the page.
+        handler.forget();
+    }
+}
+
+/// What the lock screen and the browser's media controls show.
+pub fn set_media_metadata(title: &str, album: &str, playing: bool) {
+    let Some(session) = media_session() else {
+        return;
+    };
+    let _ = Reflect::set(
+        &session,
+        &"playbackState".into(),
+        &(if playing { "playing" } else { "paused" }).into(),
+    );
+    let Some(class) = window()
+        .and_then(|w| get(&w, "MediaMetadata"))
+        .and_then(|c| c.dyn_into::<Function>().ok())
+    else {
+        return;
+    };
+    let init = Object::new();
+    let _ = Reflect::set(&init, &"title".into(), &title.into());
+    let _ = Reflect::set(&init, &"artist".into(), &"endless-lofi".into());
+    let _ = Reflect::set(&init, &"album".into(), &album.into());
+    let art = Object::new();
+    let _ = Reflect::set(&art, &"src".into(), &"icon-512.png".into());
+    let _ = Reflect::set(&art, &"sizes".into(), &"512x512".into());
+    let _ = Reflect::set(&art, &"type".into(), &"image/png".into());
+    let _ = Reflect::set(&init, &"artwork".into(), &Array::of1(&art));
+    if let Ok(metadata) = Reflect::construct(&class, &Array::of1(&init)) {
+        let _ = Reflect::set(&session, &"metadata".into(), &metadata);
+    }
+}
+
+/// Keys pressed outside form fields, the page being hidden or shown, and
+/// a new link in the address bar. Call once.
+pub fn listen_page(events: UnboundedSender<Event>) {
+    let Some(document) = window().and_then(|w| w.document()) else {
+        return;
+    };
+    let keys = events.clone();
+    let on_key =
+        Closure::<dyn FnMut(web_sys::KeyboardEvent)>::new(move |e: web_sys::KeyboardEvent| {
+            let tag = e
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+                .map(|el| el.tag_name())
+                .unwrap_or_default();
+            let key = e.key();
+            // Form fields keep their keys; a focused button already answers
+            // Space and Enter by clicking itself.
+            let in_field = matches!(tag.as_str(), "INPUT" | "TEXTAREA" | "SELECT");
+            let clicks =
+                matches!(tag.as_str(), "BUTTON" | "SUMMARY") && (key == " " || key == "Enter");
+            if in_field || clicks || e.ctrl_key() || e.meta_key() || e.alt_key() {
+                return;
+            }
+            if key == " " {
+                e.prevent_default();
+            }
+            let _ = keys.unbounded_send(Event::Key(key));
+        });
+    let _ = document.add_event_listener_with_callback("keydown", on_key.as_ref().unchecked_ref());
+    on_key.forget();
+
+    // A new link pasted into the address bar: start over from it. The
+    // app's own updates use `replaceState`, which fires no `hashchange`.
+    let on_hash = Closure::<dyn FnMut()>::new(|| {
+        if let Some(w) = window() {
+            let _ = w.location().reload();
+        }
+    });
+    if let Some(w) = window() {
+        let _ = w.add_event_listener_with_callback("hashchange", on_hash.as_ref().unchecked_ref());
+    }
+    on_hash.forget();
+
+    let doc = document.clone();
+    let on_visibility = Closure::<dyn FnMut()>::new(move || {
+        let _ = events.unbounded_send(Event::Hidden(doc.hidden()));
+    });
+    let _ = document.add_event_listener_with_callback(
+        "visibilitychange",
+        on_visibility.as_ref().unchecked_ref(),
+    );
+    on_visibility.forget();
+}
+
+/// Register the service worker that makes the app work offline.
+pub fn register_service_worker() {
+    if let Some(w) = window() {
+        if get(&w.navigator(), "serviceWorker").is_some() {
+            let _ = w.navigator().service_worker().register("sw.js");
+        }
+    }
+}
+
+/// Wait `ms` milliseconds.
+pub async fn sleep_ms(ms: i32) {
+    let promise = js_sys::Promise::new(&mut |resolve, _| {
+        if let Some(w) = window() {
+            let _ = w.set_timeout_with_callback_and_timeout_and_arguments_0(&resolve, ms);
+        }
+    });
+    let _ = JsFuture::from(promise).await;
+}

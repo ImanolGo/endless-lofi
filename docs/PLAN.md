@@ -142,13 +142,14 @@ Chordonomicon transition tables to weight and extend the progression library. Do
 - A now-playing line (key, tempo, instruments) from `Status`.
 - A static pixel-art scene with a little animation driven by output RMS, paused when hidden. Battery use is a common complaint about Endel.
 
-### Web
+### Web (done, #29)
 
 - Build the core for `wasm32-unknown-unknown` without threads, with a small C ABI: `new(sample_rate, seed, mood)`, `render(ptr, frames)`, `apply(command, value)`, `status(ptr)`.
 - A hand-written `AudioWorkletProcessor` (about 60 lines of JavaScript) receives the wasm bytes through `processorOptions`, instantiates the module and pulls 128-frame blocks. No `SharedArrayBuffer`, so it runs on GitHub Pages. cpal's worklet host needs nightly and cross-origin isolation; do not use it.
 - Create the `AudioContext` on the play tap. Route output through a `MediaStreamAudioDestinationNode` into an `<audio>` element for Media Session controls and background tabs. This is unverified: test on Android Chrome and iOS Safari before relying on it. On iOS also set `navigator.audioSession.type = "playback"`.
 - PWA manifest and service worker for offline use. Samples load per mood after first sound.
 - UI in Dioxus (Rust, DOM-based, so accessible), shared with the desktop app.
+- As built (#29): the C ABI is `lofi_new`, `lofi_render`, `lofi_apply` (a `control::Words`) and `lofi_status` (JSON in a preallocated buffer). The media-element route works on desktop Chrome and falls back to direct output if the element will not play. Share links start a seed from its first track; samples are only the embedded drums, so there is nothing to load per mood yet.
 
 ### Desktop
 
@@ -189,8 +190,8 @@ Drop the claim "non-repeating" and say "always changing" instead.
 | 4 | S3 sampler and drum kit | yes | 2 | done, #24 |
 | 5 | S4 loop-first composer | yes | 1 | done, #25 |
 | 6 | Control layer (`Command`, timer, skip) | no | | done, #26 |
-| 7 | Web app | no | 6 | **next** |
-| 8 | S5 melodic samples, one instrument each | yes | 4 | open |
+| 7 | Web app | no | 6 | done, #29 (phones still to test) |
+| 8 | S5 melodic samples, one instrument each | yes | 4 | **next** |
 | 9 | Desktop app | no | 7 | open |
 | 10 | Android app | no | 6 | open |
 | 11 | README, demo video | no | 7 | open |
@@ -209,7 +210,7 @@ Decided on 2026-12-10, and now in `AGENTS.md`:
 Still assumed; say so if not:
 
 4. **Asset licences:** CC0 and public domain by default; CC BY allowed with credit; nothing non-commercial or share-alike in the default build.
-5. **UI:** Dioxus for web and desktop. The alternative is a small TypeScript UI shared through Tauri: faster to build and smaller, but it goes beyond what rule 1 allows.
+5. **UI:** Dioxus for web and desktop (the web app uses it, #29). The alternative is a small TypeScript UI shared through Tauri: faster to build and smaller, but it goes beyond what rule 1 allows.
 6. **ML:** `docs/ML.md` now follows the table-based approach of section 3 (rewritten 2026-12-11). A melody-model experiment is deferred until after the loop-first composer (S4).
 
 ## Sources
