@@ -6,6 +6,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use endless_lofi_core::Mood;
+use endless_lofi_ui::status::Status;
 use endless_lofi_ui::{Event, Host, Later, Sound, Started};
 use futures_channel::mpsc::UnboundedSender;
 use js_sys::ArrayBuffer;
@@ -74,8 +75,8 @@ impl Host for WebHost {
         Box::pin(web::sleep_ms(ms.min(i32::MAX as u32) as i32))
     }
 
-    fn now_playing(&self, title: &str, detail: &str, playing: bool) {
-        web::set_media_metadata(title, detail, playing)
+    fn now_playing(&self, st: &Status) {
+        web::set_media_metadata(&st.title(), &format!("seed {}", st.seed), st.playing)
     }
 
     fn listen(&self, events: UnboundedSender<Event>) {

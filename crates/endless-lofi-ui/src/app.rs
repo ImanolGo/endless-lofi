@@ -235,11 +235,7 @@ impl Ui {
                     o.track != st.track || o.mood != st.mood || o.playing != st.playing
                 });
                 if changed {
-                    self.host().now_playing(
-                        &format!("{} · track {}", capitalise(&st.mood), st.track),
-                        &format!("seed {}", st.seed),
-                        st.playing,
-                    );
+                    self.host().now_playing(&st);
                 }
                 // The sleep timer ran out: show it, and let the clock rest.
                 if !st.playing && *self.playing.peek() && st.sleep.is_none() {
@@ -257,7 +253,11 @@ impl Ui {
             }
             Event::MediaPlay => self.act(Action::Play),
             Event::MediaPause => self.act(Action::Pause),
+            Event::MediaToggle => self.act(Action::Toggle),
             Event::MediaNext => self.act(Action::Skip),
+            Event::Mood(m) => self.act(Action::Mood(m)),
+            Event::Raise => self.host().raise(),
+            Event::Quit => self.host().quit(),
             Event::Key(key) => match key.as_str() {
                 " " | "k" => self.act(Action::Toggle),
                 "n" => self.act(Action::Skip),
@@ -292,13 +292,6 @@ fn sleep_command(minutes: Option<u32>) -> Command {
 fn volume_gain(percent: u32) -> f32 {
     let v = percent.min(100) as f32 / 100.0;
     v * v
-}
-
-fn capitalise(s: &str) -> String {
-    let mut c = s.chars();
-    c.next()
-        .map(|f| f.to_uppercase().chain(c).collect())
-        .unwrap_or_default()
 }
 
 /// Words under each mood chip.

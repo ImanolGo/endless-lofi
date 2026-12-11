@@ -4,22 +4,29 @@
 //! (`apps/endless-lofi-desktop`) stays.
 
 mod host;
+mod media;
 mod sound;
+mod tray;
 
 use std::rc::Rc;
 
-use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
+use dioxus::desktop::tao::window::Icon;
+use dioxus::desktop::{use_muda_event_handler, Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
 use endless_lofi_ui::{App, HostRef, STYLE};
 
 /// The page's background, also the window's before the page paints.
 const BACKGROUND: (u8, u8, u8, u8) = (0x1b, 0x20, 0x30, 0xff);
 
+/// The web app's icon, for the window and the tray.
+pub const ICON: &[u8] = include_bytes!("../../endless-lofi-web/static/icon-192.png");
+
 fn main() {
     let window = WindowBuilder::new()
         .with_title("endless-lofi")
         .with_inner_size(LogicalSize::new(960.0, 640.0))
-        .with_min_inner_size(LogicalSize::new(360.0, 560.0));
+        .with_min_inner_size(LogicalSize::new(360.0, 560.0))
+        .with_window_icon(dioxus::desktop::icon_from_memory::<Icon>(ICON).ok());
     let config = Config::new()
         .with_window(window)
         .with_menu(None)
@@ -30,6 +37,11 @@ fn main() {
 
 fn root() -> Element {
     // Made once, not on every render.
-    let host = use_hook(|| HostRef(Rc::new(host::DesktopHost::default())));
+    let desktop = use_hook(|| Rc::new(host::DesktopHost::default()));
+    let tray_host = desktop.clone();
+    // Tray clicks arrive as menu-bar events: muda keeps the first event
+    // handler set, and Dioxus sets the menu bar's before the tray's.
+    use_muda_event_handler(move |e| tray_host.menu_event(e.id()));
+    let host = use_hook(|| HostRef(desktop.clone()));
     rsx! { App { host } }
 }

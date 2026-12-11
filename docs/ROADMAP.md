@@ -62,7 +62,7 @@
 - [ ] Web on phones: try the media-element route, lock-screen controls and background play on Android Chrome and iOS Safari (tested so far on desktop Chrome)
 - [ ] "Save this track": return to a track, not only to a seed's first track (needs a fast way to reach track N)
 - [ ] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 45 s fade), seed and share link, now-playing line, a small animated scene (done on the web, #29; desktop and Android to follow)
-- [ ] Desktop app (#9): the same UI in a window (shared screen and window in progress), tray icon, media keys (MPRIS / SMTC / Now Playing); keep the terminal player
+- [ ] Desktop app (#9): the same UI in a window (#39), tray icon and media keys (MPRIS, Now Playing; SMTC on Windows to do), packaging; keep the terminal player
 - [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal
 - [ ] README rewrite with a web demo link and a short video (#11, PLAN section 6)
 

@@ -43,9 +43,24 @@ impl Status {
         serde_json::from_str(json).ok()
     }
 
-    /// The now-playing line: key, tempo, instruments, the drum kit when
-    /// the mood has drums, and the section.
+    /// A short title: the mood and track, such as `Relax · track 3`.
+    pub fn title(&self) -> String {
+        let mut c = self.mood.chars();
+        let mood: String = c
+            .next()
+            .map(|f| f.to_uppercase().chain(c).collect())
+            .unwrap_or_default();
+        format!("{mood} · track {}", self.track)
+    }
+
+    /// The now-playing line: `details()` and the section.
     pub fn now_playing(&self) -> String {
+        format!("{} · {}", self.details(), self.section)
+    }
+
+    /// What stays the same for the whole track: key, tempo, instruments,
+    /// and the drum kit when the mood has drums.
+    pub fn details(&self) -> String {
         let i = &self.instruments;
         let drums = if self.drums == "none" {
             String::new()
@@ -53,8 +68,8 @@ impl Status {
             format!(" · {} drums", self.kit)
         };
         format!(
-            "{} · {:.0} bpm · {}, {}, {}{drums} · {}",
-            self.key, self.bpm, i.keys, i.lead, i.bass, self.section
+            "{} · {:.0} bpm · {}, {}, {}{drums}",
+            self.key, self.bpm, i.keys, i.lead, i.bass
         )
     }
 }

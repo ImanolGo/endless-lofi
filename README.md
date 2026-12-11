@@ -29,7 +29,8 @@ cargo run --release -p endless-lofi-desktop -- focus --seed 42
 # For scripts and plugins: commands on stdin, JSON lines on stdout (see --help)
 cargo run --release -p endless-lofi-desktop -- relax --json --volume 60 --rain 0.5
 
-# The desktop window (Linux also needs WebKitGTK 4.1, GTK 3 and libxdo)
+# The desktop window, with a tray icon and media keys (Linux also needs
+# WebKitGTK 4.1, GTK 3 and libxdo; the tray, libayatana-appindicator)
 cargo run --release -p endless-lofi-gui
 
 # The web app: build it and open http://localhost:8080
