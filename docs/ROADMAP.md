@@ -2,9 +2,11 @@
 
 **This is the status page.** Every piece of work is a checkbox here. The reasoning behind the current work and its order are in [PLAN.md](PLAN.md) (section 7 lists the same steps with their PRs). Details of the sound work are in [SOUND.md](SOUND.md), and sources in [REFERENCES.md](REFERENCES.md).
 
-**Now (December 2026):** Phase 0 sound work is done through PLAN step S4 (audit tool, mix, groove, sampled drum kits, loop-first composer), the control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume, and the web app (#29) plays all five moods in the browser. The terminal player stays for desktop.
+**Now (December 2026):** Phase 0 sound work is done through PLAN step S5 (audit tool, mix, groove, sampled drum kits, loop-first composer, sampled melodic instruments). The control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume. The web app (#29) and the desktop window (#39, #40) share one screen and play all five moods; the terminal player stays, with a JSON mode for scripts (#38).
 
-**Next:** the desktop app (PLAN order of work #9). Testing the web app on phones (Android Chrome, iOS Safari) is open. The listening pass on every mood stays open, and every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
+**Still open in Phase 0:** the second half of S2 (groove tables), the optional S6 (harmony tables) and the listening pass on every mood, which decides the exit criterion. Every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
+
+**Next:** Android (PLAN order #10). Testing the web app on phones (Android Chrome, iOS Safari) is open.
 
 ## Phase 0: sound and core (desktop)
 
@@ -61,8 +63,8 @@
 - [x] Web (#29): `endless-lofi-wasm` (C ABI, no imports), a hand-written AudioWorklet, the Dioxus UI, a PWA (manifest, offline service worker), `cargo xtask web`, and a workflow that publishes `main` to GitHub Pages
 - [ ] Web on phones: try the media-element route, lock-screen controls and background play on Android Chrome and iOS Safari (tested so far on desktop Chrome)
 - [ ] "Save this track": return to a track, not only to a seed's first track (needs a fast way to reach track N)
-- [ ] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 45 s fade), seed and share link, now-playing line, a small animated scene (done on the web, #29; desktop and Android to follow)
-- [ ] Desktop app (#9): the same UI in a window (#39), tray icon and media keys (MPRIS, Now Playing; SMTC on Windows to do), packaging; keep the terminal player
+- [ ] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 45 s fade), seed and share link, now-playing line, a small animated scene (web #29 and desktop #39 share `crates/endless-lofi-ui`; Android to follow)
+- [x] Desktop app (#9): the same screen in a window (#39), tray icon and media keys (#40: MPRIS on Linux, Now Playing on macOS; SMTC on Windows not done). No packages: install with `cargo install --locked --path apps/endless-lofi-gui` (and `apps/endless-lofi-desktop` for the terminal player)
 - [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal
 - [ ] README rewrite with a web demo link and a short video (#11, PLAN section 6)
 

@@ -32,6 +32,9 @@ cargo run --release -p endless-lofi-desktop -- relax --json --volume 60 --rain 0
 # The desktop window, with a tray icon and media keys (Linux also needs
 # WebKitGTK 4.1, GTK 3 and libxdo; the tray, libayatana-appindicator)
 cargo run --release -p endless-lofi-gui
+# Or install both players into ~/.cargo/bin
+cargo install --locked --path apps/endless-lofi-gui
+cargo install --locked --path apps/endless-lofi-desktop
 
 # The web app: build it and open http://localhost:8080
 cargo xtask web serve
