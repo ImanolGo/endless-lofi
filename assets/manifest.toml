@@ -382,3 +382,33 @@ octave_offset = -1
 [instrument.pattern.files]
 "1 C3" = "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_C3_v1_rr2_Main.wav"
 "1 E3" = "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_E3_v1_rr2_Main.wav"
+
+[[source]]
+id = "freepats-guitar"
+title = "FreePats Spanish Classical Guitar (2019-06-18)"
+author = "Roberto (FreePats project)"
+license = "CC0-1.0"
+url = "https://freepats.zenvoid.org/Guitar/acoustic-guitar.html"
+archive = "https://freepats.zenvoid.org/Guitar/SpanishClassicalGuitar/SpanishClassicalGuitar-SFZ+FLAC-20190618.7z"
+sha256 = "903916921a21662d2237ade7f0e98e55de93cb7b86da219e4e10f4ad385b8f5e"
+
+# Nylon-string guitar: one layer, about every minor third from E2 to C6 (the
+# source has every semitone, a few missing, each normalized on its own).
+# C4 and G5 instead of B3 (18 cents sharp) and F#5 (a late onset).
+[[instrument]]
+name = "nylon guitar"
+source = "freepats-guitar"
+replaces = "nylon pluck"
+rate = 22050
+length = 3.0
+fade = 1.0
+drive = 1.2
+release_ms = 200
+even = 0.8
+
+[instrument.pattern]
+path = "SpanishClassicalGuitar-SFZ+FLAC-20190618/samples/{note}.flac"
+vl = [""]
+lovel = [1]
+keys = [40, 43, 47, 50, 53, 56, 60, 62, 65, 69, 72, 75, 79, 81, 84]
+octave_offset = 0

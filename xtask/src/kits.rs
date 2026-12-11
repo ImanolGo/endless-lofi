@@ -38,7 +38,15 @@ pub struct Source {
     pub author: String,
     pub license: String,
     pub url: String,
+    /// Base URL of the source's files, for sources downloaded file by file.
+    #[serde(default)]
     pub raw: String,
+    /// Or an archive (7z, zip or tar) holding them, unpacked with `bsdtar`
+    /// into the source's folder; its SHA-256 must be `sha256`.
+    #[serde(default)]
+    pub archive: Option<String>,
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +91,7 @@ pub fn build(root: &Path) -> Result<(), String> {
                 source.id, source.license
             ));
         }
+        unpack(&cache.join(&source.id), source)?;
         let mut hits = Vec::new();
         for h in &spec.hit {
             let lane = LANES
@@ -152,6 +161,7 @@ pub fn build(root: &Path) -> Result<(), String> {
                 source.id, source.license
             ));
         }
+        unpack(&cache.join(&source.id), source)?;
         let ins = crate::instruments::build(spec, source, &cache)?;
         let secs: f64 = ins
             .samples
@@ -223,6 +233,58 @@ pub(crate) fn fetch(dir: &Path, raw: &str, path: &str) -> Result<PathBuf, String
     }
     std::fs::rename(&tmp, &local).map_err(|e| e.to_string())?;
     Ok(local)
+}
+
+/// Download and unpack `source`'s archive into `dir`, once; nothing to do
+/// for sources without one. The archive must match its pinned SHA-256.
+pub(crate) fn unpack(dir: &Path, source: &Source) -> Result<(), String> {
+    let Some(url) = &source.archive else {
+        return Ok(());
+    };
+    let done = dir.join(".unpacked");
+    if done.exists() {
+        return Ok(());
+    }
+    let want = source
+        .sha256
+        .as_deref()
+        .ok_or(format!("{}: an archive needs its sha256", source.id))?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let file = dir.join(".archive");
+    let ok = Command::new("curl")
+        .args(["-sfL", "--retry", "5", "--retry-all-errors", "-o"])
+        .arg(&file)
+        .arg(url)
+        .status()
+        .map_err(|e| format!("running curl: {e}"))?
+        .success();
+    if !ok {
+        return Err(format!("downloading {url} failed"));
+    }
+    let out = Command::new("sha256sum")
+        .arg(&file)
+        .output()
+        .map_err(|e| format!("running sha256sum: {e}"))?;
+    let got = String::from_utf8_lossy(&out.stdout);
+    let got = got.split_whitespace().next().unwrap_or("");
+    if got != want {
+        return Err(format!("{url}: sha256 {got}, expected {want}"));
+    }
+    // bsdtar reads 7z and zip as well as tar, and keeps entries inside
+    // `dir` (it refuses absolute paths and `..`).
+    let ok = Command::new("bsdtar")
+        .arg("-xf")
+        .arg(&file)
+        .arg("-C")
+        .arg(dir)
+        .status()
+        .map_err(|e| format!("running bsdtar (libarchive): {e}"))?
+        .success();
+    if !ok {
+        return Err(format!("unpacking {url} failed"));
+    }
+    std::fs::remove_file(&file).map_err(|e| e.to_string())?;
+    std::fs::write(&done, url).map_err(|e| e.to_string())
 }
 
 /// Decode a FLAC or WAV file to mono (channels averaged) and its rate.
