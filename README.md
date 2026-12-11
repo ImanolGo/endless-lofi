@@ -4,7 +4,7 @@
 
 endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, energy, relaxation and sleep. It runs entirely on your device, with no streaming, no account and no network. Each track writes a loop from music theory rules (chords, bass, a groove and a hook) and arranges it for two to three minutes. It is played by built-in synthesizers and sampled CC0 drum kits, then run through a tape-and-vinyl effects chain.
 
-> Status: **prototype**. All five moods play in a terminal player on desktop. The web and Android apps are next. What is done and what comes next is on the [roadmap](docs/ROADMAP.md); the reasoning is in the [plan](docs/PLAN.md).
+> Status: **prototype**. All five moods play in the browser (the web app) and in a terminal player on desktop. The Android app is next. What is done and what comes next is on the [roadmap](docs/ROADMAP.md); the reasoning is in the [plan](docs/PLAN.md).
 
 ## Features
 
@@ -26,6 +26,9 @@ cargo run --release -p endless-lofi-desktop -- focus
 # p play/pause · n skip · seed 42 · sleep 30 (minutes; sleep off) · vol 70 · s now playing
 # The player prints its seed on start; pass --seed N to hear the same music again
 cargo run --release -p endless-lofi-desktop -- focus --seed 42
+
+# The web app: build it and open http://localhost:8080
+cargo xtask web serve
 
 # Or render to a WAV file (no audio device needed)
 cargo run --release --example render_wav -- relax 120 relax.wav
@@ -54,6 +57,8 @@ The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the soun
 ```
 crates/endless-lofi-core/    engine: theory, composition, synth, sampler, FX (no dependencies)
 crates/endless-lofi-assets/  the embedded drum kits and their format
+crates/endless-lofi-wasm/    the engine for the browser (a C ABI for the AudioWorklet)
+apps/endless-lofi-web/       the web app: Dioxus UI, AudioWorklet, PWA
 apps/endless-lofi-desktop/   terminal player using cpal
 xtask/                       dev tasks: loudness, audit, building the kits
 assets/manifest.toml         source, author and licence of every sample

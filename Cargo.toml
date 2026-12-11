@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/endless-lofi-core", "crates/endless-lofi-assets", "apps/endless-lofi-desktop", "xtask"]
+members = ["crates/endless-lofi-core", "crates/endless-lofi-assets", "crates/endless-lofi-wasm", "apps/endless-lofi-desktop", "apps/endless-lofi-web", "xtask"]
 default-members = ["crates/endless-lofi-core"]
 
 [workspace.package]
@@ -14,6 +14,13 @@ rust-version = "1.80"
 opt-level = 3
 lto = "thin"
 codegen-units = 1
+
+# The web UI (`cargo xtask web`): small rather than fast. The engine's wasm
+# is built with `release`, since it has to keep up with the audio clock.
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
 
 # Audio code must not glitch in debug builds while developing.
 [profile.dev]

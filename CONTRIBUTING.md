@@ -8,7 +8,7 @@ Thanks for helping! Musicians, sound designers and Rust developers are all welco
 - **Compose rules.** Add chord progressions (`theory.rs`), grooves and fills (`drums.rs`), bass patterns (`bassline.rs`), phrase forms (`melody.rs`) or song forms (`song.rs`).
 - **Design sounds.** Improve synth voices (`synth.rs`) and effects (`fx.rs`).
 - **Contribute assets.** Add CC0 or CC BY samples. Follow [docs/ASSETS.md](docs/ASSETS.md) and record every file in `CREDITS.md`.
-- **Port.** Web and Android apps. What is being worked on now is at the top of [docs/ROADMAP.md](docs/ROADMAP.md), and the plan for each app is in [docs/PLAN.md](docs/PLAN.md).
+- **Port.** The Android and desktop apps, and the web app on phones (`cargo xtask web serve`). What is being worked on now is at the top of [docs/ROADMAP.md](docs/ROADMAP.md), and the plan for each app is in [docs/PLAN.md](docs/PLAN.md).
 
 ## Development
 

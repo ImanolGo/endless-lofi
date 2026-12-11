@@ -1,0 +1,36 @@
+[package]
+name = "endless-lofi-web"
+description = "endless-lofi in the browser: a Dioxus UI on the main thread, the engine in an AudioWorklet."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+publish = false
+
+# Built with `cargo xtask web`, which runs wasm-bindgen and assembles the
+# site in target/web. On other targets it compiles (so clippy and tests
+# cover it) but does nothing when run.
+[dependencies]
+endless-lofi-core = { path = "../../crates/endless-lofi-core" }
+dioxus = { version = "0.7.2", default-features = false, features = ["macro", "html", "signals", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+futures-channel = "0.3"
+futures-util = { version = "0.3", default-features = false }
+js-sys = "0.3"
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = [
+  "AudioContext", "AudioContextOptions", "AudioContextLatencyCategory", "AudioContextState",
+  "AudioDestinationNode", "AudioNode", "AudioWorklet", "AudioWorkletNode", "AudioWorkletNodeOptions",
+  "BaseAudioContext", "Document", "HtmlAudioElement", "HtmlMediaElement", "History", "KeyboardEvent",
+  "Location", "MediaStream", "MediaStreamAudioDestinationNode", "MessageEvent", "MessagePort",
+  "Navigator", "Response", "ServiceWorkerContainer", "Window", "Worklet",
+] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+dioxus = { version = "0.7.2", default-features = false, features = ["web", "launch"] }
+
+[dev-dependencies]
+endless-lofi-wasm = { path = "../../crates/endless-lofi-wasm" }

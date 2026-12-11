@@ -13,7 +13,7 @@ The project started as `hushbeat` (quiet beats for focus and rest) and was renam
 **Description (≤ 350 chars):**
 > Endless lo-fi music generated locally, in pure Rust. Focus, work, energize, relax and sleep moods. Runs offline on desktop, Android and the web. No streaming, no account.
 
-**Website:** (GitHub Pages web build, Phase 1)
+**Website:** https://imanolgo.github.io/endless-lofi/ (the web app, published from `main` by `.github/workflows/pages.yml`)
 
 **Topics:**
 `lofi` `generative-music` `procedural-generation` `music-generation` `rust` `audio` `dsp` `synthesizer` `wasm` `webassembly` `android` `cpal` `focus` `ambient` `offline-first`

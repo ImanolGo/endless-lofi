@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>endless-lofi</title>
+    <meta name="description" content="Endless lo-fi music, made on your device as it plays. Focus, work, energize, relax and sleep. No account, no network.">
+    <meta name="theme-color" content="#1b2030">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" href="icon.svg" type="image/svg+xml">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="stylesheet" href="style.css">
+  </head>
+  <body>
+    <div id="main"></div>
+    <noscript><p class="nojs">endless-lofi makes its music in your browser, so it needs JavaScript and WebAssembly.</p></noscript>
+    <script type="module">
+      import init from "./app.js";
+      init();
+    </script>
+  </body>
+</html>
