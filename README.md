@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="apps/endless-lofi-web/static/icon-192.png" width="96" height="96" alt="The endless-lofi icon: a loop of tape in the shape of an infinity sign">
+</p>
+
 # endless-lofi
 
 **Endless lo-fi music, made on your device as it plays. Pure Rust. Web, desktop and Android.**
@@ -14,7 +18,7 @@
 
 endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, energy, relaxation and sleep. Nothing is streamed: each track is written on your device from music theory rules (chords, bass, a groove and a hook), arranged for two to three minutes, played by built-in synthesizers and sampled CC0 instruments, and run through a tape-and-vinyl effects chain. Then the next one starts.
 
-> Status: **prototype**. All five moods play on the web, on the desktop (a window with a tray icon and media keys, or a terminal player) and on Android (with background play). The sound is in its last round of listening and tuning before the first release. What is done and what comes next is on the [roadmap](docs/ROADMAP.md); the reasoning is in the [plan](docs/PLAN.md).
+> Status: **prototype**. All five moods play on the web, on the desktop (a window with a tray icon and media keys, or a terminal player) and on Android (with background play). The first round of sound work made the mix, the drums and the loop measure like the genre. A second round is planned to make it sound played and recorded, and different every time (see [Where it is going](#where-it-is-going)). What is done is on the [roadmap](docs/ROADMAP.md).
 
 ## What it is
 
@@ -129,6 +133,16 @@ The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), the sound an
 
 Tests check that the music is right in theory, but whether it sounds good is decided by ear. Every change to the sound comes with renders of every mood, made before and after the change, often as blind A/B pairs, and it waits until someone has listened to them. `cargo xtask audit` and `cargo xtask loudness` measure the mix and loudness of each mood, so a change can't drift there unnoticed. Listening notes from anyone are welcome in the [Listening feedback](https://github.com/ImanolGo/endless-lofi/issues/2) issue ([how](CONTRIBUTING.md)).
 
+## Where it is going
+
+The engine was measured against 40 reference tracks (27 Creative Commons, 13 commercial ones kept private): [docs/RESEARCH2.md](docs/RESEARCH2.md). Level, punch and loop now match the genre. What does not yet: the mix is nearly mono, there is hiss and brightness above 5 kHz that records don't have, every note of an instrument sounds the same, the hook never changes, and every track has the same shape. The second round, [docs/PLAN2.md](docs/PLAN2.md), goes after those in order:
+
+- **Tone and space:** darker keys under brighter drums, noise shaped like tape and vinyl, chorus and stereo tremolo, one compressor that makes the whole beat breathe, a real tape chain, a plate reverb and a tape echo.
+- **Performance:** chords voiced as a hand plays them, phrases with a shape, a hook that leans back, timing that drifts together as a band does.
+- **Composition:** a hook that develops by one small change per pass, counter-voices, several song forms, richer harmony, and sleep as its own slow music built from loops of unequal length.
+- **Variety:** more instruments and kits (a Rhodes, a jazz guitar, kalimba, mallets, new pads), a memory that avoids repeats, sessions that move like a DJ set.
+- **The screen:** scenes drawn from the seed with parallax and palette cycling (the room, a night train, a beach at night, a rooftop), tied to the music and the texture sliders.
+
 ## Repository layout
 
 ```
@@ -143,9 +157,10 @@ crates/endless-lofi-player/  the engine on a native audio thread (desktop window
 apps/endless-lofi-desktop/   terminal player using cpal; --json for scripts and plugins
 xtask/                       dev tasks: loudness, audit, building the kits
 assets/manifest.toml         source, author and licence of every sample
-docs/                        roadmap (status), plan, architecture, moods, sound, assets
-tools/analysis/              Python scripts behind docs/RESEARCH.md
+docs/                        roadmap (status), plans, research, architecture, moods, sound, assets
+tools/analysis/              Python scripts behind the measurements in docs/RESEARCH*.md
 tools/demo/                  makes the demo video above (docs/media)
+tools/icon.py                draws the icon in every size it is needed
 ```
 
 ## Contributing

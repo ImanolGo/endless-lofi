@@ -2,6 +2,8 @@
 
 Sources behind the design decisions in this repo. Licenses and numbers were checked in December 2026. Re-verify before relying on them.
 
+The sources behind round 2 (tape and vinyl emulation, chorus and reverb designs, modal and pickup synthesis, performance research, sample libraries, QOA, learned models, pixel-art techniques) are listed where they are used, in [RESEARCH2.md](RESEARCH2.md). Move a source into the tables below in the PR that first relies on it.
+
 ## Prior art and inspiration
 
 - jacbz/Lofi: ML-supported lo-fi generator (VAE in PyTorch, Tone.js rendering). https://github.com/jacbz/Lofi

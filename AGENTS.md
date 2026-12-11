@@ -11,13 +11,13 @@ endless-lofi generates never-ending lo-fi music on the device, in pure Rust. It 
 | Question | Where |
 |---|---|
 | What is done, and what is next? | `docs/ROADMAP.md`: the status page. Its top lines say what is being worked on now and next |
-| Why, and in what order? | `docs/PLAN.md`: diagnosis, the sound steps S0–S6, the apps, and the order-of-work table with each step's status and PR |
-| What is the evidence? | `docs/RESEARCH.md`: the baseline measurements and research behind the plan |
+| Why, and in what order? | `docs/PLAN2.md`: the current plan (round 2: tone, width, performance, development, variety, instruments, scenes), with targets per mood and the order-of-work table. `docs/PLAN.md` is round 1 (steps S0–S6 and the apps), done except for the listening pass |
+| What is the evidence? | `docs/RESEARCH2.md`: the engine measured against 40 reference tracks, and the research behind round 2. `docs/RESEARCH.md`: the round-1 baseline. `docs/REFERENCE_TRACKS.md`: the reference tracks per mood |
 | How does it work? | `docs/ARCHITECTURE.md` (pipeline, time structure, API), `docs/MOODS.md` (per-mood parameters), `docs/SOUND.md` (instruments, sampler, mix) |
 | Assets, licences, data | `docs/ASSETS.md`, `CREDITS.md`, `docs/ML.md` |
 | Sources | `docs/REFERENCES.md`. Add to it when you rely on a new paper, dataset or asset source |
 
-Where an older document disagrees with `docs/PLAN.md`, the plan wins: fix the older document in the same PR.
+Where an older document disagrees with the plans, the plans win (`docs/PLAN2.md` over `docs/PLAN.md` for anything after step S5): fix the older document in the same PR.
 
 ## Commands
 
@@ -62,7 +62,7 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 - **Other PRs** must leave the sound alone: show that `render_wav` output for a few moods is byte-identical before and after.
 - **Web PRs:** run `cargo xtask web serve` and try the change in a browser (play, pause, a mood, skip, the drawer), and check the console for errors. Phone browsers (Android Chrome, iOS Safari) behave differently; say in the PR which ones were tried.
 - If a change moves loudness, recalibrate `MoodParams::level_db` over seeds 1–6 (`cargo xtask loudness 300 <seed>`) so the loudness test stays green.
-- Downloaded sources and datasets go in `training/` (gitignored).
+- Downloaded sources and datasets go in `training/` (gitignored). Reference audio goes in `listening/` (gitignored): commercial tracks in `listening/refs-commercial/`, for measuring and listening only. Never commit them, and never train or fit anything on them.
 
 ## Code map
 
@@ -93,9 +93,9 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 | `apps/endless-lofi-gui` | The desktop window: the shared screen in a Dioxus desktop webview, on the desktop's `Host` (`host.rs`: the link in a settings file, share by copying the web link, the window title); the sound from `crates/endless-lofi-player`; `tray.rs`: the tray icon and menu (with a tray, closing the window keeps the music); `media.rs`: media keys and MPRIS / Now Playing through `souvlaki` (zbus, no libdbus). Tray clicks arrive through `use_muda_event_handler`, not the tray hook: muda keeps the first event handler set, and Dioxus sets the menu bar's first |
 | `apps/endless-lofi-desktop` | cpal terminal player; `Command`s go to the audio thread and `Status` comes back over lock-free `rtrb` queues. `--json` turns it into a pipe for scripts and plugins: commands on stdin, the web app's status JSON (plus `ok` and `error` events) on stdout |
 | `crates/endless-lofi-core/examples/render_wav.rs` | Render a mood to a WAV file and print the timeline (tracks, sections, kits, feel); `ENDLESS_LOFI_808=1` plays the 808 voices |
-| `tools/analysis` | Python scripts behind `docs/RESEARCH.md` (development only) |
+| `tools/analysis` | Python scripts behind `docs/RESEARCH.md` and `docs/RESEARCH2.md` (development only): `measure.py` and `repeat.py` (round 1), `deep.py` (one file to JSON: octave bands, width per band, noise floor, flux, pump) and `summarize.py` (medians per group) |
 | `tools/demo` | `make_demo.py` (with `record.mjs`) makes the README's demo, `docs/media/demo.mp4` and `demo.gif`: the web app recorded in headless Chromium, with the engine's render of the same mood and seed as the sound. Remake it when the sound changes audibly |
-| `tools/icon.py` | Draws the web app's icons (SVG and PNG) from one list of pixels |
+| `tools/icon.py` | Draws the icon (a loop of tape as an infinity sign) from one description: the web app's SVG, favicon, PNGs, maskable and monochrome icons, and the Android launcher icon |
 | `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask assets` (`src/kits.rs`: downloads, treats and packs the drum kits); `cargo xtask groove` (`src/groove.rs`: the groove templates from the Groove MIDI Dataset); `cargo xtask web` (`src/web.rs`: builds both wasm modules, runs wasm-bindgen, writes the site and its service worker list; `serve` for local testing); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
 
 ## Conventions
