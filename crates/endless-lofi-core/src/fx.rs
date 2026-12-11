@@ -54,9 +54,270 @@ impl Lowpass {
     }
 }
 
-/// Soft tape-style saturation.
-pub fn saturate(x: f32, drive: f32) -> f32 {
-    (x * drive).tanh() / drive.tanh()
+/// Unity-gain soft clipper: transparent for small signals (slope 1 at 0),
+/// approaching ±1/`drive`. More drive means an earlier, harder bend.
+pub fn drive(x: f32, drive: f32) -> f32 {
+    (x * drive).tanh() / drive
+}
+
+/// A mono RBJ biquad, low-pass or high-pass (Audio EQ Cookbook).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Biquad {
+    b: [f32; 3],
+    a: [f32; 2],
+    z: [f32; 2],
+}
+
+impl Biquad {
+    pub fn lowpass(sr: f32, cutoff: f32, q: f32) -> Self {
+        let (s, c) = (TAU * cutoff.clamp(10.0, sr * 0.45) / sr).sin_cos();
+        let alpha = s / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        let b1 = (1.0 - c) / a0;
+        Self::with(
+            [b1 / 2.0, b1, b1 / 2.0],
+            [-2.0 * c / a0, (1.0 - alpha) / a0],
+        )
+    }
+
+    pub fn highpass(sr: f32, cutoff: f32, q: f32) -> Self {
+        let (s, c) = (TAU * cutoff.clamp(10.0, sr * 0.45) / sr).sin_cos();
+        let alpha = s / (2.0 * q);
+        let a0 = 1.0 + alpha;
+        let b0 = (1.0 + c) / 2.0 / a0;
+        Self::with([b0, -2.0 * b0, b0], [-2.0 * c / a0, (1.0 - alpha) / a0])
+    }
+
+    fn with(b: [f32; 3], a: [f32; 2]) -> Self {
+        Self { b, a, z: [0.0; 2] }
+    }
+
+    pub fn process(&mut self, x: f32) -> f32 {
+        // Transposed direct form II.
+        let y = self.b[0] * x + self.z[0];
+        self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
+        self.z[1] = self.b[2] * x - self.a[1] * y;
+        y
+    }
+}
+
+/// A fixed stereo delay, preallocated.
+pub struct Delay {
+    buf: Vec<[f32; 2]>,
+    i: usize,
+}
+
+impl Delay {
+    pub fn new(samples: usize) -> Self {
+        Self {
+            buf: vec![[0.0; 2]; samples.max(1)],
+            i: 0,
+        }
+    }
+
+    pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
+        let y = self.buf[self.i];
+        self.buf[self.i] = x;
+        self.i = (self.i + 1) % self.buf.len();
+        y
+    }
+}
+
+/// Kick sidechain: the gain dips by `depth_db` when a kick lands, over a
+/// 5 ms attack (so sustained chords don't click), and recovers with a time
+/// constant of `release / 2`, so it is 86% back after `release` seconds.
+/// Kicks are scheduled ahead with their timing offset; `trigger_in` takes
+/// that delay so the dip lines up with the hit, not the grid.
+pub struct Ducker {
+    pub depth_db: f32,
+    pub release: f32,
+    env: f32,
+    attack_left: u32,
+    /// Countdowns (in samples) to pending kicks; `u32::MAX` is empty.
+    pending: [u32; 4],
+}
+
+impl Ducker {
+    const ATTACK_S: f32 = 0.005;
+
+    pub fn new() -> Self {
+        Self {
+            depth_db: 6.0,
+            release: 0.2,
+            env: 0.0,
+            attack_left: 0,
+            pending: [u32::MAX; 4],
+        }
+    }
+
+    /// A kick sounds in `delay` samples.
+    pub fn trigger_in(&mut self, delay: u32) {
+        // Replace an empty slot, else the latest one (kicks rarely overlap).
+        let slot = self
+            .pending
+            .iter()
+            .position(|&p| p == u32::MAX)
+            .unwrap_or_else(|| {
+                let latest = self.pending.iter().max().copied().unwrap_or(0);
+                self.pending.iter().position(|&p| p == latest).unwrap_or(0)
+            });
+        self.pending[slot] = delay;
+    }
+
+    /// The music gain for this sample (≤ 1).
+    pub fn next(&mut self, sr: f32) -> f32 {
+        for p in &mut self.pending {
+            if *p == 0 {
+                *p = u32::MAX;
+                self.attack_left = (Self::ATTACK_S * sr) as u32;
+            } else if *p != u32::MAX {
+                *p -= 1;
+            }
+        }
+        if self.attack_left > 0 {
+            self.attack_left -= 1;
+            self.env += (1.0 - self.env) * (1.0 - (-1.0 / (0.3 * Self::ATTACK_S * sr)).exp());
+        } else {
+            self.env *= (-2.0 / (self.release * sr)).exp();
+        }
+        10f32.powf(-self.depth_db * self.env / 20.0)
+    }
+}
+
+impl Default for Ducker {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// A slow feed-forward bus compressor for glue, not for loudness: soft knee
+/// around `threshold_db`, `ratio`, smoothed in dB with separate attack and
+/// release times. The detector is the RMS level of the mid channel over
+/// about 25 ms, high-passed at 150 Hz as on most bus compressors: it follows
+/// the body of the mix, and the kick's low end doesn't pump it.
+pub struct Compressor {
+    pub threshold_db: f32,
+    pub ratio: f32,
+    attack: f32,
+    release: f32,
+    /// Current gain reduction (dB, ≥ 0).
+    reduction: f32,
+    /// Mean-square level, smoothed over 25 ms.
+    power: f32,
+    detect: f32,
+    /// High-pass on the detector (150 Hz), so the kick doesn't pump it.
+    key_hp: Biquad,
+}
+
+impl Compressor {
+    /// Width of the soft knee (dB).
+    const KNEE_DB: f32 = 6.0;
+
+    pub fn new(sr: f32, threshold_db: f32, ratio: f32, attack_s: f32, release_s: f32) -> Self {
+        Self {
+            threshold_db,
+            ratio,
+            attack: 1.0 - (-1.0 / (attack_s * sr)).exp(),
+            release: 1.0 - (-1.0 / (release_s * sr)).exp(),
+            reduction: 0.0,
+            power: 0.0,
+            detect: 1.0 - (-1.0 / (0.025 * sr)).exp(),
+            key_hp: Biquad::highpass(sr, 150.0, 0.707),
+        }
+    }
+
+    /// The gain reduction (dB) the static curve asks for at `level_db`.
+    fn curve(&self, level_db: f32) -> f32 {
+        let over = level_db - self.threshold_db;
+        let slope = 1.0 - 1.0 / self.ratio;
+        let half = Self::KNEE_DB / 2.0;
+        if over <= -half {
+            0.0
+        } else if over >= half {
+            slope * over
+        } else {
+            slope * (over + half).powi(2) / (2.0 * Self::KNEE_DB)
+        }
+    }
+
+    pub fn reduction_db(&self) -> f32 {
+        self.reduction
+    }
+
+    pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
+        let key = self.key_hp.process(0.5 * (x[0] + x[1]));
+        let power = key * key;
+        self.power += self.detect * (power - self.power);
+        let want = self.curve(10.0 * self.power.max(1e-12).log10());
+        let k = if want > self.reduction {
+            self.attack
+        } else {
+            self.release
+        };
+        self.reduction += k * (want - self.reduction);
+        let g = 10f32.powf(-self.reduction / 20.0);
+        [x[0] * g, x[1] * g]
+    }
+}
+
+/// A lookahead peak limiter that should rarely act. The gain is the minimum
+/// of the required gain over the lookahead window, smoothed by a moving
+/// average of the same length, so it is already down when the peak arrives
+/// and never ramps faster than the window. The audio is delayed by the
+/// window. The ceiling is set below the true-peak target, leaving room for
+/// inter-sample peaks, which stay well under 0.5 dB in this dark material.
+pub struct Limiter {
+    ceiling: f32,
+    delay: Vec<[f32; 2]>,
+    need: Vec<f32>,
+    held: Vec<f32>,
+    i: usize,
+    sum: f64,
+    gain: f32,
+    release: f32,
+}
+
+impl Limiter {
+    pub fn new(sr: f32, ceiling_db: f32) -> Self {
+        // 1.5 ms of lookahead.
+        let n = ((0.0015 * sr) as usize).max(2);
+        Self {
+            ceiling: 10f32.powf(ceiling_db / 20.0),
+            delay: vec![[0.0; 2]; n],
+            need: vec![1.0; n],
+            held: vec![1.0; n],
+            i: 0,
+            sum: n as f64,
+            gain: 1.0,
+            release: 1.0 - (-1.0 / (0.1 * sr)).exp(),
+        }
+    }
+
+    pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
+        let n = self.need.len();
+        let peak = x[0].abs().max(x[1].abs());
+        self.need[self.i] = if peak > self.ceiling {
+            self.ceiling / peak
+        } else {
+            1.0
+        };
+        // Minimum over the last n samples, then a moving average over n.
+        let min = self.need.iter().copied().fold(1.0f32, f32::min);
+        self.sum += (min - self.held[self.i]) as f64;
+        self.held[self.i] = min;
+        let smooth = (self.sum / n as f64) as f32;
+        // Recover slowly (100 ms) once the peak has passed.
+        self.gain = if smooth < self.gain {
+            smooth
+        } else {
+            self.gain + self.release * (smooth - self.gain)
+        };
+        // The oldest sample in the window, `n - 1` samples ago.
+        let out = self.delay[(self.i + 1) % n];
+        self.delay[self.i] = x;
+        self.i = (self.i + 1) % n;
+        [out[0] * self.gain, out[1] * self.gain]
+    }
 }
 
 /// "Crunch": sample-rate and bit-depth reduction, like a 12-bit sampler
@@ -119,6 +380,9 @@ pub struct WowFlutter {
 }
 
 impl WowFlutter {
+    /// The delay the wobble swings around (ms).
+    pub const CENTRE_MS: f32 = 8.0;
+
     pub fn new(sr: f32) -> Self {
         Self {
             buf: vec![[0.0; 2]; (sr * 0.05) as usize],
@@ -136,7 +400,7 @@ impl WowFlutter {
         self.buf[self.w] = x;
         self.wow_phase = (self.wow_phase + self.wow_hz / sr).fract();
         self.flutter_phase = (self.flutter_phase + 7.3 / sr).fract();
-        let delay_ms = 8.0
+        let delay_ms = Self::CENTRE_MS
             + self.wow_depth_ms * (self.wow_phase * TAU).sin()
             + self.flutter_depth_ms * (self.flutter_phase * TAU).sin();
         let d = delay_ms * 0.001 * sr;
@@ -188,6 +452,14 @@ pub struct Reverb {
     allpasses: [Vec<Allpass>; 2],
     pub feedback: f32,
     pub damp: f32,
+    /// Decay time (RT60, s) last set with `set_decay`.
+    pub rt60: f32,
+    /// The send is band-limited, like a plate with its lows and highs
+    /// rolled off: no low-end wash, no bright splash.
+    send_hp: Biquad,
+    send_lp: Biquad,
+    /// Mean comb length in seconds, to turn a decay time into feedback.
+    comb_s: f32,
 }
 
 impl Reverb {
@@ -215,17 +487,34 @@ impl Reverb {
         };
         let (cl, al) = mk(0);
         let (cr, ar) = mk(23);
+        let mean_len = comb_lens.iter().sum::<usize>() as f32 / comb_lens.len() as f32;
         Self {
             combs: [cl, cr],
             allpasses: [al, ar],
             feedback: 0.82,
             damp: 0.35,
+            rt60: 0.0,
+            send_hp: Biquad::highpass(sr, 250.0, 0.707),
+            send_lp: Biquad::lowpass(sr, 5000.0, 0.707),
+            comb_s: mean_len / 44_100.0,
         }
+    }
+
+    /// Set the decay time (RT60, seconds): each pass through a comb loses
+    /// `20·log10(feedback)` dB, so 60 dB takes `−3 / log10(feedback)` passes
+    /// of `comb_s` each. Damping shortens the highs further.
+    pub fn set_decay(&mut self, rt60: f32) {
+        self.rt60 = rt60;
+        let passes = rt60 / self.comb_s;
+        self.feedback = 10f32.powf(-3.0 / passes).min(0.95);
     }
 
     #[allow(clippy::needless_range_loop)]
     pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
-        let input = (x[0] + x[1]) * 0.5 * 0.2;
+        let input = self
+            .send_lp
+            .process(self.send_hp.process((x[0] + x[1]) * 0.5))
+            * 0.2;
         let mut out = [0.0; 2];
         for ch in 0..2 {
             let mut s = 0.0;
@@ -565,6 +854,106 @@ mod tests {
         // Off: untouched.
         let mut off = Crunch::new();
         assert_eq!(off.process(sr, [0.123, -0.4]), [0.123, -0.4]);
+    }
+
+    fn sine(hz: f32, sr: f32, n: usize, amp: f32) -> impl Iterator<Item = f32> {
+        (0..n).map(move |i| amp * (TAU * hz * i as f32 / sr).sin())
+    }
+
+    fn rms(x: &[f32]) -> f32 {
+        (x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    #[test]
+    fn biquads_pass_and_cut() {
+        let sr = 44_100.0;
+        let gain = |mut f: Biquad, hz: f32| {
+            let y: Vec<f32> = sine(hz, sr, 44_100, 1.0).map(|x| f.process(x)).collect();
+            20.0 * (rms(&y[22_050..]) / std::f32::consts::FRAC_1_SQRT_2).log10()
+        };
+        let hp = Biquad::highpass(sr, 150.0, 0.707);
+        assert!(gain(hp, 1000.0).abs() < 0.3);
+        assert!((gain(hp, 150.0) + 3.0).abs() < 0.3);
+        assert!(gain(hp, 50.0) < -18.0);
+        let lp = Biquad::lowpass(sr, 5000.0, 0.707);
+        assert!(gain(lp, 200.0).abs() < 0.3);
+        assert!(gain(lp, 15_000.0) < -15.0);
+    }
+
+    #[test]
+    fn limiter_holds_the_ceiling_and_leaves_quiet_audio_alone() {
+        let sr = 44_100.0;
+        let mut lim = Limiter::new(sr, -1.5);
+        let ceiling = 10f32.powf(-1.5 / 20.0);
+        // A quiet sine passes untouched, only delayed.
+        let quiet: Vec<f32> = sine(440.0, sr, 4410, 0.5).collect();
+        let out: Vec<f32> = quiet.iter().map(|&x| lim.process([x, x])[0]).collect();
+        let lag = lim.delay.len() - 1;
+        for (a, b) in quiet.iter().zip(&out[lag..]) {
+            assert_eq!(a, b);
+        }
+        // A sudden burst at +6 dBFS never gets through.
+        let mut peak = 0.0f32;
+        for x in sine(440.0, sr, 44_100, 2.0) {
+            let [l, r] = lim.process([x, -x]);
+            peak = peak.max(l.abs()).max(r.abs());
+        }
+        assert!(peak <= ceiling * 1.0001, "{peak}");
+    }
+
+    #[test]
+    fn compressor_reduces_at_its_ratio_above_the_knee() {
+        let sr = 44_100.0;
+        let mut c = Compressor::new(sr, -20.0, 2.0, 0.03, 0.2);
+        // A 1 kHz sine at −6 dB RMS: 14 dB over, so 7 dB of reduction.
+        let amp = 10f32.powf(-6.0 / 20.0) * std::f32::consts::SQRT_2;
+        for x in sine(1000.0, sr, 44_100, amp) {
+            c.process([x, x]);
+        }
+        assert!((c.reduction_db() - 7.0).abs() < 0.3, "{}", c.reduction_db());
+        // Far below threshold: none.
+        let mut c = Compressor::new(sr, -20.0, 2.0, 0.03, 0.2);
+        for x in sine(1000.0, sr, 44_100, 0.01) {
+            c.process([x, x]);
+        }
+        assert!(c.reduction_db() < 0.01);
+        // A 50 Hz kick-like tone barely reaches the detector.
+        let mut c = Compressor::new(sr, -20.0, 2.0, 0.03, 0.2);
+        for x in sine(50.0, sr, 44_100, amp) {
+            c.process([x, x]);
+        }
+        assert!(c.reduction_db() < 2.0, "{}", c.reduction_db());
+    }
+
+    #[test]
+    fn ducker_dips_when_the_kick_lands_and_recovers() {
+        let sr = 44_100.0;
+        let mut d = Ducker::new();
+        d.depth_db = 6.0;
+        d.release = 0.2;
+        d.trigger_in(1000);
+        let gains: Vec<f32> = (0..(sr as usize)).map(|_| d.next(sr)).collect();
+        // Untouched until the kick, then down by ~6 dB within the attack.
+        assert!(gains[..1000].iter().all(|&g| g == 1.0));
+        let attack_end = 1000 + (0.005 * sr) as usize;
+        let low = 20.0 * gains[attack_end].log10();
+        assert!((low + 6.0).abs() < 0.3, "{low}");
+        // 86% recovered (in dB) after the release time.
+        let after = 20.0 * gains[attack_end + (0.2 * sr) as usize].log10();
+        assert!((after + 6.0 * 0.135).abs() < 0.3, "{after}");
+        assert!(gains[gains.len() - 1] > 0.999);
+    }
+
+    #[test]
+    fn reverb_decay_sets_feedback() {
+        let mut r = Reverb::new(44_100.0);
+        r.set_decay(0.6);
+        assert_eq!(r.rt60, 0.6);
+        // 60 dB over 0.6 s of ~28 ms passes.
+        let passes = 0.6 / r.comb_s;
+        assert!((20.0 * r.feedback.log10() * passes + 60.0).abs() < 0.01);
+        r.set_decay(1.2);
+        assert!(r.feedback > 0.8 && r.feedback < 0.9);
     }
 
     #[test]

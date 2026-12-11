@@ -62,9 +62,12 @@ impl Mood {
                 harmonic_rhythm: &[1, 1, 2],
                 pad: 0.25,
                 reverb: 0.25,
+                reverb_decay: (0.5, 0.8),
+                duck_db: (4.0, 7.0),
+                duck_release: (0.15, 0.25),
                 crackle: 0.5,
                 crunch: (0.3, 0.7),
-                level_db: -4.0,
+                level_db: -3.5,
                 reharm: 0.3,
                 walk_ups: 0.5,
                 comping: &[0, 1, 3, 4, 6],
@@ -100,9 +103,12 @@ impl Mood {
                 harmonic_rhythm: &[1],
                 pad: 0.15,
                 reverb: 0.2,
+                reverb_decay: (0.4, 0.7),
+                duck_db: (5.0, 8.0),
+                duck_release: (0.15, 0.25),
                 crackle: 0.45,
                 crunch: (0.2, 0.6),
-                level_db: -4.4,
+                level_db: -3.9,
                 reharm: 0.4,
                 walk_ups: 0.6,
                 comping: &[1, 2, 3, 5, 7],
@@ -132,9 +138,12 @@ impl Mood {
                 harmonic_rhythm: &[1],
                 pad: 0.0,
                 reverb: 0.15,
+                reverb_decay: (0.4, 0.6),
+                duck_db: (6.0, 8.0),
+                duck_release: (0.15, 0.25),
                 crackle: 0.35,
                 crunch: (0.1, 0.5),
-                level_db: -4.6,
+                level_db: -4.2,
                 reharm: 0.35,
                 walk_ups: 0.5,
                 comping: &[1, 2, 5, 7],
@@ -163,9 +172,12 @@ impl Mood {
                 harmonic_rhythm: &[1, 2],
                 pad: 0.6,
                 reverb: 0.4,
+                reverb_decay: (0.6, 0.8),
+                duck_db: (4.0, 6.0),
+                duck_release: (0.15, 0.25),
                 crackle: 0.6,
                 crunch: (0.4, 0.8),
-                level_db: -4.3,
+                level_db: -3.4,
                 reharm: 0.3,
                 walk_ups: 0.4,
                 comping: &[0, 3, 4, 6],
@@ -194,9 +206,12 @@ impl Mood {
                 harmonic_rhythm: &[2],
                 pad: 1.0,
                 reverb: 0.55,
+                reverb_decay: (1.0, 1.4),
+                duck_db: (0.0, 0.0),
+                duck_release: (0.15, 0.25),
                 crackle: 0.4,
                 crunch: (0.0, 0.0),
-                level_db: -7.6,
+                level_db: -5.4,
                 reharm: 0.0,
                 walk_ups: 0.2,
                 comping: &[0, 4, 6],
@@ -230,11 +245,19 @@ pub struct MoodParams {
     pub pad: f32,
     /// Reverb send 0..1.
     pub reverb: f32,
+    /// Reverb decay time (RT60, s), rolled per track. Short on moods with
+    /// drums (a small plate), long for sleep.
+    pub reverb_decay: (f32, f32),
+    /// How far the kick ducks keys, pad and bass (dB), and how fast they
+    /// come back (s), rolled per track.
+    pub duck_db: (f32, f32),
+    pub duck_release: (f32, f32),
     /// Vinyl crackle level 0..1.
     pub crackle: f32,
     /// Range of the drum bus crunch (12-bit sampler grit), 0..1, per track.
     pub crunch: (f32, f32),
-    /// Output level (dB), applied after the final soft clipper. Set so
+    /// Output level (dB), applied after the bus compressor and before the
+    /// limiter. Set so
     /// each mood measures −16 LUFS integrated (sleep −20); see
     /// `cargo xtask loudness` and the loudness test in `xtask`.
     pub level_db: f32,

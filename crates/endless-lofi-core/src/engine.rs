@@ -8,7 +8,10 @@
 use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
 use crate::bassline::{self, Approach, WalkUp, WALK_NOTES};
 use crate::drums::{self, Lane, FILLS, PATTERNS};
-use crate::fx::{saturate, Ambience, Crunch, Lowpass, Reverb, Texture, Vinyl, WowFlutter};
+use crate::fx::{
+    drive, Ambience, Biquad, Compressor, Crunch, Delay, Ducker, Limiter, Lowpass, Reverb, Texture,
+    Vinyl, WowFlutter,
+};
 use crate::harmony::{Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
@@ -22,6 +25,29 @@ const BARS_PER_SECTION: u32 = 8;
 const SECTIONS_PER_TRACK: u32 = 4;
 const TRACK_BARS: u32 = BARS_PER_SECTION * SECTIONS_PER_TRACK;
 const MAX_VOICES: usize = 96;
+
+// Mix (docs/PLAN.md S1). Bus levels put the drums about level with the
+// music (`cargo xtask audit` reports the ratio); `MoodParams::level_db` then
+// sets the loudness.
+/// Drum bus gain into its saturator, and the saturator's drive. Drums are
+/// driven hardest: they bend from about 0.3 of full scale at the voices,
+/// the bass from about 0.85, the keys barely.
+const DRUM_GAIN: f32 = 2.5;
+const DRUM_DRIVE: f32 = 1.3;
+/// Bass bus: a little warmth.
+const BASS_GAIN: f32 = 0.85;
+const BASS_DRIVE: f32 = 1.4;
+/// Keys, pads and melody: barely bent.
+const MUSIC_DRIVE: f32 = 1.0;
+/// Level into the master stage.
+const MASTER: f32 = 0.8;
+/// Slow 2:1 bus compressor for glue (30 ms attack, 200 ms release): about
+/// 2 dB of gain reduction on average, up to 4–5 dB on dense bars.
+const COMP_THRESHOLD_DB: f32 = -20.0;
+/// Below this the side channel is cut: bass and kick sit in the middle.
+const MONO_BELOW_HZ: f32 = 150.0;
+/// Peak limiter ceiling: −1.5 dBFS sample peak keeps true peak under −1 dBTP.
+const LIMIT_DB: f32 = -1.5;
 
 /// How busy each bar of an 8-bar solo is: it builds, peaks, and settles.
 const SOLO_HEAT: [f32; 8] = [0.2, 0.35, 0.45, 0.6, 0.7, 0.9, 0.8, 0.4];
@@ -62,6 +88,11 @@ pub struct Status {
     /// Kick pitch (Hz) and drum crunch amount (0..1) of this track's kit.
     pub kick_hz: f32,
     pub crunch: f32,
+    /// How far the kick ducks keys, pad and bass (dB) and how fast they
+    /// return (s), and the reverb's decay time (s), all rolled per track.
+    pub duck_db: f32,
+    pub duck_release: f32,
+    pub reverb_s: f32,
     /// Phrase form of the melody right now, or "solo".
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
@@ -150,8 +181,15 @@ pub struct Engine {
     voices: Vec<Voice>,
     voice_seed: u64,
 
-    duck: f32,
+    duck: Ducker,
     lpf: Lowpass,
+    /// Delays drums and bass by the wow line's centre delay, so the keys
+    /// (which go through it) stay in time with them.
+    dry_delay: [Delay; 2],
+    /// Two high-passes on the side channel: lows are mono.
+    side_hp: [Biquad; 2],
+    comp: Compressor,
+    limiter: Limiter,
     lpf_current: f32,
     wow: WowFlutter,
     reverb: Reverb,
@@ -211,8 +249,13 @@ impl Engine {
             counter_rhythm: [false; 8],
             voices: Vec::with_capacity(MAX_VOICES),
             voice_seed: seed.wrapping_mul(31),
-            duck: 0.0,
+            duck: Ducker::new(),
             lpf: Lowpass::new(sample_rate, 8000.0),
+            dry_delay: [(); 2]
+                .map(|_| Delay::new((WowFlutter::CENTRE_MS * 0.001 * sample_rate) as usize)),
+            side_hp: [Biquad::highpass(sample_rate, MONO_BELOW_HZ, 0.707); 2],
+            comp: Compressor::new(sample_rate, COMP_THRESHOLD_DB, 2.0, 0.03, 0.2),
+            limiter: Limiter::new(sample_rate, LIMIT_DB),
             lpf_current: 1500.0,
             wow: WowFlutter::new(sample_rate),
             reverb: Reverb::new(sample_rate),
@@ -270,6 +313,13 @@ impl Engine {
             bass: bassline::PATTERNS[self.bass_pattern()].name,
             kick_hz: self.track.kit.kick_hz,
             crunch: self.crunch.amount,
+            duck_db: if self.params.drums {
+                self.duck.depth_db
+            } else {
+                0.0
+            },
+            duck_release: self.duck.release,
+            reverb_s: self.reverb.rt60,
             melody: if self.in_solo() {
                 "solo"
             } else {
@@ -301,11 +351,12 @@ impl Engine {
     /// buses into `music` and `drums` (interleaved stereo, the same length
     /// as `out`). `out` is exactly what `render` would have produced.
     ///
-    /// The stems are taps before the master stage: the music bus after the
-    /// sidechain duck plus its reverb return, and the drum bus after the
-    /// crunch at its mix gain. They are what is summed before saturation,
-    /// so they do not add up to `out`. Their ratio is what `cargo xtask
-    /// audit` reports as the drum-to-music level. Textures are in neither.
+    /// The stems are the buses as they are summed, before the master filter,
+    /// compressor and limiter: `music` is keys, pad, melody, reverb return
+    /// and bass, each after its own saturation; `drums` is the drum bus
+    /// after crunch and saturation. They add up to the mix going into the
+    /// master stage, not to `out`. Their ratio is what `cargo xtask audit`
+    /// reports as the drum-to-music level. Textures are in neither.
     pub fn render_stems(&mut self, out: &mut [f32], music: &mut [f32], drums: &mut [f32]) {
         assert!(
             music.len() == out.len() && drums.len() == out.len(),
@@ -461,7 +512,13 @@ impl Engine {
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
-        self.reverb.feedback = self.rng.range(0.78, 0.86);
+        // Keep the main stream's draw so the music of a seed doesn't move;
+        // the decay itself comes from the kit stream.
+        let _ = self.rng.range(0.78, 0.86);
+        self.reverb
+            .set_decay(self.kit_rng.range(p.reverb_decay.0, p.reverb_decay.1));
+        self.duck.depth_db = self.kit_rng.range(p.duck_db.0, p.duck_db.1);
+        self.duck.release = self.kit_rng.range(p.duck_release.0, p.duck_release.1);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience.new_track(p.textures);
         let n = self.motif_notes(1.0);
@@ -594,17 +651,20 @@ impl Engine {
             self.samples_to_step += self.step_samples();
         }
 
-        // Voices.
+        // Voices, summed into their buses.
         let mut music = [0.0f32; 2];
+        let mut lead = [0.0f32; 2];
+        let mut bass = [0.0f32; 2];
         let mut drums = [0.0f32; 2];
         for v in &mut self.voices {
             let s = v.tick(self.sr);
             let gl = (0.5 * (1.0 - v.pan)).sqrt();
             let gr = (0.5 * (1.0 + v.pan)).sqrt();
-            let bus = if v.bus == Bus::Music {
-                &mut music
-            } else {
-                &mut drums
+            let bus = match v.bus {
+                Bus::Music => &mut music,
+                Bus::Lead => &mut lead,
+                Bus::Bass => &mut bass,
+                Bus::Drums => &mut drums,
             };
             bus[0] += s * gl;
             bus[1] += s * gr;
@@ -615,45 +675,59 @@ impl Engine {
             self.update_filter();
         }
 
-        // Sidechain ducking (triggered directly by kick events).
-        self.duck *= (-1.0 / (0.12 * self.sr)).exp();
-        let duck_gain = 1.0 - 0.35 * self.duck;
-        music[0] *= duck_gain;
-        music[1] *= duck_gain;
+        // The kick ducks keys, pad and bass, not the melody.
+        let duck = self.duck.next(self.sr);
 
-        // The drums go through the sampler crunch.
-        let drums = self.crunch.process(self.sr, drums);
-
-        // Reverb send on the music bus.
-        let rev = self.reverb.process(music);
+        // Keys and melody: reverb send, light tape, then wow (the keys are
+        // what warbles on a worn tape; the drums and bass stay steady).
+        let keys = [music[0] * duck + lead[0], music[1] * duck + lead[1]];
+        let rev = self.reverb.process(keys);
         let send = self.params.reverb;
+        let keys = [
+            drive(keys[0] + rev[0] * send, MUSIC_DRIVE),
+            drive(keys[1] + rev[1] * send, MUSIC_DRIVE),
+        ];
+        let keys = self.wow.process(self.sr, keys);
+
+        // Bass: ducked, a little warmth. Drums: sampler crunch, then tape
+        // driven hardest. Both wait for the wow line's delay.
+        let bass = bass.map(|x| drive(x * duck * BASS_GAIN, BASS_DRIVE));
+        let drums = self
+            .crunch
+            .process(self.sr, drums)
+            .map(|x| drive(x * DRUM_GAIN, DRUM_DRIVE));
+        let bass = self.dry_delay[0].process(bass);
+        let drums = self.dry_delay[1].process(drums);
         let stems = Stems {
-            music: [music[0] + rev[0] * send, music[1] + rev[1] * send],
-            drums: [drums[0] * 0.9, drums[1] * 0.9],
+            music: [keys[0] + bass[0], keys[1] + bass[1]],
+            drums,
         };
         let mut mix = [
             stems.music[0] + stems.drums[0],
             stems.music[1] + stems.drums[1],
         ];
-
-        // Tape: saturation -> wow/flutter -> master low-pass.
-        mix = [saturate(mix[0] * 0.6, 1.8), saturate(mix[1] * 0.6, 1.8)];
-        mix = self.wow.process(self.sr, mix);
         mix = self.lpf.process(mix);
+        mix = self.comp.process(mix.map(|x| x * MASTER));
 
-        // Vinyl and textures sit after the master filter, so they carry on
-        // through the filter sweep of a track transition.
+        // Vinyl and textures sit after the master filter and the compressor,
+        // so they carry on through a track transition and don't pump.
         let vin = self.vinyl.process(self.sr);
         let amb = self.ambience.process(self.sr);
-        let master = 0.7;
-        // Output level per mood, after the clipper so it doesn't change the
-        // sound. It glides over ~2 s when the mood changes.
+        let tex = 0.7;
+        let l = mix[0] + (vin[0] + amb[0]) * tex;
+        let r = mix[1] + (vin[1] + amb[1]) * tex;
+
+        // Lows in mono: high-pass the side channel.
+        let mid = 0.5 * (l + r);
+        let side = self.side_hp[0].process(0.5 * (l - r));
+        let side = self.side_hp[1].process(side);
+
+        // Output level per mood, gliding over ~2 s on a mood change, then a
+        // limiter that only catches stray peaks.
         let target = db_to_gain(self.params.level_db);
         self.out_gain += (target - self.out_gain) / (2.0 * self.sr);
-        let out = [
-            ((mix[0] + vin[0] + amb[0]) * master).tanh() * self.out_gain,
-            ((mix[1] + vin[1] + amb[1]) * master).tanh() * self.out_gain,
-        ];
+        let g = self.out_gain;
+        let out = self.limiter.process([(mid + side) * g, (mid - side) * g]);
         (out, stems)
     }
 
@@ -837,7 +911,12 @@ impl Engine {
     fn play(&mut self, role: Role, note: f32, vel: f32, delay: i64, gate_s: f32, pan: f32) {
         let patch = self.track.patch[role as usize];
         let kind = Kind::from_patch(&patch, &mut self.rng);
-        self.spawn(kind, Bus::Music, patch.gain, note, vel, delay, gate_s, pan);
+        let bus = match role {
+            Role::Keys | Role::Pad => Bus::Music,
+            Role::Lead | Role::Counter => Bus::Lead,
+            Role::Bass => Bus::Bass,
+        };
+        self.spawn(kind, bus, patch.gain, note, vel, delay, gate_s, pan);
     }
 
     /// Play a drum hit.
@@ -923,7 +1002,8 @@ impl Engine {
             }
             self.hit(kind, v, d, gate, pan);
             if lane == Lane::Kick {
-                self.duck = 1.0;
+                // Duck when the kick sounds, not on the grid.
+                self.duck.trigger_in(d.max(0) as u32);
             }
         }
     }

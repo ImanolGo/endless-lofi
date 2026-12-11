@@ -53,7 +53,7 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 - Each track rolls small random offsets for FM index, filter cutoff, envelope times and detune within safe ranges (`Inst::patch`). Only timbre varies, never pitch. This is cheap variety that samples can't give.
 
 **Preset balance**
-- Each preset has an output gain so that the first 200 ms of a note matches the reference preset of its role (e-piano, warm pad, round bass) within 3 dB. The test `presets_are_balanced` enforces it. Plucks need large gains (≈3–6×), because a Karplus-Strong burst is quiet for its peaks, and their peaks run 2–3× higher than the e-piano's. The master soft clipper absorbs them: mix peaks stay ≤ 0.66 in 20-minute renders of every mood.
+- Each preset has an output gain so that the first 200 ms of a note matches the reference preset of its role (e-piano, warm pad, round bass) within 3 dB. The test `presets_are_balanced` enforces it. Plucks need large gains (≈3–6×), because a Karplus-Strong burst is quiet for its peaks, and their peaks run 2–3× higher than the e-piano's. The bus saturators and the output limiter absorb them.
 
 ## Sampler
 
@@ -85,8 +85,14 @@ Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 
 ## Mixing and loudness
 
 - Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).
-- Each mood has an output level (`MoodParams::level_db`, −4.0 to −4.6 dB; sleep −7.6 dB for −20 LUFS), applied after the soft clipper so it changes only the volume, and gliding over ~2 s on a mood change. They were set from the average over six seeds; songs differ by about ±1 LU (sleep a little more), and true peaks sit around −8 dBTP (sleep −11).
-- Planned: a gentle master compressor before the soft clipper, which would also narrow the spread between songs.
+- Each mood has an output level (`MoodParams::level_db`, −3.4 to −4.2 dB; sleep −5.4 dB for −20 LUFS), applied after the compressor and before the limiter, gliding over ~2 s on a mood change. They were set from the average over seeds 1 to 6 at 300 s; songs differ by about ±1 LU, and true peaks sit between −1.4 and −3 dBTP (sleep about −6).
+- **Buses** (`Engine::next_frame`, constants at the top of `engine.rs`). Keys and pad (ducked) plus lead and counter-melody share a bus: reverb send, a barely-bending `fx::drive`, then wow and flutter. The bass is ducked and driven a little. The drums go through the crunch, then the hardest drive (they bend from about 0.3 of full scale). Drums and bass are delayed by the wow line's 8 ms centre so the keys stay in time. The drum bus sits about 1 to 4 dB above the music in RMS (`cargo xtask audit`).
+- **Sidechain** (`fx::Ducker`): the kick ducks keys, pad and bass, not the melody, by 4 to 8 dB per track (by mood, `MoodParams::duck_db`) with a 5 ms attack and a 150 to 250 ms release, timed to when the kick sounds rather than to the grid.
+- **Bus compressor** (`fx::Compressor`): 2:1, 30 ms attack, 200 ms release, soft knee at −20 dB, with an RMS detector high-passed at 150 Hz so the kick doesn't pump it. About 2 dB of gain reduction on average. Without the high-pass it reacted to the kicks and cost 2 to 3 dB of punch.
+- **Mono lows:** the side channel is high-passed twice at 150 Hz after the textures are added. The wide lows of relax and sleep came from the reverb (the Freeverb combs differ per channel); the reverb send is also band-limited to 250 Hz to 5 kHz.
+- **Reverb decay** per track from the mood (`MoodParams::reverb_decay`): 0.4 to 0.8 s on moods with drums, 1.0 to 1.4 s for sleep.
+- **Limiter** (`fx::Limiter`): 1.5 ms lookahead, ceiling −1.5 dBFS sample peak so the true peak stays under −1 dBTP. It touches the ceiling in under 0.01% of 10 ms blocks.
+- `xtask/tests/mix.rs` checks the mix on 180 s of each mood from seed 1: side/mid below 200 Hz ≤ −15 dB, and on moods with drums crest ≥ 12.5 dB and envelope p95/p50 ≥ 5 dB.
 
 ## How we judge sound
 

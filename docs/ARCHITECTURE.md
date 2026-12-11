@@ -41,9 +41,10 @@
 │ RENDERER    presets per track: FM keys/bells, organ, KS plucks,      │
 │             flute, polyBLEP pads, basses · kick, snare, hat          │
 │             (later: SF2/SFZ sampler)                                 │
-│      │      music bus ─► sidechain duck ─► reverb send               │
-│ FX          saturation ─► wow/flutter ─► master LPF                  │
-│             ─► + vinyl + textures (rain, hiss, room) ─► soft clip    │
+│      │      keys+pad (ducked) + lead ─► reverb ─► tape ─► wow        │
+│ FX          bass (ducked) ─► tape · drums ─► crunch ─► tape (hard)   │
+│             sum ─► master LPF ─► bus comp (2:1) ─► + vinyl, textures │
+│             ─► mono below 150 Hz ─► level ─► peak limiter (−1.5 dB)  │
 └──────────────────────────┬───────────────────────────────────────────┘
           cpal (desktop, Android/AAudio)  │  AudioWorklet + WASM (web)
 ```

@@ -58,8 +58,12 @@ fn main() -> std::io::Result<()> {
                 st.bass
             );
             eprintln!(
-                "         kit: kick {:.0} Hz, crunch {:.2}",
-                st.kick_hz, st.crunch
+                "         kit: kick {:.0} Hz, crunch {:.2} · sidechain {:.1} dB, {:.0} ms · reverb {:.2} s",
+                st.kick_hz,
+                st.crunch,
+                st.duck_db,
+                st.duck_release * 1000.0,
+                st.reverb_s
             );
             let [keys, lead, counter, pad, bass] = st.instruments;
             eprintln!(
