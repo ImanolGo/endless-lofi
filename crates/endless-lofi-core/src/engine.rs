@@ -7,7 +7,7 @@
 
 use crate::arrange::{self, Comp, Layers, Pick, COMPS, PHRASES, TEMPLATES};
 use crate::bassline::{self, Approach, WalkUp, WALK_NOTES};
-use crate::drums::{self, Lane, FILLS, PATTERNS};
+use crate::drums::{self, Feel, Lane, FILLS, PATTERNS};
 use crate::fx::{
     drive, Ambience, Biquad, Compressor, Crunch, Delay, Ducker, Limiter, Lowpass, Reverb, Texture,
     Vinyl, WowFlutter,
@@ -25,6 +25,12 @@ const BARS_PER_SECTION: u32 = 8;
 const SECTIONS_PER_TRACK: u32 = 4;
 const TRACK_BARS: u32 = BARS_PER_SECTION * SECTIONS_PER_TRACK;
 const MAX_VOICES: usize = 96;
+/// Every note is scheduled this far behind its step, so a part can also sit
+/// ahead of the grid (an early snare, jitter in both directions). It shifts
+/// the whole music by the same amount, so nothing is heard of it.
+const LOOKAHEAD_MS: f32 = 30.0;
+/// Random timing of drums and bass on top of their feel (± ms).
+const DRUM_JITTER_MS: f32 = 2.0;
 
 // Mix (docs/PLAN.md S1). Bus levels put the drums about level with the
 // music (`cargo xtask audit` reports the ratio); `MoodParams::level_db` then
@@ -93,6 +99,11 @@ pub struct Status {
     pub duck_db: f32,
     pub duck_release: f32,
     pub reverb_s: f32,
+    /// The track's drum feel: hat swing (0.5 = straight), snare offset
+    /// (ms, + = late) and how far the bass sits behind the kick (ms).
+    pub hat_swing: f32,
+    pub snare_ms: f32,
+    pub bass_ms: f32,
     /// Phrase form of the melody right now, or "solo".
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
@@ -133,6 +144,8 @@ struct Track {
     approach: Approach,
     /// Section where the lead takes a solo, if any.
     solo: Option<u32>,
+    /// Per-instrument timing and velocity shape of drums and bass.
+    feel: Feel,
 }
 
 /// The buses of one frame before the master stage (see [`Engine::render_stems`]).
@@ -141,6 +154,10 @@ struct Stems {
     music: [f32; 2],
     drums: [f32; 2],
 }
+
+/// A drum hit as the tests see it: lane, bar, step, delay, velocity.
+#[cfg(test)]
+type LoggedHit = (Lane, u32, u32, i64, f32);
 
 pub struct Engine {
     sr: f32,
@@ -200,6 +217,9 @@ pub struct Engine {
     out_gain: f32,
     crunch: Crunch,
     frame: u64,
+    /// Every drum hit as (lane, bar, step, delay, velocity), for tests.
+    #[cfg(test)]
+    hit_log: Vec<LoggedHit>,
 }
 
 impl Engine {
@@ -228,6 +248,7 @@ impl Engine {
                 bass: [0; 2],
                 approach: Approach::Below,
                 solo: None,
+                feel: Feel::STRAIGHT,
             },
             track_count: 0,
             recent_progs: [usize::MAX; 4],
@@ -265,6 +286,8 @@ impl Engine {
             out_gain: db_to_gain(params.level_db),
             crunch: Crunch::new(),
             frame: 0,
+            #[cfg(test)]
+            hit_log: Vec::new(),
         };
         e.track.key = e.rng.below(12) as i32;
         e.new_track();
@@ -320,6 +343,9 @@ impl Engine {
             },
             duck_release: self.duck.release,
             reverb_s: self.reverb.rt60,
+            hat_swing: self.track.feel.hat_swing,
+            snare_ms: self.track.feel.snare_ms,
+            bass_ms: self.track.feel.bass_ms,
             melody: if self.in_solo() {
                 "solo"
             } else {
@@ -509,6 +535,7 @@ impl Engine {
             bass: [bass_a, bass_b],
             approach: *self.rng.pick(&Approach::ALL),
             solo,
+            feel: Feel::STRAIGHT,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
@@ -519,6 +546,8 @@ impl Engine {
             .set_decay(self.kit_rng.range(p.reverb_decay.0, p.reverb_decay.1));
         self.duck.depth_db = self.kit_rng.range(p.duck_db.0, p.duck_db.1);
         self.duck.release = self.kit_rng.range(p.duck_release.0, p.duck_release.1);
+        // The feel comes from the kit stream too, so a seed's notes stay put.
+        self.track.feel = Feel::roll(&mut self.kit_rng, &p.feel);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience.new_track(p.textures);
         let n = self.motif_notes(1.0);
@@ -764,10 +793,10 @@ impl Engine {
         let layers = self.layers();
 
         if self.params.drums && !is_transition_bar {
-            self.drums(s, layers, swing_delay);
+            self.drums(s, layers);
         }
         if layers.has(Layers::BASS) {
-            self.bass(s, layers, swing_delay, is_transition_bar);
+            self.bass(s, layers, is_transition_bar);
         }
         self.chords(s, layers, swing_delay);
         if !is_transition_bar {
@@ -899,12 +928,37 @@ impl Engine {
             .map_or(0, |(i, _)| i)
     }
 
-    /// Humanized delay (samples) and velocity.
+    /// Delay (samples) and velocity of a pitched note: its swing, and
+    /// random timing spread over `timing_ms`, centred on the grid. (It used
+    /// to be `|jitter|`, so always late.)
     fn humanize(&mut self, base_delay: f64, vel: f32, timing_ms: f32) -> (i64, f32) {
-        let jitter = self.rng.bipolar() * timing_ms * 0.001 * self.sr;
-        let d = (base_delay as f32 + jitter.abs()).max(0.0) as i64;
-        let v = (vel + self.rng.bipolar() * 0.06).clamp(0.05, 1.0);
+        self.perform(base_delay, 0.0, timing_ms * 0.5, vel, 0.06)
+    }
+
+    /// Delay (samples) and velocity of a note `grid` samples after its
+    /// step, `offset_ms` off it, with random timing of ± `jitter_ms` and
+    /// velocity of ± `vel_var`. Always two draws from the main stream, so
+    /// changing the feel never changes what is composed after it.
+    fn perform(
+        &mut self,
+        grid: f64,
+        offset_ms: f32,
+        jitter_ms: f32,
+        vel: f32,
+        vel_var: f32,
+    ) -> (i64, f32) {
+        let jitter = self.rng.bipolar() * jitter_ms;
+        let ms = LOOKAHEAD_MS + offset_ms + jitter;
+        let d = (grid as f32 + ms * 0.001 * self.sr).max(0.0) as i64;
+        let v = (vel + self.rng.bipolar() * vel_var).clamp(0.05, 1.0);
         (d, v)
+    }
+
+    /// Delay and velocity of a bass note: on the kick's straight grid, the
+    /// track's few ms behind it.
+    fn bass_time(&mut self, vel: f32) -> (i64, f32) {
+        let lag = self.track.feel.bass_ms;
+        self.perform(0.0, lag, DRUM_JITTER_MS, vel, 0.06)
     }
 
     /// Play a note on the track's instrument for `role`.
@@ -955,7 +1009,9 @@ impl Engine {
         ));
     }
 
-    fn drums(&mut self, s: u32, layers: Layers, swing: f64) {
+    fn drums(&mut self, s: u32, layers: Layers) {
+        let feel = self.track.feel;
+        let step_len = self.step_samples();
         let pattern = &PATTERNS[self.groove()];
         // Calmer moods thin out the hats and shaker.
         let thin = (0.45 + 0.55 * self.params.hat_density).min(1.0);
@@ -982,16 +1038,23 @@ impl Engine {
             if chance < 1.0 && !self.rng.chance(chance) {
                 continue;
             }
-            // (sound, level, timing jitter in ms, gate in s, pan)
-            let (kind, level, jitter, gate, pan) = match lane {
-                Lane::Kick => (synth::kick(&self.track.kit), 0.95, 4.0, 0.5, 0.0),
-                Lane::Snare => (synth::snare(&self.track.kit), 0.55, 8.0, 0.3, 0.05),
-                Lane::Rim => (synth::rim(), 0.5, 8.0, 0.1, 0.12),
-                Lane::Hat => (synth::hat(&self.track.kit), 0.32, 6.0, 0.1, -0.25),
-                Lane::OpenHat => (synth::open_hat(&self.track.kit), 0.3, 6.0, 1.0, -0.2),
-                Lane::Shaker => (synth::shaker(), 0.3, 10.0, 0.1, 0.3),
+            // (sound, level, gate in s, pan)
+            let (kind, level, gate, pan) = match lane {
+                Lane::Kick => (synth::kick(&self.track.kit), 0.95, 0.5, 0.0),
+                Lane::Snare => (synth::snare(&self.track.kit), 0.55, 0.3, 0.05),
+                Lane::Rim => (synth::rim(), 0.5, 0.1, 0.12),
+                Lane::Hat => (synth::hat(&self.track.kit), 0.32, 0.1, -0.25),
+                Lane::OpenHat => (synth::open_hat(&self.track.kit), 0.3, 1.0, -0.2),
+                Lane::Shaker => (synth::shaker(), 0.3, 0.1, 0.3),
             };
-            let (d, v) = self.humanize(swing, level * h.vel, jitter);
+            // The track's feel: fixed timing per instrument, and the
+            // pattern's velocity shaped by the lane's accents.
+            let (swing, offset_ms) = feel.timing(lane, s);
+            let vel = h.vel.min(feel.velocity(lane, s));
+            let grid = swing as f64 * step_len;
+            let (d, v) = self.perform(grid, offset_ms, DRUM_JITTER_MS, level * vel, 0.04);
+            #[cfg(test)]
+            self.hit_log.push((lane, self.bar, s, d, v / level));
             if lane == Lane::Hat {
                 // A closed hat chokes a ringing open hat.
                 for voice in &mut self.voices {
@@ -1008,7 +1071,7 @@ impl Engine {
         }
     }
 
-    fn bass(&mut self, s: u32, layers: Layers, swing: f64, transition: bool) {
+    fn bass(&mut self, s: u32, layers: Layers, transition: bool) {
         let key = self.track.key;
         let chord = self.current_chord();
         let beat = 60.0 / self.track.bpm;
@@ -1016,7 +1079,7 @@ impl Engine {
         let chord_start = self.chord_starts(s);
         if transition {
             if chord_start {
-                let (d, v) = self.humanize(swing, 0.75, 5.0);
+                let (d, v) = self.bass_time(0.75);
                 let root = bassline::root(key, chord) as f32;
                 self.play(Role::Bass, root, v, d, beat * 3.5, 0.0);
             }
@@ -1025,7 +1088,7 @@ impl Engine {
         // A walk-up into the next section takes over its steps.
         if let Some(walk) = self.walk {
             if let Some(&(_, n)) = walk.iter().find(|&&(st, _)| st == s) {
-                let (d, v) = self.humanize(swing, 0.58, 5.0);
+                let (d, v) = self.bass_time(0.58);
                 self.play(Role::Bass, n as f32, v, d, step_s * 1.8, 0.0);
                 return;
             }
@@ -1042,7 +1105,7 @@ impl Engine {
             // Long notes sustain more low end: play them softer so the mix
             // keeps its balance.
             let vel = if len > 6.0 * step_s { 0.6 } else { 0.75 };
-            let (d, v) = self.humanize(swing, vel, 5.0);
+            let (d, v) = self.bass_time(vel);
             let root = bassline::root(key, chord) as f32;
             self.play(Role::Bass, root, v, d, len, 0.0);
             return;
@@ -1068,7 +1131,7 @@ impl Engine {
             let len = self.bass_room(s) as f32 * 0.92;
             (if len > 6.0 { 0.5 } else { 0.6 }, len)
         };
-        let (d, v) = self.humanize(swing, vel, 5.0);
+        let (d, v) = self.bass_time(vel);
         self.play(Role::Bass, note as f32, v, d, len * step_s, 0.0);
     }
 
@@ -1338,6 +1401,83 @@ mod tests {
         let mut s = Engine::new(sr, 3, Mood::Sleep);
         s.render_stems(&mut out, &mut music, &mut drums);
         assert_eq!(energy(&drums), 0.0);
+    }
+
+    /// The drum hits of the first track of `mood` from `seed`.
+    fn first_track_hits(mood: Mood, seed: u64) -> (Engine, Vec<LoggedHit>) {
+        let mut e = Engine::new(22_050.0, seed, mood);
+        let mut buf = vec![0.0; 128];
+        loop {
+            let before = e.hit_log.len();
+            e.render(&mut buf);
+            if e.status().track != 1 {
+                e.hit_log.truncate(before);
+                let log = std::mem::take(&mut e.hit_log);
+                return (e, log);
+            }
+        }
+    }
+
+    #[test]
+    fn a_track_keeps_its_snare_offset() {
+        for (mood, seed) in [
+            (Mood::Focus, 1),
+            (Mood::Work, 5),
+            (Mood::Relax, 9),
+            (Mood::Energize, 2),
+        ] {
+            // The feel the first track rolled.
+            let feel = Engine::new(22_050.0, seed, mood).track.feel;
+            let (_, hits) = first_track_hits(mood, seed);
+            let ms = |d: i64| d as f32 / 22.05 - LOOKAHEAD_MS;
+            let snares: Vec<f32> = hits
+                .iter()
+                .filter(|h| matches!(h.0, Lane::Snare | Lane::Rim) && h.2 % 2 == 0)
+                .map(|h| ms(h.3))
+                .collect();
+            assert!(snares.len() > 10, "{mood:?}: {} snares", snares.len());
+            for off in &snares {
+                // The track's offset, give or take the ±2 ms jitter.
+                assert!(
+                    (off - feel.snare_ms).abs() <= DRUM_JITTER_MS + 0.1,
+                    "{mood:?}: {off} vs {}",
+                    feel.snare_ms
+                );
+            }
+            // Kicks on even steps sit on the grid.
+            for h in hits.iter().filter(|h| h.0 == Lane::Kick && h.2 % 2 == 0) {
+                assert!(ms(h.3).abs() <= DRUM_JITTER_MS + 0.1);
+            }
+        }
+    }
+
+    #[test]
+    fn hat_velocities_follow_the_beat() {
+        let (_, hits) = first_track_hits(Mood::Work, 3);
+        let mean = |f: &dyn Fn(u32) -> bool| {
+            let v: Vec<f32> = hits
+                .iter()
+                .filter(|h| h.0 == Lane::Hat && f(h.2))
+                .map(|h| h.4)
+                .collect();
+            assert!(!v.is_empty());
+            v.iter().sum::<f32>() / v.len() as f32
+        };
+        let on_beat = mean(&|s| s % 4 == 0);
+        let off_beat = mean(&|s| s % 4 == 2);
+        assert!(on_beat - off_beat > 0.2, "on {on_beat}, off {off_beat}");
+        assert!((0.3..=0.65).contains(&off_beat), "{off_beat}");
+    }
+
+    #[test]
+    fn pitched_timing_is_centred_on_the_grid() {
+        let mut e = Engine::new(44_100.0, 4, Mood::Focus);
+        let n = 4000;
+        let mean_ms = (0..n)
+            .map(|_| e.humanize(0.0, 0.5, 10.0).0 as f32 / 44.1 - LOOKAHEAD_MS)
+            .sum::<f32>()
+            / n as f32;
+        assert!(mean_ms.abs() < 0.5, "{mean_ms}");
     }
 
     #[test]

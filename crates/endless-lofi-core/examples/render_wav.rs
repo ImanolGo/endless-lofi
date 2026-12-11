@@ -65,6 +65,14 @@ fn main() -> std::io::Result<()> {
                 st.duck_release * 1000.0,
                 st.reverb_s
             );
+            if st.drums != "none" {
+                eprintln!(
+                    "         feel: hats {:.0}% swing, snare {:+.0} ms, bass {:+.0} ms",
+                    st.hat_swing * 100.0,
+                    st.snare_ms,
+                    st.bass_ms
+                );
+            }
             let [keys, lead, counter, pad, bass] = st.instruments;
             eprintln!(
                 "         keys {keys} · lead {lead} · counter {counter} · pad {pad} · bass {bass}"

@@ -36,7 +36,8 @@
 │             counter-melody (answers the lead, or plays chord tones)  │
 │             bass (patterns, walk-ups) · drums (grooves, fills)       │
 │      │                                                               │
-│ PERFORMER   swing · timing/velocity humanize · strum                 │
+│ PERFORMER   per-track drum feel (hat swing, snare and bass offsets,  │
+│             accent shape) · swing and centred jitter on keys · strum │
 │      │                                                               │
 │ RENDERER    presets per track: FM keys/bells, organ, KS plucks,      │
 │             flute, polyBLEP pads, basses · kick, snare, hat          │
@@ -55,7 +56,7 @@ Today, composing happens inside the audio callback, one 16th step at a time. Tha
 
 | Level | Length | What changes |
 |---|---|---|
-| Note | ms | timing jitter (±3–10 ms), velocity jitter, swing on odd 16ths, strum |
+| Note | ms | drums and bass: a fixed offset per instrument per track (`drums::Feel`) with ±2 ms jitter; keys and melody: swing on odd 16ths and jitter of ±1.5–5 ms centred on the grid; strum. Everything is scheduled 30 ms behind its step so parts can sit ahead of it |
 | Bar | 1 bar | the lead plays the motif, a variation of it (sequence, inversion, fragment, new tail, displacement, ornaments, cadence) or rests while the counter-melody answers |
 | Phrase | 4 bars | phrase form of the melody; layers enter or leave (keys, bass, kick, snare, hats, pad, lead, counter-melody) |
 | Section | 8 bars | section B gets its own motif; new counter-melody rhythm; a solo section in some tracks; a snare fill at half of the section ends; bass walk-ups into some sections; section B may switch comping style and drum groove |
