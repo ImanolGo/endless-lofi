@@ -83,7 +83,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [ ] M5 space: a plate reverb, a long diffuse one for sleep, a tape echo send, a snare room
 
 **Performance:**
-- [x] P1 played chords and phrases (P1 PR): voiced velocities, the melody ahead of the chord, rolls, phrase arches, a laid-back hook, 1/f drift shared by the band
+- [x] P1 played chords and phrases (#51): voiced velocities, the melody ahead of the chord, rolls, phrase arches, a laid-back hook, 1/f drift shared by the band
 - [ ] P2 articulation: note lengths, bass ghosts and slides, grace notes, scoops, vibrato
 
 **Composition:**
