@@ -1089,6 +1089,7 @@ dependencies = [
  "cpal",
  "endless-lofi-assets",
  "endless-lofi-core",
+ "endless-lofi-wasm",
  "rtrb",
 ]
 

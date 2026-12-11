@@ -1,6 +1,6 @@
 [package]
 name = "endless-lofi-desktop"
-description = "Minimal terminal player for endless-lofi (desktop: Linux, macOS, Windows)."
+description = "endless-lofi in the terminal (Linux, macOS, Windows): typed commands, or JSON lines over stdin and stdout for scripts and plugins."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -16,3 +16,5 @@ endless-lofi-core = { path = "../../crates/endless-lofi-core" }
 cpal = "0.18"
 endless-lofi-assets = { path = "../../crates/endless-lofi-assets", features = ["engine"] }
 rtrb = "0.4.1"
+# For `write_status`: the same status JSON as the web app.
+endless-lofi-wasm = { path = "../../crates/endless-lofi-wasm" }

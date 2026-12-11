@@ -13,6 +13,7 @@
 - [x] Dependency-free core: theory, progressions, voicing
 - [x] Conductor: tracks, sections, transitions, mood switching
 - [x] Desktop terminal player (cpal) and WAV renderer
+- [ ] Terminal player for scripts and plugins: `--json` (commands on stdin, status JSON lines on stdout, start-up flags for mood, seed, volume, textures, sleep and paused)
 
 **Arrangement** (from the listening feedback in issue #2):
 - [x] Layers enter and leave per 4-bar phrase: arrangement templates adapted to the mood (replaced by the song form in S4)

@@ -72,7 +72,7 @@ Composing happens inside the audio callback, one 16th step at a time (each track
 
 | Platform | Audio | UI (proposal) | Notes |
 |---|---|---|---|
-| Desktop | `cpal` (WASAPI / CoreAudio / ALSA / PipeWire) | Dioxus (planned; shared with the web) | `apps/endless-lofi-desktop` is the terminal player |
+| Desktop | `cpal` (WASAPI / CoreAudio / ALSA / PipeWire) | Dioxus (planned; shared with the web) | `apps/endless-lofi-desktop` is the terminal player; with `--json` it is driven over stdin and stdout by scripts and plugins (start-up flags, a command per line, JSON lines out, stops when stdin closes) |
 | Android | `cpal` (AAudio backend) | Dioxus mobile, or Slint | Needs a foreground media service and a media session for background playback. Use large buffers to save battery. |
 | Web | `apps/endless-lofi-web`: a hand-written AudioWorklet instantiates `engine.wasm` (`crates/endless-lofi-wasm`, a C ABI with no imports) and pulls 128-frame blocks, loading the sampled instruments (`keys.lofikit`, fetched after the music starts) between them; its output goes through a `MediaStreamAudioDestinationNode` into an `<audio>` element for the Media Session and background tabs (`?audio=direct` skips it) | Dioxus web, built with `cargo xtask web` (no `dx` CLI); a PWA with a network-first service worker | Avoids `SharedArrayBuffer`, so it works on static hosts (GitHub Pages). Start audio on a user gesture. |
 
