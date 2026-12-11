@@ -69,6 +69,7 @@ Sources behind the design decisions in this repo. Licenses and numbers were chec
 | Loudness measurement | `xtask` loudness test, `cargo xtask loudness` | EBU R 128 / ITU-R BS.1770: https://tech.ebu.ch/publications/r128 |
 | SFZ format | Zone and velocity mapping for S5 melodic samples: `xtask/src/instruments.rs` reads a subset | https://sfzformat.com |
 | Greg Sullivan E-Pianos (Wurlitzer EP200) | The sampled e-piano (S5 step 1), CC BY 3.0, SFZ by kinwie | https://github.com/sfzinstruments/GregSullivan.E-Pianos |
+| VCSL (Versilian Community Sample Library) | The sampled upright piano (S5 step 2), CC0, Knight upright recorded by Simon Dalzell | https://github.com/sgossner/VCSL |
 | Windowed-sinc resampling | `cargo xtask assets` (pitching and resampling the kits) | J. O. Smith, "Digital Audio Resampling Home Page": https://ccrma.stanford.edu/~jos/resample/ |
 | xorshift* PRNG | `rng.rs` | G. Marsaglia, "Xorshift RNGs", *Journal of Statistical Software* 8(14), 2003 · S. Vigna, "An experimental exploration of Marsaglia's xorshift generators, scrambled", *ACM TOMS*, 2016 |
 

@@ -195,7 +195,7 @@ pub fn build(root: &Path) -> Result<(), String> {
             .unwrap();
         println!(
             "| `crates/endless-lofi-assets/data/keys.lofikit`, instrument \"{}\" (`{}`) | {} | {} | {} | {} | resampled to {} Hz, trimmed to its onset and to {} s with a {} s fade, scaled as a whole and tape-saturated (drive {}) |",
-            spec.name, spec.sfz, s.title, s.author, s.url, s.license, spec.rate, spec.length, spec.fade, spec.drive
+            spec.name, spec.sfz.as_deref().or(spec.pattern.as_ref().map(|p| p.path.as_str())).unwrap_or(""), s.title, s.author, s.url, s.license, spec.rate, spec.length, spec.fade, spec.drive
         );
     }
     Ok(())
@@ -208,7 +208,7 @@ pub(crate) fn fetch(dir: &Path, raw: &str, path: &str) -> Result<PathBuf, String
         return Ok(local);
     }
     std::fs::create_dir_all(local.parent().unwrap()).map_err(|e| e.to_string())?;
-    let url = format!("{raw}{}", path.replace(' ', "%20"));
+    let url = format!("{raw}{}", path.replace(' ', "%20").replace('#', "%23"));
     let tmp = local.with_extension("part");
     let ok = Command::new("curl")
         .args(["-sfL", "--retry", "5", "--retry-all-errors", "-o"])

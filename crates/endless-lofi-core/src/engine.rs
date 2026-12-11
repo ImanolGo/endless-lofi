@@ -17,7 +17,7 @@ use crate::harmony::{self, Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::Rng;
-use crate::sampler::SampleBank;
+use crate::sampler::{SampleBank, Zone};
 use crate::song::{Part, Section, Song};
 use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
@@ -209,6 +209,9 @@ struct Track {
     /// same with or without samples loaded.
     sample_roll: f32,
     sampled_share: f32,
+    /// Which stand-in plays when several could (`SampleBank::instrument_for`),
+    /// hashed like `sample_roll`.
+    sample_pick: u32,
 }
 
 /// The buses of one frame before the master stage (see [`Engine::render_stems`]).
@@ -397,6 +400,7 @@ impl Engine {
                 kit_pitch: 1.0,
                 sample_roll: 1.0,
                 sampled_share: 0.0,
+                sample_pick: 0,
             },
             track_count: 0,
             recent_progs: [usize::MAX; 4],
@@ -508,14 +512,26 @@ impl Engine {
                 0.0
             };
         }
-        // Melodic instruments: one gain per instrument, so its zones keep
-        // their levels against each other, set so that its notes around
-        // middle C at velocity 0.6 match the synthesized instrument over
-        // their first 300 ms.
+        // Melodic instruments: one gain per velocity layer, so the zones of
+        // a layer keep their levels against each other, set so that notes
+        // around middle C at the layer's middle velocity match the
+        // synthesized instrument over their first 300 ms. The layers then
+        // change the timbre, and the velocity the level, as on the synth.
+        // (`add_zone` keeps each buffer to one layer.)
         for i in 0..bank.instrument_count() {
-            let gain = sampled_gain(&bank, i, self.sr);
-            for b in bank.zones(i).iter().map(|z| z.buffer).collect::<Vec<_>>() {
-                bank.buffers[b].gain *= gain;
+            for layer in 0..bank.layer_velocities(i).len() as u8 {
+                let gain = sampled_gain(&bank, i, layer, self.sr);
+                let mut bufs: Vec<usize> = bank
+                    .zones(i)
+                    .iter()
+                    .filter(|z| z.layer == layer)
+                    .map(|z| z.buffer)
+                    .collect();
+                bufs.sort_unstable();
+                bufs.dedup();
+                for b in bufs {
+                    bank.buffers[b].gain *= gain;
+                }
             }
         }
         self.bank = bank;
@@ -536,7 +552,8 @@ impl Engine {
         if !on {
             return None;
         }
-        self.bank.instrument_for(self.track.inst[role as usize])
+        self.bank
+            .instrument_for(self.track.inst[role as usize], self.track.sample_pick)
     }
 
     /// What plays role `role` (keys, lead, counter-melody, pad, bass, as
@@ -913,6 +930,7 @@ impl Engine {
             kit_pitch: 1.0,
             sample_roll: 1.0,
             sampled_share: 0.0,
+            sample_pick: 0,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
@@ -933,6 +951,9 @@ impl Engine {
         self.track.sample_roll =
             hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0xA24B_AED4_963E_E407));
         self.track.sampled_share = p.sampled_keys;
+        self.track.sample_pick =
+            (hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x6C8E_9CF5_7093_2BD5))
+                * 65_536.0) as u32;
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience.new_track(p.textures);
         self.track_count += 1;
@@ -1850,28 +1871,37 @@ fn hash01(x: u64) -> f32 {
     (z >> 40) as f32 / (1u64 << 24) as f32
 }
 
-/// The gain that matches instrument `ins` of `bank` to the synthesized
-/// instrument it stands in for: the median, over its zones of the layer
-/// velocity 0.6 plays with roots within an octave of middle C, of the
-/// synth's level over the zone's (both over their first 300 ms).
-fn sampled_gain(bank: &SampleBank, ins: usize, sr: f32) -> f32 {
-    const VEL: f32 = 0.6;
+/// The gain that matches velocity layer `layer` of instrument `ins` of
+/// `bank` to the synthesized instrument it stands in for: at the layer's
+/// middle velocity, the median over the layer's zones with roots within an
+/// octave of middle C (or all its zones, if none are) of the synth's level
+/// over the zone's, both over their first 300 ms.
+fn sampled_gain(bank: &SampleBank, ins: usize, layer: u8, sr: f32) -> f32 {
     const WINDOW_S: f32 = 0.3;
     let inst = bank.instrument(ins);
-    let layer = bank.layer_for(ins, VEL);
-    let mut ratios: Vec<f32> = bank
-        .zones(ins)
-        .iter()
-        .filter(|z| z.layer == layer && (48.0..=72.0).contains(&z.root))
-        .filter_map(|z| {
-            let b = &bank.buffers[z.buffer];
-            let n = ((WINDOW_S * b.rate) as usize).max(1);
-            let m = n.min(b.data.len());
-            let rms =
-                (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * VEL;
-            (rms > 1e-6).then(|| synth::note_rms(inst.replaces, z.root, VEL, sr, WINDOW_S) / rms)
-        })
+    let lows = bank.layer_velocities(ins);
+    let lo = if layer == 0 {
+        0.0
+    } else {
+        lows[layer as usize]
+    };
+    let hi = lows.get(layer as usize + 1).copied().unwrap_or(1.0);
+    let vel = ((lo + hi) / 2.0).max(0.1);
+    let level = |z: &Zone| {
+        let b = &bank.buffers[z.buffer];
+        let n = ((WINDOW_S * b.rate) as usize).max(1);
+        let m = n.min(b.data.len());
+        let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * vel;
+        (rms > 1e-6).then(|| synth::note_rms(inst.replaces, z.root, vel, sr, WINDOW_S) / rms)
+    };
+    let in_layer = || bank.zones(ins).iter().filter(|z| z.layer == layer);
+    let mut ratios: Vec<f32> = in_layer()
+        .filter(|z| (48.0..=72.0).contains(&z.root))
+        .filter_map(level)
         .collect();
+    if ratios.is_empty() {
+        ratios = in_layer().filter_map(level).collect();
+    }
     if ratios.is_empty() {
         return 1.0;
     }
@@ -2171,20 +2201,28 @@ mod tests {
         test_keys(&mut bank, 8000.0);
         let mut e = Engine::new(44_100.0, 1, Mood::Focus);
         e.load_samples(bank);
-        // The zone at middle C's neighbour, soft layer at velocity 0.6:
-        // within a decibel of the synth over 300 ms (the median zone is
-        // exact; the others keep their own levels).
-        let z = *e
-            .bank
-            .zones(0)
-            .iter()
-            .find(|z| z.layer == 1 && z.root == 62.0)
-            .unwrap();
-        let b = &e.bank.buffers[z.buffer];
-        let n = (0.3 * b.rate) as usize;
-        let rms = (b.data[..n].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * 0.6;
-        let want = synth::note_rms(Inst::EPiano, 62.0, 0.6, 44_100.0, 0.3);
-        assert!((20.0 * (rms / want).log10()).abs() < 1.0, "{rms} vs {want}");
+        // Each layer at its middle velocity (layers from 0 and 0.5): the
+        // zone near middle C within a decibel of the synth over 300 ms (the
+        // median zone is exact; the others keep their own levels). The
+        // loud recordings are 8.5 dB louder than the soft ones, but both
+        // layers end up where the synth is at their velocity.
+        for (layer, vel) in [(0u8, 0.25f32), (1, 0.75)] {
+            let z = *e
+                .bank
+                .zones(0)
+                .iter()
+                .find(|z| z.layer == layer && z.root == 62.0)
+                .unwrap();
+            let b = &e.bank.buffers[z.buffer];
+            let n = (0.3 * b.rate) as usize;
+            let rms =
+                (b.data[..n].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * vel;
+            let want = synth::note_rms(Inst::EPiano, 62.0, vel, 44_100.0, 0.3);
+            assert!(
+                (20.0 * (rms / want).log10()).abs() < 1.0,
+                "layer {layer}: {rms} vs {want}"
+            );
+        }
     }
 
     #[test]

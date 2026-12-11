@@ -286,8 +286,9 @@ pub struct MoodParams {
     /// (when kits are loaded).
     pub kit_808: f32,
     /// Share of tracks on which an instrument with a sampled stand-in
-    /// (the e-piano: a Wurlitzer) plays the samples instead of the synth,
-    /// when they are loaded. The rest keep the synth, for variety.
+    /// (the e-piano: a Wurlitzer or an upright piano, one per track) plays
+    /// the samples instead of the synth, when they are loaded. The rest keep
+    /// the synth, for variety.
     pub sampled_keys: f32,
     pub hat_density: f32,
     pub melody_density: f32,

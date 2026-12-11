@@ -182,6 +182,36 @@ mod tests {
     }
 
     #[test]
+    fn the_default_instruments_cover_the_keyboard() {
+        let all = default_instruments();
+        let names: Vec<&str> = all.iter().map(|i| i.name.as_str()).collect();
+        assert_eq!(names, ["wurlitzer", "upright piano"]);
+        for ins in &all {
+            assert_eq!(ins.replaces, "e-piano");
+            assert_eq!(ins.layers.len(), 2, "{}: two layers", ins.name);
+            // Every key from A1 to C7 (the EP200's range) has a zone in every
+            // layer; lower notes use the nearest one.
+            for layer in 0..2 {
+                for key in 33..=96 {
+                    assert!(
+                        ins.zones
+                            .iter()
+                            .any(|z| z.layer == layer && z.lo <= key && key <= z.hi),
+                        "{}: key {key}, layer {layer}",
+                        ins.name
+                    );
+                }
+            }
+            for s in &ins.samples {
+                assert!(s.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+                assert!(s.iter().any(|x| x.abs() > 0.05), "{}: silent", ins.name);
+            }
+        }
+        // Budget: docs/PLAN.md S5 asks for 8 to 20 MB for every instrument.
+        assert!(KEYS.len() < 20 << 20, "{} bytes", KEYS.len());
+    }
+
+    #[test]
     fn rejects_bad_data() {
         let mut bad = example();
         bad.zones[0].sample = 7;

@@ -2,7 +2,8 @@
 //! source's SFZ mapping, fetch its recordings, treat them and write
 //! `crates/endless-lofi-assets/data/keys.lofikit`.
 //!
-//! Only the SFZ opcodes a plain multisample needs are read: `<group>` with
+//! The mapping comes from the source's SFZ file or, for sources without
+//! one, from a file-name pattern (`Pattern`). Only the SFZ opcodes a plain multisample needs are read: `<group>` with
 //! `lovel`; `<region>` with `lokey`, `hikey`, `pitch_keycenter`, `tune`,
 //! `volume` and `sample`; `default_path`; and `#define` substitution.
 
@@ -19,8 +20,9 @@ pub struct InstrumentSpec {
     pub source: String,
     /// The synthesized instrument it stands in for (`Inst::name`).
     pub replaces: String,
-    /// Path of the SFZ file in the source repository.
-    pub sfz: String,
+    /// Path of the SFZ file in the source repository; or else `pattern`.
+    pub sfz: Option<String>,
+    pub pattern: Option<Pattern>,
     /// Stored sample rate (Hz).
     pub rate: u32,
     /// Longest note kept (s); longer recordings are cut with a fade.
@@ -36,6 +38,72 @@ pub struct InstrumentSpec {
     /// softest kept layer also plays every velocity below it.
     #[serde(default)]
     pub layers: Vec<u8>,
+    /// Evens out recordings that are louder or softer than their
+    /// neighbours: each zone moves this fraction (0–1) of the way to a
+    /// straight line of level (first 300 ms) against key, fitted per
+    /// layer, so the register's slope stays. 0, the default, keeps the
+    /// source's levels.
+    #[serde(default)]
+    pub even: f64,
+}
+
+/// Recordings named by note and velocity layer, for sources without an SFZ
+/// file. Each recorded key plays up to halfway to its neighbours.
+#[derive(Deserialize)]
+pub struct Pattern {
+    /// Path in the source repository, with `{vl}` for the layer's tag and
+    /// `{note}` for the note's name (such as `C#3`).
+    pub path: String,
+    /// The layers' tags in file names, softest first.
+    pub vl: Vec<String>,
+    /// The lowest velocity (1–127) of each layer.
+    pub lovel: Vec<u8>,
+    /// The recorded MIDI keys to use.
+    pub keys: Vec<u8>,
+    /// Added to the octave of the standard name (C4 = 60) in file names:
+    /// −1 when middle C is called C3.
+    pub octave_offset: i32,
+}
+
+impl Pattern {
+    fn regions(&self) -> Result<Vec<Region>, String> {
+        if self.vl.len() != self.lovel.len() || self.keys.is_empty() {
+            return Err("a pattern needs one lovel per vl, and keys".into());
+        }
+        let mut keys = self.keys.clone();
+        keys.sort_unstable();
+        let mut out = Vec::new();
+        for (tag, &lovel) in self.vl.iter().zip(&self.lovel) {
+            for (i, &k) in keys.iter().enumerate() {
+                // Halfway to each neighbour; the ends reach the edges.
+                let lokey = if i == 0 { 0 } else { (keys[i - 1] + k) / 2 + 1 };
+                let hikey = keys.get(i + 1).map_or(127, |&n| (k + n) / 2);
+                out.push(Region {
+                    lovel,
+                    lokey,
+                    hikey,
+                    keycenter: k,
+                    tune: 0,
+                    volume: 0.0,
+                    sample: self
+                        .path
+                        .replace("{vl}", tag)
+                        .replace("{note}", &note_name(k, self.octave_offset)),
+                });
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// `C#3`-style name of a MIDI key, sharps only, its octave shifted by
+/// `offset` from the standard one (C4 = 60).
+pub fn note_name(key: u8, offset: i32) -> String {
+    const NAMES: [&str; 12] = [
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
+    ];
+    let octave = key as i32 / 12 - 1 + offset;
+    format!("{}{octave}", NAMES[key as usize % 12])
 }
 
 /// One `<region>` of an SFZ file.
@@ -165,19 +233,24 @@ fn opcodes(text: &str, out: &mut Vec<(String, String)>) {
 /// Build one instrument: its regions become zones, its recordings samples.
 pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Instrument, String> {
     let dir = cache.join(&source.id);
-    let sfz_file = fetch(&dir, &source.raw, &spec.sfz)?;
-    let text = std::fs::read_to_string(&sfz_file).map_err(|e| e.to_string())?;
-    let mut regions = parse_sfz(&text)?;
+    let (mut regions, base) = match (&spec.sfz, &spec.pattern) {
+        (Some(sfz), None) => {
+            let file = fetch(&dir, &source.raw, sfz)?;
+            let text = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
+            let base = sfz
+                .rsplit_once('/')
+                .map_or(String::new(), |(d, _)| format!("{d}/"));
+            (parse_sfz(&text)?, base)
+        }
+        (None, Some(p)) => (p.regions()?, String::new()),
+        _ => return Err(format!("{}: give either sfz or pattern", spec.name)),
+    };
     if !spec.layers.is_empty() {
         regions.retain(|r| spec.layers.contains(&r.lovel));
     }
     if regions.is_empty() {
-        return Err(format!("{}: no regions", spec.sfz));
+        return Err(format!("{}: no regions", spec.name));
     }
-    let base = spec
-        .sfz
-        .rsplit_once('/')
-        .map_or(String::new(), |(d, _)| format!("{d}/"));
 
     // Velocity layers: the distinct lowest velocities, softest first.
     let mut layers: Vec<u8> = regions.iter().map(|r| r.lovel).collect();
@@ -208,7 +281,7 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
         })
         .collect();
 
-    let zones = regions
+    let mut zones: Vec<Zone> = regions
         .iter()
         .map(|r| Zone {
             lo: r.lokey,
@@ -221,6 +294,16 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
             gain_db: r.volume as f32,
         })
         .collect();
+    if spec.even > 0.0 {
+        let rms_db = |z: &Zone| {
+            let x = &samples[z.sample as usize];
+            let n = ((0.3 * spec.rate as f64) as usize).min(x.len()).max(1);
+            let e: f64 = x[..n].iter().map(|&s| (s as f64).powi(2)).sum::<f64>() / n as f64;
+            10.0 * e.max(1e-12).log10() + z.gain_db as f64
+        };
+        let levels: Vec<f64> = zones.iter().map(rms_db).collect();
+        even_out(&mut zones, &levels, spec.even);
+    }
     let mut ins = Instrument {
         name: spec.name.clone(),
         replaces: spec.replaces.clone(),
@@ -232,6 +315,33 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
     };
     split_shared(&mut ins);
     Ok(ins)
+}
+
+/// Move each zone's gain `amount` of the way from its level to a least-
+/// squares line of level against root, fitted per layer.
+fn even_out(zones: &mut [Zone], levels: &[f64], amount: f64) {
+    let layers = zones.iter().map(|z| z.layer).max().map_or(0, |m| m + 1);
+    for layer in 0..layers {
+        let pts: Vec<(usize, f64, f64)> = zones
+            .iter()
+            .enumerate()
+            .filter(|(_, z)| z.layer == layer)
+            .map(|(i, z)| (i, z.root_cents as f64 / 100.0, levels[i]))
+            .collect();
+        if pts.len() < 3 {
+            continue;
+        }
+        let n = pts.len() as f64;
+        let mx = pts.iter().map(|p| p.1).sum::<f64>() / n;
+        let my = pts.iter().map(|p| p.2).sum::<f64>() / n;
+        let sxx: f64 = pts.iter().map(|p| (p.1 - mx).powi(2)).sum();
+        let sxy: f64 = pts.iter().map(|p| (p.1 - mx) * (p.2 - my)).sum();
+        let slope = if sxx > 0.0 { sxy / sxx } else { 0.0 };
+        for &(i, x, y) in &pts {
+            let fit = my + slope * (x - mx);
+            zones[i].gain_db += (amount * (fit - y)) as f32;
+        }
+    }
 }
 
 /// A zone's level is stored with its sample, so a recording that zones use
@@ -309,6 +419,57 @@ mod tests {
             (r[2].lovel, r[2].lokey, r[2].hikey, r[2].keycenter),
             (38, 60, 60, 60)
         );
+    }
+
+    #[test]
+    fn patterns_name_notes_and_split_the_keys() {
+        assert_eq!(note_name(21, 0), "A0");
+        assert_eq!(note_name(21, -1), "A-1");
+        assert_eq!(note_name(61, 0), "C#4");
+        let p = Pattern {
+            path: "S/P_vl{vl}_{note}.wav".into(),
+            vl: vec!["1".into(), "2".into()],
+            lovel: vec![1, 70],
+            keys: vec![45, 41, 49],
+            octave_offset: -1,
+        };
+        let r = p.regions().unwrap();
+        assert_eq!(r.len(), 6);
+        let k: Vec<(u8, u8, u8)> = r[..3]
+            .iter()
+            .map(|r| (r.lokey, r.keycenter, r.hikey))
+            .collect();
+        assert_eq!(k, [(0, 41, 43), (44, 45, 47), (48, 49, 127)]);
+        assert_eq!(r[0].sample, "S/P_vl1_F1.wav");
+        assert_eq!((r[3].lovel, r[3].sample.as_str()), (70, "S/P_vl2_F1.wav"));
+    }
+
+    #[test]
+    fn evening_out_keeps_the_slope_and_flattens_the_bumps() {
+        let z = |root: i32| Zone {
+            lo: 0,
+            hi: 0,
+            layer: 0,
+            sample: 0,
+            root_cents: root * 100,
+            gain_db: 0.0,
+        };
+        let mut zones = vec![z(40), z(50), z(60), z(70)];
+        // A slope of −1 dB per 10 keys, with the third zone 4 dB low.
+        let levels = [-10.0, -11.0, -16.0, -13.0];
+        even_out(&mut zones, &levels, 1.0);
+        let after: Vec<f64> = levels
+            .iter()
+            .zip(&zones)
+            .map(|(l, z)| l + z.gain_db as f64)
+            .collect();
+        // On a line now: equal steps.
+        let steps: Vec<f64> = after.windows(2).map(|w| w[1] - w[0]).collect();
+        assert!(
+            steps.iter().all(|s| (s - steps[0]).abs() < 1e-4),
+            "{steps:?}"
+        );
+        assert!(steps[0] < 0.0, "the slope stays");
     }
 
     #[test]

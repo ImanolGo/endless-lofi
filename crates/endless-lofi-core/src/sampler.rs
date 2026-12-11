@@ -121,7 +121,10 @@ impl SampleBank {
 
     /// Map keys `lo..=hi` of velocity `layer` of instrument `ins` to the
     /// recording `buffer`, which sounds at MIDI pitch `root` and plays at
-    /// `gain_db` relative to the instrument's other zones.
+    /// `gain_db` relative to the instrument's other zones. A recording that
+    /// other zones already use at another level or layer is copied, so that
+    /// every buffer has one level and one layer (`Engine::load_samples`
+    /// sets a gain per layer).
     #[allow(clippy::too_many_arguments)]
     pub fn add_zone(
         &mut self,
@@ -133,7 +136,25 @@ impl SampleBank {
         root: f32,
         gain_db: f32,
     ) {
-        self.buffers[buffer].gain = 10f32.powf(gain_db / 20.0);
+        let gain = 10f32.powf(gain_db / 20.0);
+        let users: Vec<(u8, f32)> = self
+            .instruments
+            .iter()
+            .flat_map(|i| &i.zones)
+            .filter(|z| z.buffer == buffer)
+            .map(|z| (z.layer, self.buffers[z.buffer].gain))
+            .collect();
+        let buffer = if users.iter().all(|&(l, g)| l == layer && g == gain) {
+            buffer
+        } else {
+            let copy = Buffer {
+                data: self.buffers[buffer].data.clone(),
+                ..self.buffers[buffer]
+            };
+            self.buffers.push(copy);
+            self.buffers.len() - 1
+        };
+        self.buffers[buffer].gain = gain;
         self.instruments[ins].zones.push(Zone {
             lo,
             hi,
@@ -156,6 +177,11 @@ impl SampleBank {
         &self.instruments[ins].zones
     }
 
+    /// The lowest velocity (0..1) of each layer of instrument `ins`.
+    pub fn layer_velocities(&self, ins: usize) -> &[f32] {
+        &self.instruments[ins].layers
+    }
+
     /// The velocity layer `vel` (0..1) plays on instrument `ins`.
     pub fn layer_for(&self, ins: usize, vel: f32) -> u8 {
         self.instruments[ins]
@@ -165,11 +191,21 @@ impl SampleBank {
             .unwrap_or(0) as u8
     }
 
-    /// The first instrument that stands in for `inst`, if any.
-    pub fn instrument_for(&self, inst: Inst) -> Option<usize> {
+    /// One of the instruments that stand in for `inst`, if any: the
+    /// `pick`-th of them, counting round. No allocation.
+    pub fn instrument_for(&self, inst: Inst, pick: u32) -> Option<usize> {
+        let fits = |i: &&SampledInst| i.replaces == inst && !i.zones.is_empty();
+        let n = self.instruments.iter().filter(fits).count();
+        if n == 0 {
+            return None;
+        }
+        let nth = pick as usize % n;
         self.instruments
             .iter()
-            .position(|i| i.replaces == inst && !i.zones.is_empty())
+            .enumerate()
+            .filter(|(_, i)| fits(i))
+            .nth(nth)
+            .map(|(k, _)| k)
     }
 
     /// The recording for `note` (MIDI, may be fractional) at `vel` (0..1)
@@ -265,8 +301,15 @@ mod tests {
         b.add_zone(i, 48, 59, 0, soft, 52.0, 0.0);
         b.add_zone(i, 48, 59, 1, hard, 53.5, -6.0);
         b.add_zone(i, 60, 72, 1, high, 66.0, 0.0);
-        assert_eq!(b.instrument_for(Inst::EPiano), Some(i));
-        assert_eq!(b.instrument_for(Inst::Vibes), None);
+        assert_eq!(b.instrument_for(Inst::EPiano, 0), Some(i));
+        assert_eq!(b.instrument_for(Inst::Vibes, 0), None);
+        // A second stand-in: picks alternate between the two.
+        let j = b.add_instrument("piano", Inst::EPiano, &[0.0], 0.1);
+        assert_eq!(b.instrument_for(Inst::EPiano, 0), Some(i), "no zones yet");
+        b.add_zone(j, 0, 127, 0, soft, 60.0, 0.0);
+        assert_eq!(b.instrument_for(Inst::EPiano, 0), Some(i));
+        assert_eq!(b.instrument_for(Inst::EPiano, 1), Some(j));
+        assert_eq!(b.instrument_for(Inst::EPiano, 7), Some(j));
         assert_eq!(b.pick_note(i, 50.0, 0.3), Some((soft, -2.0)));
         assert_eq!(b.pick_note(i, 50.0, 0.8), Some((hard, -3.5)));
         assert_eq!(b.pick_note(i, 70.0, 0.9), Some((high, 4.0)));
@@ -275,5 +318,14 @@ mod tests {
         // Below every zone: the nearest ones, then the layer's.
         assert_eq!(b.pick_note(i, 40.0, 0.2), Some((soft, -12.0)));
         assert!((b.buffers[hard].gain - 0.501).abs() < 0.001);
+        // Shared at another level: copied, and the first keeps its level.
+        let n = b.buffers.len();
+        b.add_zone(i, 73, 80, 1, high, 76.0, -6.0);
+        assert_eq!(b.buffers.len(), n + 1);
+        assert_eq!(b.buffers[high].gain, 1.0);
+        assert_eq!(b.pick_note(i, 76.0, 0.9).unwrap().0, n);
+        // Shared at the same level and layer: not copied.
+        b.add_zone(i, 81, 90, 1, n, 86.0, -6.0);
+        assert_eq!(b.buffers.len(), n + 1);
     }
 }

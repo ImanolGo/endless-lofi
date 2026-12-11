@@ -26,15 +26,21 @@ fn main() -> std::io::Result<()> {
     let mut engine = Engine::new(sr as f32, seed, mood);
     // The embedded drum kits and instruments. Set ENDLESS_LOFI_808=1 to
     // hear the synthesized voices instead (no samples at all), and
-    // ENDLESS_LOFI_KEYS=synth or sampled to force the e-piano one way on
-    // every track; the music is the same either way, for A/B.
+    // ENDLESS_LOFI_KEYS to force the e-piano one way on every track: synth,
+    // sampled (each track's pick), or an instrument's name (only that one
+    // loaded, such as "upright piano"). The music is the same every way,
+    // for A/B.
+    let keys = std::env::var("ENDLESS_LOFI_KEYS").ok();
     if std::env::var_os("ENDLESS_LOFI_808").is_none() {
-        engine.load_samples(bank());
+        let only = keys
+            .as_deref()
+            .filter(|k| !matches!(*k, "synth" | "sampled"));
+        engine.load_samples(bank(only));
     }
-    match std::env::var("ENDLESS_LOFI_KEYS").as_deref() {
-        Ok("synth") => engine.force_sampled(Some(false)),
-        Ok("sampled") => engine.force_sampled(Some(true)),
-        _ => {}
+    match keys.as_deref() {
+        None => {}
+        Some("synth") => engine.force_sampled(Some(false)),
+        Some(_) => engine.force_sampled(Some(true)),
     }
     let frames = sr * seconds;
     let mut w = BufWriter::new(File::create(&path)?);
@@ -143,8 +149,9 @@ fn main() -> std::io::Result<()> {
 }
 
 /// The embedded kits and instruments as a sample bank (as
-/// `endless_lofi_assets::bank` does with its `engine` feature).
-fn bank() -> SampleBank {
+/// `endless_lofi_assets::bank` does with its `engine` feature), with only
+/// the instrument named `only` if given.
+fn bank(only: Option<&str>) -> SampleBank {
     let mut bank = SampleBank::new();
     for kit in endless_lofi_assets::default_drums() {
         let k = bank.add_kit(&kit.name);
@@ -161,6 +168,9 @@ fn bank() -> SampleBank {
         }
     }
     for ins in endless_lofi_assets::default_instruments() {
+        if only.is_some_and(|n| n != ins.name) {
+            continue;
+        }
         let Some(replaces) = Inst::from_name(&ins.replaces) else {
             continue;
         };
