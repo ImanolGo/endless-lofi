@@ -61,7 +61,7 @@ Add these columns to `cargo xtask audit` in step T0, with the bands below. Bands
 | Side/mid, dB | −9 to −15 | −9 to −15 | −10 to −16 | −8 to −14 | −4 to −12 |
 | L/R correlation | 0.80–0.94 | 0.80–0.94 | 0.82–0.95 | 0.75–0.92 | 0.3–0.85 |
 | Side/mid below 200 Hz, dB | ≤ −20 | ≤ −20 | ≤ −20 | ≤ −20 | ≤ −20 |
-| Pump, dB | 3–5 | 3–5 | 2.5–4.5 | 2.5–4.5 | — |
+| Pump, dB (about ±1 dB, see RESEARCH2 reading 4) | 3–5 | 3–5 | 2.5–4.5 | 2.5–4.5 | — |
 | Spectral flux | ≥ 0.047 | ≥ 0.047 | ≥ 0.050 | ≥ 0.044 | ≥ 0.036 |
 | Noise floor under median, dB | 22–30 | 22–30 | 24–34 | 22–30 | 28–36 |
 | 4 kHz octave, dB | −24 to −28 | −22 to −26 | −21 to −25 | −25 to −30 | −30 to −40 |
@@ -84,7 +84,7 @@ Steps are grouped by kind here; the order to do them in is section 6.
 ### T. Tools (no sound change)
 
 **T0. Audit and variety report.**
-- Port the new metrics from `tools/analysis/deep.py` into `xtask/src/audit.rs`: side/mid overall, in 200 Hz–2 kHz and above 2 kHz; L/R correlation; pump (from the music stem and the engine's own beat clock, which is exact); spectral flux; noise floor (2nd percentile of 46 ms frames under the median); octave bands 31.5 Hz to 16 kHz; slope 100 Hz–5 kHz.
+- Port the new metrics from `tools/analysis/deep.py` into `xtask/src/audit.rs`: side/mid overall, in 200 Hz–2 kHz and above 2 kHz; L/R correlation; pump (the mix's harmonic part, separated as deep.py does, on the engine's own beat clock, which is exact); spectral flux; noise floor (2nd percentile of 46 ms frames under the median); octave bands 31.5 Hz to 16 kHz; slope 100 Hz–5 kHz.
 - Print each against its band from section 4 and mark what is outside. Extend `xtask/tests/mix.rs` with the bands only as each step lands (a failing target is not a failing test until its step is merged).
 - `cargo xtask variety [minutes] [seed]`: play N minutes of each mood without rendering audio if possible (advance the composer only), and print the share of each instrument per role, kits, grooves, progressions, forms, hook forms, keys and tempos, the longest run of any repeated value, and the smallest gap between two identical (progression, groove, lead) triples.
 - Record today's numbers in the PR as the round-2 baseline.
@@ -279,34 +279,34 @@ None of these change the sound. Follow the web workflow in AGENTS.md (try it in 
 
 Sound steps go one at a time, each waiting for the owner's ears. Screen and tool steps can proceed while a sound PR waits.
 
-| # | Step | Sound change | Depends on | Why here |
-|---|---|---|---|---|
-| 1 | T0 audit columns, variety report | no | | Everything after is measured with it |
-| 2 | M1 dark keys, shaped noise | yes | 1 | The largest measured gap; mostly filters |
-| 3 | P1 played chords and phrases | yes | | The largest "MIDI" tell; small code |
-| 4 | M2 width | yes | 1 | The second measured gap |
-| 5 | M3 glue and breathing noise | yes | 2 | Needs the noise moved first |
-| 6 | V1 pools and memory | yes | 1 | Stops "the same every time" before adding more |
-| 7 | C1 a hook that develops | yes | | The owner's main musical wish |
-| 8 | C3 forms | yes | | One form is audible within three tracks |
-| 9 | C2 counter-voices | yes | 7 | Builds on the developed hook |
-| 10 | C5 sleep as its own music | yes | 2, 13 | Sleep is the furthest from its references |
-| 11 | M4 tape and vinyl | yes | 5 | Character, after balance |
-| 12 | P2 articulation | yes | 3 | Detail on top of P1 |
-| 13 | M5 space | yes | 4 | Reverb and echo |
-| 14 | I1 modal mallets, pickup e-piano | yes | 2 | New timbres, A/B each |
-| 15 | I2 pads | yes | 4 | Needs the chorus |
-| 16 | C4 harmony colour, C6 layers and chops | yes | 7 | Colour and events |
-| 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR |
-| 18 | I4 recorded textures | yes | 17 | With the scenes that show them |
-| 19 | V2 session shape | yes | 6 | Hours, not tracks |
-| 20 | L1 sound-matched presets | yes | 14 | Variety inside each voice |
-| 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B |
-| a | U1 renderer | no | | Start any time |
-| b | U2 the room, alive | no | a | |
-| c | U3 zen mode and keys | no | | Independent of the renderer |
-| d | U4–U6 scenes, scene picker | no | a | One scene per PR |
-| e | U7 companion, events, cassette label | no | b | |
+| # | Step | Sound change | Depends on | Why here | Status |
+|---|---|---|---|---|---|
+| 1 | T0 audit columns, variety report | no | | Everything after is measured with it | done (#49) |
+| 2 | M1 dark keys, shaped noise | yes | 1 | The largest measured gap; mostly filters | |
+| 3 | P1 played chords and phrases | yes | | The largest "MIDI" tell; small code | |
+| 4 | M2 width | yes | 1 | The second measured gap | |
+| 5 | M3 glue and breathing noise | yes | 2 | Needs the noise moved first | |
+| 6 | V1 pools and memory | yes | 1 | Stops "the same every time" before adding more | |
+| 7 | C1 a hook that develops | yes | | The owner's main musical wish | |
+| 8 | C3 forms | yes | | One form is audible within three tracks | |
+| 9 | C2 counter-voices | yes | 7 | Builds on the developed hook | |
+| 10 | C5 sleep as its own music | yes | 2, 13 | Sleep is the furthest from its references | |
+| 11 | M4 tape and vinyl | yes | 5 | Character, after balance | |
+| 12 | P2 articulation | yes | 3 | Detail on top of P1 | |
+| 13 | M5 space | yes | 4 | Reverb and echo | |
+| 14 | I1 modal mallets, pickup e-piano | yes | 2 | New timbres, A/B each | |
+| 15 | I2 pads | yes | 4 | Needs the chorus | |
+| 16 | C4 harmony colour, C6 layers and chops | yes | 7 | Colour and events | |
+| 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR | |
+| 18 | I4 recorded textures | yes | 17 | With the scenes that show them | |
+| 19 | V2 session shape | yes | 6 | Hours, not tracks | |
+| 20 | L1 sound-matched presets | yes | 14 | Variety inside each voice | |
+| 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B | |
+| a | U1 renderer | no | | Start any time | |
+| b | U2 the room, alive | no | a | | |
+| c | U3 zen mode and keys | no | | Independent of the renderer | |
+| d | U4–U6 scenes, scene picker | no | a | One scene per PR | |
+| e | U7 companion, events, cassette label | no | b | | |
 
 After steps 2 to 9 the owner should hear the difference this round is about. If the first listening pass after step 5 says the music is now pleasant but samey, do 6 to 8 before anything else; if it says it still sounds synthetic, bring 14 and 17 forward.
 

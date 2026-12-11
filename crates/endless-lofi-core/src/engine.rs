@@ -743,6 +743,41 @@ impl Engine {
         }
     }
 
+    /// Where the beat heard at the output is now: 0 on the beat, rising to
+    /// 1 just before the next. Notes sound `LOOKAHEAD_MS` after their step,
+    /// and the buses wait for the wow line's centre delay, so the clock is
+    /// shifted back by both. For measuring (`cargo xtask audit`'s pump).
+    pub fn beat_phase(&self) -> f32 {
+        let step_len = self.step_samples();
+        // The step that fired last, and how far into it we are.
+        let fired = (self.step + STEPS_PER_BAR - 1) % 4;
+        let into = 1.0 - self.samples_to_step / step_len;
+        let beat = (fired as f64 + into) / 4.0;
+        let latency_s = (LOOKAHEAD_MS + WowFlutter::CENTRE_MS) as f64 * 0.001;
+        let behind = latency_s * self.track.bpm as f64 / 60.0;
+        (beat - behind).rem_euclid(1.0) as f32
+    }
+
+    /// Advance the conductor and composers by `frames` without
+    /// synthesizing anything: every decision (tracks, sections, notes and
+    /// the random draws behind them) happens as it would in `render`, so
+    /// `status` afterwards is what it would be, but no sound is made and
+    /// the textures stand still. Much faster than rendering; for tools
+    /// that study what is composed over hours (`cargo xtask variety`).
+    /// Not for the audio thread: the voices it starts are dropped.
+    pub fn advance(&mut self, frames: u64) {
+        for _ in 0..frames {
+            self.samples_to_step -= 1.0;
+            if self.samples_to_step <= 0.0 {
+                self.on_step();
+                self.samples_to_step += self.step_samples();
+                self.voices.clear();
+            }
+            self.frames_played += 1;
+            self.track_frames += 1;
+        }
+    }
+
     /// The progression of the current section.
     fn progression(&self) -> &'static Progression {
         &PROGRESSIONS[self.harmony().progression]
@@ -1999,6 +2034,54 @@ mod tests {
             assert!(peak > 0.01, "{mood:?} is silent");
             assert!(peak <= 1.0);
         }
+    }
+
+    #[test]
+    fn advancing_composes_what_rendering_would() {
+        let sr = 4_000.0;
+        for mood in [Mood::Focus, Mood::Sleep] {
+            let mut played = Engine::new(sr, 3, mood);
+            let mut composed = Engine::new(sr, 3, mood);
+            let mut buf = vec![0.0f32; 2 * 1000];
+            // Over 400 s: about three tracks.
+            for _ in 0..1600 {
+                played.render(&mut buf);
+                composed.advance(1000);
+                let (p, c) = (played.status(), composed.status());
+                assert_eq!(
+                    (p.track, p.bar, p.section, p.key, p.bpm, p.progression),
+                    (c.track, c.bar, c.section, c.key, c.bpm, c.progression)
+                );
+                assert_eq!(
+                    (p.instruments, p.melody, p.drums),
+                    (c.instruments, c.melody, c.drums)
+                );
+                assert_eq!(played.beat_phase(), composed.beat_phase());
+            }
+            assert!(played.status().track >= 3);
+            // The random stream is in the same place.
+            assert_eq!(played.rng.f32(), composed.rng.f32());
+        }
+    }
+
+    #[test]
+    fn the_beat_phase_wraps_once_per_beat() {
+        let mut e = Engine::new(8_000.0, 1, Mood::Work);
+        let mut buf = [0.0f32; 2];
+        let (mut wraps, mut last) = (0, e.beat_phase());
+        let frames = 8_000 * 30;
+        for _ in 0..frames {
+            e.render(&mut buf);
+            let p = e.beat_phase();
+            assert!((0.0..1.0).contains(&p));
+            if p < last - 0.5 {
+                wraps += 1;
+            }
+            last = p;
+        }
+        // 30 s of the first track at its tempo.
+        let beats = 30.0 * e.status().bpm / 60.0;
+        assert!((wraps as f32 - beats).abs() <= 1.0, "{wraps} vs {beats}");
     }
 
     #[test]

@@ -2,7 +2,10 @@
 //!
 //! - `cargo xtask loudness [seconds] [seed]`: EBU R 128 loudness of every mood.
 //! - `cargo xtask audit [seconds] [seed]`: the mix measurements of
-//!   docs/RESEARCH.md for every mood.
+//!   docs/RESEARCH.md for every mood, and the round-2 scorecard against the
+//!   target bands of docs/PLAN2.md section 4.
+//! - `cargo xtask variety [minutes] [seed]`: what a long session of each
+//!   mood is made of (instruments, grooves, progressions, forms, keys...).
 //! - `cargo xtask assets`: build the embedded drum kits from
 //!   assets/manifest.toml.
 //! - `cargo xtask groove`: the groove templates from the Groove MIDI
@@ -13,11 +16,12 @@
 //!   `cargo xtask web serve [port]` builds it and serves it on localhost.
 
 use endless_lofi_core::Mood;
-use xtask::audit::{audit, Audit};
+use xtask::audit::{audit, checks, Audit};
 use xtask::{measure, target, CEILING_DBTP, TOLERANCE_LU};
 
 const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask audit    [seconds = 600] [seed = 1]
+       cargo xtask variety  [minutes = 90] [seed = 1]
        cargo xtask assets
        cargo xtask groove
        cargo xtask android [install]
@@ -31,6 +35,10 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("loudness") => loudness(seconds, seed),
         Some("audit") => audit_all(seconds, seed),
+        Some("variety") => {
+            let minutes = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(90.0);
+            variety(minutes, seed);
+        }
         Some("assets") => {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
             if let Err(e) = xtask::kits::build(&root) {
@@ -74,7 +82,7 @@ fn audit_all(seconds: f32, seed: u64) {
     println!(
         "mood        LUFS  dBTP  drums/music  crest  env p95/p50  level std  side/mid<200  roll-off 99%  centroid  loop corr"
     );
-    for (mood, a) in results {
+    for &(mood, a) in &results {
         let drums = a
             .drums_to_music
             .map_or("—".into(), |d| format!("{d:+.1} dB"));
@@ -95,6 +103,74 @@ fn audit_all(seconds: f32, seed: u64) {
             a.centroid,
             loop_corr
         );
+    }
+    scorecard(&results);
+}
+
+/// The round-2 scorecard: every metric per mood against its target band
+/// (docs/PLAN2.md section 4). A value outside its band is marked "low" or
+/// "high"; the band is on the line under it.
+fn scorecard(results: &[(Mood, Audit)]) {
+    let rows: Vec<_> = results.iter().map(|(m, a)| checks(*m, a)).collect();
+    let outside = rows
+        .iter()
+        .flatten()
+        .filter(|c| matches!((c.value, c.band), (Some(v), Some(b)) if b.place(v) != 0))
+        .count();
+    println!();
+    println!("Targets (docs/PLAN2.md section 4): {outside} values outside their band.");
+    print!("{:<24}", "metric");
+    for (mood, _) in results {
+        print!("{:>18}", mood.name());
+    }
+    println!();
+    for i in 0..rows[0].len() {
+        let name = rows[0][i].name;
+        print!("{name:<24}");
+        for r in &rows {
+            let c = &r[i];
+            let cell = match c.value {
+                None => "—".to_string(),
+                Some(v) => {
+                    let mark = match c.band.map(|b| b.place(v)) {
+                        Some(-1) => " low",
+                        Some(1) => " high",
+                        _ => "",
+                    };
+                    format!("{v:.*}{mark}", c.digits)
+                }
+            };
+            print!("{cell:>18}");
+        }
+        println!();
+        if rows.iter().any(|r| r[i].band.is_some()) {
+            print!("{:<24}", "");
+            for r in &rows {
+                let band = r[i].band.map_or("".into(), |b| b.text(r[i].digits));
+                print!("{:>18}", band);
+            }
+            println!();
+        }
+    }
+}
+
+/// `cargo xtask variety`: every mood in parallel, one report each.
+fn variety(minutes: f32, seed: u64) {
+    let reports: Vec<String> = std::thread::scope(|s| {
+        let handles: Vec<_> = Mood::ALL
+            .iter()
+            .map(|&mood| {
+                s.spawn(move || {
+                    let tracks = xtask::variety::tracks(mood, seed, minutes);
+                    xtask::variety::report(mood, minutes, &tracks)
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    println!("{minutes} min per mood, seed {seed}. \"!\": one instrument over 25% of a role.");
+    for r in reports {
+        println!("\n{r}");
     }
 }
 

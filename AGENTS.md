@@ -26,7 +26,8 @@ cargo fmt --all                                  # format (CI enforces)
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --release                 # tests render audio, so use release
 cargo run --release --example render_wav -- focus 60 out.wav [seed]
-cargo xtask audit [seconds] [seed]              # mix measurements per mood (docs/RESEARCH.md)
+cargo xtask audit [seconds] [seed]              # mix measurements per mood, against the targets of docs/PLAN2.md
+cargo xtask variety [minutes] [seed]            # what a long session is made of (instruments, grooves, forms...)
 cargo xtask assets                               # rebuild the drum kits from assets/manifest.toml
 cargo xtask groove                               # rebuild the groove templates (groove_table.rs)
 cargo run --release -p endless-lofi-desktop -- relax
@@ -54,7 +55,7 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 ## Workflow
 
 - One PR per step, on its own branch, with a Conventional Commit title. Merge with `gh pr merge N --squash --delete-branch`.
-- In the same PR, update what the change makes true: the checkbox in `docs/ROADMAP.md`, the status column of the order-of-work table in `docs/PLAN.md`, and the docs that describe the changed code (the code map below, ARCHITECTURE, MOODS, SOUND, REFERENCES, CREDITS).
+- In the same PR, update what the change makes true: the checkbox in `docs/ROADMAP.md`, the status column of the order-of-work table in `docs/PLAN2.md`, and the docs that describe the changed code (the code map below, ARCHITECTURE, MOODS, SOUND, REFERENCES, CREDITS).
 - **Sound PRs** (composition, synthesis, mix, samples) follow rule 6 and wait for the owner:
   1. Render before and after with `render_wav`, seed 1, 180 s per mood, into `listening/<topic>/<mood>-seed1-{before,after}.wav` with the printed notes in a `.txt` next to each. `listening/` is gitignored; never commit it.
   2. Put `cargo xtask audit` before and after in the PR body (600 s, seed 1; average a few seeds when one seed is noisy), and say what to listen for.
@@ -96,7 +97,7 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 | `tools/analysis` | Python scripts behind `docs/RESEARCH.md` and `docs/RESEARCH2.md` (development only): `measure.py` and `repeat.py` (round 1), `deep.py` (one file to JSON: octave bands, width per band, noise floor, flux, pump) and `summarize.py` (medians per group) |
 | `tools/demo` | `make_demo.py` (with `record.mjs`) makes the README's demo, `docs/media/demo.mp4` and `demo.gif`: the web app recorded in headless Chromium, with the engine's render of the same mood and seed as the sound. Remake it when the sound changes audibly |
 | `tools/icon.py` | Draws the icon (a loop of tape as an infinity sign) from one description: the web app's SVG, favicon, PNGs, maskable and monochrome icons, and the Android launcher icon |
-| `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask assets` (`src/kits.rs`: downloads, treats and packs the drum kits); `cargo xtask groove` (`src/groove.rs`: the groove templates from the Groove MIDI Dataset); `cargo xtask web` (`src/web.rs`: builds both wasm modules, runs wasm-bindgen, writes the site and its service worker list; `serve` for local testing); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
+| `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask assets` (`src/kits.rs`: downloads, treats and packs the drum kits); `cargo xtask groove` (`src/groove.rs`: the groove templates from the Groove MIDI Dataset); `cargo xtask web` (`src/web.rs`: builds both wasm modules, runs wasm-bindgen, writes the site and its service worker list; `serve` for local testing); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, width overall and per band, L/R correlation, pump on `Engine::beat_phase`, flux, noise floor, octave bands, slope, roll-off, loop self-similarity; `checks` holds the target bands of PLAN2.md section 4); `cargo xtask variety` (`src/variety.rs`: shares, runs and repeats over a long session, composed with `Engine::advance` without sound) |
 
 ## Conventions
 
