@@ -22,6 +22,7 @@ pub mod melody;
 pub mod mood;
 pub mod rng;
 pub mod sampler;
+pub mod song;
 pub mod synth;
 pub mod theory;
 pub mod voicing;

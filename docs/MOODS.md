@@ -2,17 +2,17 @@
 
 These are design heuristics, not clinical claims. Source of truth in code: `crates/endless-lofi-core/src/mood.rs`.
 
-| Mood | Tempo (BPM) | Swing | Master LPF | Drums | Melody density | Chord rate | Pad | Progressions | Comping | Counter-melody | Solo |
-|---|---|---|---|---|---|---|---|---|---|---|---|
-| focus | 70–85 | 0.55–0.60 | 6.5–9 kHz | yes | low (0.30) | as written (⅔), slow (⅓) | light | 19 of 29 | held, charleston, broken, half notes, quarter arp | 50% of tracks | 30% of tracks |
-| work | 80–92 | 0.54–0.60 | 8–11 kHz | yes | medium (0.45) | as written | very light | 17 of 29 | charleston, push, broken, 8th arp, off-beat stabs | 60% | 35% |
-| energize | 90–106 | 0.52–0.57 | 10–14 kHz | busier hats | higher (0.55) | as written | none | 13 of 29 | charleston, push, 8th arp, off-beat stabs | 70% | 50% |
-| relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% | 30% |
-| sleep | 55–65 | 0.50–0.55 | 3–4.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% | never |
+| Mood | Tempo (BPM) | Swing | Master LPF | Drums | Melody density | Chord rate | Pad | Progressions | Comping | Counter-melody |
+|---|---|---|---|---|---|---|---|---|---|---|
+| focus | 70–85 | 0.55–0.60 | 6.5–9 kHz | yes | low (0.30) | as written (⅔), slow (⅓) | light | 19 of 29 | held, charleston, broken, half notes, quarter arp | 50% of tracks |
+| work | 80–92 | 0.54–0.60 | 8–11 kHz | yes | medium (0.45) | as written | very light | 17 of 29 | charleston, push, broken, 8th arp, off-beat stabs | 60% |
+| energize | 90–106 | 0.52–0.57 | 10–14 kHz | busier hats | higher (0.55) | as written | none | 13 of 29 | charleston, push, 8th arp, off-beat stabs | 70% |
+| relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
+| sleep | 55–65 | 0.50–0.55 | 3–4.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −2.3 dB, work −2.6, energize −3.4, relax −2.4, sleep −5.4 (with the sampled drum kits loaded). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −1.9 dB, work −2.4, energize −3.5, relax −2.0, sleep −4.3 (with the sampled drum kits loaded). See docs/SOUND.md and `cargo xtask loudness`.
 
-Progressions come from the library in `theory.rs` (29, each tagged with the moods that may use it): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, and 8-bar forms. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length. Section B switches to a contrasting progression half of the time. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before sections A', B and A'' becomes the dominant of the chord that starts them.
+Progressions come from the library in `theory.rs` (29, each tagged with the moods that may use it): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, and 8-bar forms. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length (4-bar progressions only, so a loop never passes 8 bars). A track loops its progression (4 or 8 bars); the occasional B section (30% of tracks) plays a contrasting one. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before each new section becomes the dominant of the chord that starts it.
 
 The keys voice chords in one style per track, and every chord takes the inversion and octave that moves least from the one before (voice leading). Pads always use the open spread voicing. Rootless voicings fall back to drop 2 while the bass is out.
 
@@ -44,7 +44,7 @@ Drums come from the groove library in `drums.rs`. Each track picks a groove tagg
 | relax | lazy, half-time, rim shuffle, sparse, bossa, shaker groove |
 | sleep | (no drums) |
 
-Melody density sets how many notes the track's motif has (about density × 13 per bar: 1–2 in sleep, 6–7 in energize). On its own the lead rests in some bars more often in calm moods; with a counter-melody playing, two thirds of phrases use a form with rests, so the counter can answer. A solo takes over section B or the last section: the counter steps aside and the lead plays for 8 bars.
+Melody density sets how many notes each bar of the track's hook has (about density × 13, at most 4: 1–2 in sleep, 3–4 in focus, 4 in work and energize). The hook is written once per track and repeats as written. Without a counter-melody, calm moods more often pick a hook form with rests; a track with a counter-melody (the chance in the table) does so two times in three, and the counter's answers are written into those rests.
 
 Each track also picks an ensemble from the mood's instrument pools (`keys`, `leads`, `pads`, `basses` in `mood.rs`). The counter-melody comes from the lead pool but never repeats the lead instrument:
 
@@ -62,15 +62,15 @@ Listeners can override any texture with `Engine::set_texture` (0 = off, up to 1.
 
 | Mood | Rain | Tape hiss | Room tone |
 |---|---|---|---|
-| focus | 35% | 60% | 50% |
-| work | 20% | 50% | 40% |
-| energize | 10% | 40% | 20% |
-| relax | 60% | 50% | 60% |
-| sleep | 70% | 30% | 70% |
+| focus | 35% | 60% |
+| work | 20% | 50% |
+| energize | 10% | 40% |
+| relax | 60% | 50% |
+| sleep | 70% | 30% |
 
 Muted guitar can't hold a chord for a bar, so a track that uses it for keys always gets a rhythmic comping style.
 
-Every track also picks an arrangement template (`arrange.rs`) that decides which layers play in each 4-bar phrase. The mood filters it: no drums in sleep, no pad in energize, and the pad stays on throughout sleep.
+Every track arranges its loop into sections (`song.rs`): a 4-bar intro (keys or the hook alone, filtered, fading in over the noise bed), the groove, the hook, an occasional B section, a breakdown without drums or bass, the return and a 4-bar outro that filters and fades out. Tracks last 130–170 s, shorter or longer by a loop at a time to fit the tempo. The mood filters the layers: no drums in sleep, no pad in energize, and the pad stays on throughout sleep.
 
 ## Principles
 

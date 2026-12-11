@@ -13,12 +13,12 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Desktop terminal player (cpal) and WAV renderer
 
 **Arrangement** (from the listening feedback in issue #2):
-- [x] Layers enter and leave per 4-bar phrase: arrangement templates (slow build, beat first, late lead, straight, duet) adapted to the mood
+- [x] Layers enter and leave per 4-bar phrase: arrangement templates (slow build, beat first, late lead, straight, duet) adapted to the mood (replaced by the song form in S4)
 - [x] Comping styles for the keys: held, charleston, push, broken, half notes, 8th/quarter arpeggios, off-beat stabs
 - [x] Counter-melody layer on the other melodic voice, answering the lead's rests
 - [x] More instruments and several sounds per instrument: vibraphone, bells, organ, muted guitar, harp, flute, string pad, sub and pluck basses; an ensemble per track from per-mood pools
 - [x] Texture layers: rain, tape hiss, room tone (synthesized; CC0 samples later)
-- [x] Solo sections where the lead gets more space: 8 bars of runs and motif quotes that build and settle
+- [x] Solo sections where the lead gets more space: 8 bars of runs and motif quotes that build and settle (removed in S4: the hook repeats instead)
 - [x] Bigger progression library (29: secondary dominants, tritone subs, borrowed chords, passing diminished, 8-bar forms) tagged by mood, with half-bar and two-bar chords, a slow harmonic rhythm per track, a contrasting progression in section B, and per-track reharmonisation (tritone subs, approach chords)
 - [x] Melodies follow altered chords (chord scales)
 
@@ -44,6 +44,7 @@ Sound quality is a track that runs through every phase. The details for each ite
 - [x] Mix and dynamics (docs/PLAN.md S1): drum, bass and music buses saturated separately (drums hardest); kick sidechain on keys, pad and bass (4–8 dB, 150–250 ms, per track) timed to the hit; slow 2:1 bus compressor with a 150 Hz detector high-pass; lows mono below 150 Hz; band-limited reverb send with 0.4–0.8 s decay on moods with drums; wow on the keys only; lookahead peak limiter instead of the output `tanh`
 - [x] Groove (docs/PLAN.md S2, first half): per-track `Feel` with the kick on the grid, hats swung 54–62% with their own offset, snare and rim a fixed 10–25 ms late (sometimes 5–12 ms early), bass a few ms behind the kick, ±2 ms jitter; hat accents on the beat with off-beats at 40–60%; pitched jitter centred instead of always late. Templates from the Groove MIDI Dataset come later (PLAN order of work, #12)
 - [x] Sampler and drum kits (docs/PLAN.md S3): `SampleBank` in the core (velocity layers, round robins, level-matched to the synth voices); `endless-lofi-assets` with three embedded CC0 kits from Karoryfer (1.25 MB); `cargo xtask assets` with the lo-fi treatment; the 808 kit stays for energize and A/B
+- [x] Loop-first composer (docs/PLAN.md S4): one 4- or 8-bar loop per track (chords, bass, a two-bar groove with its chance hits fixed, and a hook written once to fixed pitches, with the counter's answers in its rests), arranged as intro → groove → hook → (B) → breakdown → return → outro over 130–170 s; fades and filter moves on the intro and outro; fills, one-beat drops or filter dips at section ends
 - [ ] Listening pass on every mood; tune levels and timbres
 
 **Exit criterion:** 30 minutes of any mood that friends would leave on while working.

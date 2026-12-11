@@ -25,16 +25,20 @@
 ┌────────────────────────▼─────────────────────────────────────────────┐
 │ endless-lofi-core                                                    │
 │                                                                      │
-│ CONDUCTOR   mood → parameter ranges · track lifecycle                │
-│             sections A A' B A'' · transitions · no-repeat memory     │
-│ ARRANGER    layers per 4-bar phrase (template → mood filter)         │
+│ CONDUCTOR   mood → parameter ranges · track lifecycle (2–3 min)      │
+│             one 4- or 8-bar loop per track, in sections: intro ·     │
+│             groove · hook · (B) · breakdown · return · outro         │
+│ ARRANGER    layers per section (song.rs → mood filter) · fades and   │
+│             filter moves · fills, drops, filter dips at section ends │
 │             comping style per section · voicing style per track      │
 │      │                                                               │
-│ COMPOSERS   harmony per half bar: progression library, section B,    │
-│             harmonic rhythm, tritone subs, approach chords (→ ML)    │
-│             melody (motifs developed through phrase forms; solos)    │
-│             counter-melody (answers the lead, or plays chord tones)  │
-│             bass (patterns, walk-ups) · drums (grooves, fills)       │
+│ COMPOSERS   harmony: the loop's chords (progression library, B       │
+│             progression, harmonic rhythm, tritone subs, approach     │
+│             chords into sections) (→ ML)                             │
+│             hook: a motif through a phrase form, written once to     │
+│             fixed pitches · counter-melody: answers in its rests     │
+│             bass (patterns, walk-ups) · drums (a two-bar groove,     │
+│             fixed per track, and fills)                              │
 │      │                                                               │
 │ PERFORMER   per-track drum feel (hat swing, snare and bass offsets,  │
 │             accent shape) · swing and centred jitter on keys · strum │
@@ -57,11 +61,11 @@ Today, composing happens inside the audio callback, one 16th step at a time. Tha
 | Level | Length | What changes |
 |---|---|---|
 | Note | ms | drums and bass: a fixed offset per instrument per track (`drums::Feel`) with ±2 ms jitter; keys and melody: swing on odd 16ths and jitter of ±1.5–5 ms centred on the grid; strum. Everything is scheduled 30 ms behind its step so parts can sit ahead of it |
-| Bar | 1 bar | the lead plays the motif, a variation of it (sequence, inversion, fragment, new tail, displacement, ornaments, cadence) or rests while the counter-melody answers |
-| Phrase | 4 bars | phrase form of the melody; layers enter or leave (keys, bass, kick, snare, hats, pad, lead, counter-melody) |
-| Section | 8 bars | section B gets its own motif; new counter-melody rhythm; a solo section in some tracks; a snare fill at half of the section ends; bass walk-ups into some sections; section B may switch comping style and drum groove |
-| Track | 32 bars (≈1.5–2.5 min) | key (usually ±4th/5th), tempo, progression (and one for section B), harmonic rhythm, reharmonisation, textures (rain, tape hiss, room tone; usually carried over, faded over ~4 s), ensemble (keys, lead, counter, pad, bass) with per-track timbre variation, melody motif, drum groove, bass pattern and approach style, arrangement template, comping style, voicing style, wow, reverb, crackle |
-| Transition | last bar | drums and melody drop, filter closes to ~900 Hz, then opens on the new track |
+| Bar | 1 bar | the hook plays its bar of the loop: the motif or a variation of it (sequence, inversion, fragment, new tail, displacement, ornaments, cadence), or a rest where the counter-melody answers. Fixed per track |
+| Loop | 4 or 8 bars | chords, bass line, the two-bar groove and the hook, written once per track; every section starts it afresh |
+| Section | 4–32 bars | layers enter or leave (keys, bass, kick, snare, hats, pad, lead, counter-melody); the hook may play an octave away in the breakdown and closes the return with a variant; the last bar marks the boundary with a fill, a one-beat drop or a filter dip; bass walk-ups into some sections; the B section switches progression and may switch comping, groove and bass pattern |
+| Track | 130–170 s (36–60 bars) | key (usually ±4th/5th), tempo, progression (and one for the B section), harmonic rhythm, reharmonisation, the form (`song.rs`), textures (rain, tape hiss, room tone; usually carried over, faded over ~4 s), ensemble (keys, lead, counter, pad, bass) with per-track timbre variation, the hook and its answers, drum groove and which of its chance hits play, bass pattern and approach style, comping style, voicing style, wow, reverb, crackle |
+| Transition | outro and intro | the outro's music fades to −10 dB as the filter closes; in its last bar drums and melody drop and the filter reaches ~900 Hz; the next track's intro fades in from −8 dB, filtered, and opens up over its last bar. The textures keep playing throughout |
 | Session | hours | (planned) slow style-vector drift and a longer no-repeat memory |
 
 ## Platform shells
