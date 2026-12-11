@@ -53,7 +53,7 @@ Not yet, and not the model in `docs/ML.md`.
 - **The planned dataset is a licensing problem.** Hooktheory data is CC BY-NC-SA at best with unsettled terms. Lakh MIDI contains copyrighted transcriptions.
 - **Where data does help, a table is enough:**
   1. *Groove.* The Groove MIDI Dataset (CC BY 4.0) has human drum performances with microtiming and velocity. Extract per-instrument offset and velocity templates for the hip-hop and soul grooves at 60 to 100 bpm, and embed them as `const` tables. Biggest expected gain of any data-driven step.
-  2. *Harmony.* Chordonomicon (MIT, 666k songs) gives chord-transition counts. Filter for jazz, soul and R&B, and use them to weight or extend `theory::PROGRESSIONS`.
+  2. *Harmony.* Chordonomicon (666k songs) gives chord-transition counts that could weight or extend `theory::PROGRESSIONS`. Dropped: its data on Hugging Face is CC BY-NC 4.0 (checked 2026-12-11; an earlier note said MIT, from an unrelated repository; the authors' GitHub repository is Apache-2.0 but holds only code), so it can't be used (decision 4).
   3. *Later, optional:* a 1 to 5M-parameter GrooVAE-style humaniser trains on the GTX 1650 in under a day and can run from a hand-written forward pass. Only worth it if the tables are not enough.
 - **Melody stays rule-based.** Small models meander; a motif repeated with one change is what the genre does.
 - **Offline generation of assets** (textures, fills, one-shots) with Magenta RealTime 2 or ACE-Step 1.5 is possible and cleanly licensed on paper. Defer it; CC0 recordings are simpler.
@@ -123,9 +123,9 @@ On the web the instruments load after the music starts, between audio blocks, so
 
 Zones every minor third, two velocity layers, 22 to 32 kHz mono, 3 to 5 s with a release fade. Budget: 8 to 20 MB in total, loaded after start on the web. Add per-voice pitch drift and the "resample" trick (pitch the whole keys part down a few semitones) as lo-fi options: drift done with step 1, the resample trick done (#36; each note from a recording 2 to 5 semitones higher, slowed down, on a share of tracks per mood).
 
-### S6. Harmony from data (optional)
+### S6. Harmony from data (dropped)
 
-Chordonomicon transition tables to weight and extend the progression library. Do this last; harmony is not the complaint.
+Chordonomicon transition tables to weight and extend the progression library. Dropped (2026-12-11): the dataset is CC BY-NC 4.0, which decision 4 rules out. Harmony is not the complaint, so no other dataset was looked for; ChoCo (CC BY 4.0 overall, built from collections with their own licences) is the candidate if it ever is.
 
 ## 5. Apps
 
@@ -195,10 +195,10 @@ Drop the claim "non-repeating" and say "always changing" instead.
 | 6 | Control layer (`Command`, timer, skip) | no | | done, #26 |
 | 7 | Web app | no | 6 | done, #29 (phones still to test) |
 | 8 | S5 melodic samples, one instrument each | yes | 4 | done, #30–#36 (web loading #33) |
-| 9 | Desktop app | no | 7 | **next** |
-| 10 | Android app | no | 6 | open |
+| 9 | Desktop app | no | 7 | done, #38–#40 (no packages: `cargo install`) |
+| 10 | Android app | no | 6 | **next**, after the listening pass |
 | 11 | README, demo video | no | 7 | open |
-| 12 | S2 tables from Groove MIDI, S6 harmony tables | yes | 3 | S2 tables in review; S6 open |
+| 12 | S2 tables from Groove MIDI, S6 harmony tables | yes | 3 | S2 tables done, #43; S6 dropped (CC BY-NC) |
 
 PRs 6 and 7 do not change the sound, so they can proceed while a sound PR waits for a listening pass. In the PR that makes each change real, update this table, the checkbox in `docs/ROADMAP.md`, and whichever of `docs/ARCHITECTURE.md`, `docs/SOUND.md`, `docs/MOODS.md`, `docs/ML.md` and `docs/REFERENCES.md` it touches.
 
@@ -224,7 +224,7 @@ Still assumed; say so if not:
 - Repetition: https://aeon.co/essays/why-repetition-can-turn-almost-anything-into-music
 - Generative systems built on recorded material: https://endel.io/technology · https://magenta.tensorflow.org/lofi-player · https://github.com/jacbz/Lofi
 - Magenta RealTime 2: https://huggingface.co/google/magenta-realtime-2
-- Groove MIDI Dataset: https://magenta.tensorflow.org/datasets/groove · Chordonomicon: https://huggingface.co/datasets/ailsntua/Chordonomicon
+- Groove MIDI Dataset: https://magenta.tensorflow.org/datasets/groove · Chordonomicon (CC BY-NC 4.0, not used): https://huggingface.co/datasets/ailsntua/Chordonomicon
 - Samples: https://github.com/sgossner/VCSL · https://sfzinstruments.github.io/drums · https://github.com/sfzinstruments/SalamanderGrandPiano
 - Web audio: https://github.com/PaulBatchelor/rust-wasm-audioworklet · https://github.com/WebAudio/web-audio-api/issues/2499 · https://bugs.webkit.org/show_bug.cgi?id=237322
 - Android playback: https://developer.android.com/media/media3/session/background-playback
