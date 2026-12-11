@@ -2,15 +2,16 @@
 
 **Endless lo-fi music, generated locally. Pure Rust. Runs on desktop, Android and the web.**
 
-endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, energy, relaxation and sleep. It runs entirely on your device, with no streaming, no account and no network. Every bar is composed on the fly from music theory rules, rendered with a built-in synthesizer (and, later, sampled instruments), then run through a tape-and-vinyl effects chain.
+endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, energy, relaxation and sleep. It runs entirely on your device, with no streaming, no account and no network. Each track writes a loop from music theory rules (chords, bass, a groove and a hook) and arranges it for two to three minutes. It is played by built-in synthesizers and sampled CC0 drum kits, then run through a tape-and-vinyl effects chain.
 
-> Status: **early prototype (Phase 0)**. The core engine already plays all five moods on desktop. See the [roadmap](docs/ROADMAP.md).
+> Status: **prototype**. All five moods play in a terminal player on desktop. The web and Android apps are next. What is done and what comes next is on the [roadmap](docs/ROADMAP.md); the reasoning is in the [plan](docs/PLAN.md).
 
 ## Features
 
-- **Endless and non-repeating:** tracks evolve through sections, then change key, tempo, progression, instruments and effects.
+- **Endless and always changing:** each track repeats and develops its own loop, the way the genre does; the next one changes key, tempo, progression, instruments and effects.
 - **Five moods:** `focus`, `work`, `energize`, `relax` and `sleep`, each with its own tempo, harmony, density and brightness ([details](docs/MOODS.md)).
 - **Fully local:** a small binary with no runtime downloads required.
+- **Controls for any app:** play, pause, skip, a sleep timer with a fade, volume, texture levels, and a seed you can share to hear the same music again.
 - **Pure Rust core:** zero dependencies, deterministic (same seed, same music), and real-time safe.
 - **Cross-platform:** one engine crate for desktop (cpal), Android (cpal/AAudio) and web (WASM + AudioWorklet).
 - **Lo-fi sound:** FM electric piano, plucked strings, warm pads, sampled CC0 drum kits (or 808-style synthesized drums), swing, humanization, tape saturation, wow and flutter, vinyl crackle, reverb and sidechain.
@@ -40,21 +41,24 @@ cargo xtask audit
 
 ```
 Conductor ──► Composers ──► Performer ──► Renderer ──► FX bus ──► audio out
- (mood,        (chords,      (swing,       (synth       (sat, wow,   (cpal /
-  sections,     bass,         humanize,     voices,      filter,      AudioWorklet)
-  transitions)  melody,       strum)        samples)     reverb,
-                drums)                                   vinyl)
+ (mood,        (the loop:    (per-track    (synth       (sat, comp,  (cpal /
+  loop,         chords,       feel,         voices,      wow, filter, AudioWorklet)
+  sections,     bass, hook,   swing,        sampled      reverb,
+  transitions)  drums)        strum)        drums)       vinyl)
 ```
 
-The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the sound and instrument plan is in [docs/SOUND.md](docs/SOUND.md). All sources are collected in [docs/REFERENCES.md](docs/REFERENCES.md). Machine learning is optional and comes later: a small chord and melody model ships only if it beats the rule-based composer in blind listening tests ([docs/ML.md](docs/ML.md)).
+The full design is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and the sound and instrument plan is in [docs/SOUND.md](docs/SOUND.md). All sources are collected in [docs/REFERENCES.md](docs/REFERENCES.md). There is no neural model: where data helps (drum timing, chord transitions), it comes in as tables the rules read ([docs/ML.md](docs/ML.md)).
 
 ## Repository layout
 
 ```
-crates/endless-lofi-core/   engine: theory, composition, synth, FX (no dependencies)
-apps/endless-lofi-desktop/  terminal player using cpal
-docs/                   architecture, roadmap, moods, assets, ML plan
-assets/                 instrument samples and textures (each with its own license)
+crates/endless-lofi-core/    engine: theory, composition, synth, sampler, FX (no dependencies)
+crates/endless-lofi-assets/  the embedded drum kits and their format
+apps/endless-lofi-desktop/   terminal player using cpal
+xtask/                       dev tasks: loudness, audit, building the kits
+assets/manifest.toml         source, author and licence of every sample
+docs/                        roadmap (status), plan, architecture, moods, sound, assets
+tools/analysis/              Python scripts behind docs/RESEARCH.md
 ```
 
 ## Contributing

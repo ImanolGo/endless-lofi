@@ -6,7 +6,7 @@
 
 The project started as `hushbeat` (quiet beats for focus and rest) and was renamed in December 2026. Other names considered: `lofield`, `tapehiss`, `driftbeat`, `mellowgen`.
 
-> Before publishing, check that the name is free on GitHub, crates.io, the Play Store and as a domain.
+> The GitHub repository is `ImanolGo/endless-lofi`. Not yet checked: crates.io, the Play Store and a domain.
 
 ## GitHub "About"
 
@@ -24,14 +24,3 @@ The project started as `hushbeat` (quiet beats for focus and rest) and was renam
 - Enable Discussions, used for sound feedback and mood ideas.
 - Issue labels: `sound`, `composition`, `synth`, `fx`, `platform:web`, `platform:android`, `ml`, `assets`, `good first issue`, `help wanted`.
 - Pin an issue called "Listening feedback" for people to post seeds and timestamps of good and bad moments.
-
-## First commit
-
-```bash
-git add .
-git commit -m "feat: initial prototype (core engine, desktop player, docs)"
-git remote add origin git@github.com:ImanolGo/endless-lofi.git
-git push -u origin main
-```
-
-`Cargo.toml` already points at `ImanolGo/endless-lofi`.

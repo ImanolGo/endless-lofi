@@ -1,6 +1,6 @@
 # Plan: make it sound good, then ship it
 
-Written 2026-12-10 from a review of the code, measurements of the 30-minute renders, and web research. It is addressed to an agent (or person) who will implement it one PR at a time. Read `AGENTS.md` first. Its rules 1 and 2 were relaxed on 2026-12-10 to allow what this plan needs (see [Decisions](#decisions-for-the-owner)).
+Written 2026-12-10 from a review of the code, measurements of the 30-minute renders, and web research. It is addressed to an agent (or person) who will implement it one PR at a time. Read `AGENTS.md` first. **Status:** each step's state and PR are in the order-of-work table (section 7), and [ROADMAP.md](ROADMAP.md) has the full checklist. Sections 1 and 2 describe the code as it was on 2026-12-10, before these steps. Its rules 1 and 2 were relaxed on 2026-12-10 to allow what this plan needs (see [Decisions](#decisions-for-the-owner)).
 
 ## 1. Diagnosis
 
@@ -64,14 +64,14 @@ Model names, versions and licences above come from one research pass. Re-read ea
 
 Every PR here changes the sound, so each one follows rule 6 and the listening workflow: render before and after (`render_wav`, seed 1, 180 s per mood, into `listening/<topic>/`), report the audit numbers, open the PR and **stop until the owner has listened**. Do not stack sound PRs.
 
-### S0. Audit tool
+### S0. Audit tool (done, #21)
 
 - Add `Engine::render_stems` (or a debug flag) that returns the music and drum buses separately, and `cargo xtask audit [seconds] [seed]` in `xtask` (dependencies are allowed there).
 - Print per mood: drum-to-music RMS ratio from the stems, crest factor, envelope p95/p50, level spread over 3 s windows, side/mid below 200 Hz, 99% roll-off, LUFS.
 - Port `tools/analysis/repeat.py` (mel-spectrogram correlation at lags of 4 to 40 s) or keep it as a Python tool in `tools/analysis/`.
 - No sound change. Record today's numbers in the PR as the baseline.
 
-### S1. Mix and dynamics
+### S1. Mix and dynamics (done, #22)
 
 - Give drums, bass and music their own buses. Saturate per bus (drums hardest), not the full mix. Replace the output `tanh` with a slow bus compressor (2:1, about 30 ms attack, 200 ms release, 2 to 3 dB of reduction) and a true-peak limiter at −1 dBTP that rarely acts.
 - Raise the drum bus until the stem ratio is near 0 dB (start at −3 dB drums to music) and re-run the loudness calibration.
@@ -80,7 +80,7 @@ Every PR here changes the sound, so each one follows rule 6 and the listening wo
 - Reverb: low-pass and high-pass the send; decay 0.4 to 0.8 s for drums-on moods. Apply wow mostly to keys, not the drum bus.
 - **Targets:** crest 13 to 16 dB, envelope p95/p50 ≥ 7 dB, side/mid below 200 Hz ≤ −15 dB, loudness test still green. Sleep is exempt from the drum targets.
 
-### S2. Groove
+### S2. Groove (first half done, #23; the Groove MIDI tables are open)
 
 - Replace `humanize` for drums with a per-track `Feel`: kick on the grid; hats swung 54 to 62% with their own offset; snare a fixed 10 to 25 ms late (or early, per track); bass a few ms behind the kick. Keep random jitter at ±2 ms.
 - Velocity templates per lane: hat accents on the beat with off-beats at 40 to 60%, ghost snares near 0.25, beat 1 strongest.
@@ -88,7 +88,7 @@ Every PR here changes the sound, so each one follows rule 6 and the listening wo
 - Then add `cargo xtask groove`: read the Groove MIDI Dataset from `training/data/` (never committed), write a `const` table of templates into `drums.rs`, and credit it in `CREDITS.md`, `docs/ASSETS.md` and `docs/REFERENCES.md`.
 - **Target:** tests that a track's snare offset is constant within the track and that hat velocities are not uniform.
 
-### S3. Sampler and a drum kit
+### S3. Sampler and a drum kit (done, #24)
 
 - Core: `Sampler` voice kind that plays a preloaded mono `f32` buffer with pitch ratio, linear or cubic interpolation, amplitude envelope, velocity layers and round robins. `Engine::load_samples(SampleBank)` is called before playback; `render` never allocates.
 - New crate `endless-lofi-assets`: manifest (`assets/manifest.toml` with source URL, author, licence), decoding, and `include_bytes!` for the default kit so the app still works offline with no downloads. Discuss the decoder dependency as rule 2 asks; a tiny in-house format (16-bit PCM or ADPCM at 22 to 32 kHz mono) avoids one.
@@ -97,7 +97,7 @@ Every PR here changes the sound, so each one follows rule 6 and the listening wo
 - The 808 kit stays as an alternative for the energize mood and for A/B.
 - Excluded sources: Pianobook and 99Sounds (no redistribution), Salamander Drumkit (share-alike), jRhodes3 as a default (non-commercial).
 
-### S4. Loop-first composer
+### S4. Loop-first composer (done, #25)
 
 The largest change. Keep `theory`, `voicing`, `harmony`, `bassline`, `drums` and `melody::realize`; replace the per-bar decisions in `engine.rs`.
 
@@ -109,7 +109,7 @@ The largest change. Keep `theory`, `voicing`, `harmony`, `bassline`, `drums` and
 - Sleep keeps its slow, drumless form but gets the same repeat-and-subtract logic.
 - **Targets:** loop self-similarity ≥ 0.5, level spread ≥ 4 dB, and a test that bars 1 to 4 and 5 to 8 of the main section play the same hook pitches.
 
-### S5. Melodic samples
+### S5. Melodic samples (next sound step)
 
 One instrument per PR, each as a blind A/B against its synth (same seed), as `docs/SOUND.md` already describes.
 
@@ -126,7 +126,7 @@ Chordonomicon transition tables to weight and extend the progression library. Do
 
 ## 5. Apps
 
-### Control layer (do first)
+### Control layer (done, #26)
 
 - One `Command` enum in the core: `Play`, `Pause` (short fade), `SetMood`, `SetTexture`, `Skip` (go to the transition bar), `SetSeed`, `SleepTimer { seconds, fade_seconds }`, `SetVolume`. `Engine::apply(Command)`. The sleep timer and fades run in the engine so they are sample-accurate and work with the screen off.
 - `Status` gains what a UI shows: track number, elapsed time, sleep-timer remaining, output RMS for visuals.
@@ -181,22 +181,22 @@ Drop the claim "non-repeating" and say "always changing" instead.
 
 ## 7. Order of work
 
-| # | PR | Sound change | Depends on |
-|---|---|---|---|
-| 1 | S0 audit tool, stems | no | |
-| 2 | S1 mix and dynamics | yes | 1 |
-| 3 | S2 groove templates | yes | 1 |
-| 4 | S3 sampler and drum kit | yes | 2 |
-| 5 | S4 loop-first composer | yes | 1 |
-| 6 | Control layer (`Command`, timer, skip) | no | |
-| 7 | Web app | no | 6 |
-| 8 | S5 melodic samples, one instrument each | yes | 4 |
-| 9 | Desktop app | no | 7 |
-| 10 | Android app | no | 6 |
-| 11 | README, demo video | no | 7 |
-| 12 | S2 tables from Groove MIDI, S6 harmony tables | yes | 3 |
+| # | PR | Sound change | Depends on | Status |
+|---|---|---|---|---|
+| 1 | S0 audit tool, stems | no | | done, #21 |
+| 2 | S1 mix and dynamics | yes | 1 | done, #22 |
+| 3 | S2 groove templates | yes | 1 | done, #23 (the Groove MIDI tables moved to #12) |
+| 4 | S3 sampler and drum kit | yes | 2 | done, #24 |
+| 5 | S4 loop-first composer | yes | 1 | done, #25 |
+| 6 | Control layer (`Command`, timer, skip) | no | | done, #26 |
+| 7 | Web app | no | 6 | **next** |
+| 8 | S5 melodic samples, one instrument each | yes | 4 | open |
+| 9 | Desktop app | no | 7 | open |
+| 10 | Android app | no | 6 | open |
+| 11 | README, demo video | no | 7 | open |
+| 12 | S2 tables from Groove MIDI, S6 harmony tables | yes | 3 | open |
 
-PRs 6 and 7 do not change the sound, so they can proceed while a sound PR waits for a listening pass. Update `docs/ROADMAP.md`, `docs/ARCHITECTURE.md`, `docs/SOUND.md`, `docs/ML.md` and `docs/REFERENCES.md` in the PR that makes each change real.
+PRs 6 and 7 do not change the sound, so they can proceed while a sound PR waits for a listening pass. In the PR that makes each change real, update this table, the checkbox in `docs/ROADMAP.md`, and whichever of `docs/ARCHITECTURE.md`, `docs/SOUND.md`, `docs/MOODS.md`, `docs/ML.md` and `docs/REFERENCES.md` it touches.
 
 ## Decisions for the owner
 
@@ -210,7 +210,7 @@ Still assumed; say so if not:
 
 4. **Asset licences:** CC0 and public domain by default; CC BY allowed with credit; nothing non-commercial or share-alike in the default build.
 5. **UI:** Dioxus for web and desktop. The alternative is a small TypeScript UI shared through Tauri: faster to build and smaller, but it goes beyond what rule 1 allows.
-6. **ML:** replace `docs/ML.md` with the table-based approach of section 3. A melody-model experiment is deferred until after the loop-first composer (S4).
+6. **ML:** `docs/ML.md` now follows the table-based approach of section 3 (rewritten 2026-12-11). A melody-model experiment is deferred until after the loop-first composer (S4).
 
 ## Sources
 

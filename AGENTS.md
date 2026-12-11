@@ -4,7 +4,20 @@ Instructions for AI coding agents (and humans) working in this repo.
 
 ## What this project is
 
-endless-lofi generates never-ending lo-fi music on the device, in pure Rust. It targets desktop, Android and web (WASM) from one core crate. Read `README.md`, then `docs/ARCHITECTURE.md`, before making non-trivial changes. The current direction and the order of work are in `docs/PLAN.md`; where it disagrees with an older document, the plan wins. Sound and instrument work follows `docs/SOUND.md`. Sources for design decisions are in `docs/REFERENCES.md`. Add to it when you rely on a new paper, dataset or asset source.
+endless-lofi generates never-ending lo-fi music on the device, in pure Rust. It targets desktop, Android and web (WASM) from one core crate. Read `README.md`, then `docs/ARCHITECTURE.md`, before making non-trivial changes.
+
+## Status and where to look
+
+| Question | Where |
+|---|---|
+| What is done, and what is next? | `docs/ROADMAP.md`: the status page. Its top lines say what is being worked on now and next |
+| Why, and in what order? | `docs/PLAN.md`: diagnosis, the sound steps S0–S6, the apps, and the order-of-work table with each step's status and PR |
+| What is the evidence? | `docs/RESEARCH.md`: the baseline measurements and research behind the plan |
+| How does it work? | `docs/ARCHITECTURE.md` (pipeline, time structure, API), `docs/MOODS.md` (per-mood parameters), `docs/SOUND.md` (instruments, sampler, mix) |
+| Assets, licences, data | `docs/ASSETS.md`, `CREDITS.md`, `docs/ML.md` |
+| Sources | `docs/REFERENCES.md`. Add to it when you rely on a new paper, dataset or asset source |
+
+Where an older document disagrees with `docs/PLAN.md`, the plan wins: fix the older document in the same PR.
 
 ## Commands
 
@@ -30,6 +43,18 @@ On Linux, the desktop app needs `libasound2-dev`.
 5. **Licensing.** Never add an audio asset, dataset or model without recording its source, author and license in `CREDITS.md` and `docs/ASSETS.md`. Never add assets under "all rights reserved" or unclear terms. Code stays MIT OR Apache-2.0.
 6. **No sound-breaking changes without listening.** If you change composition, synthesis or FX, render before and after with the same seed (`render_wav`), describe the audible difference in the PR, and include `cargo xtask audit` before and after. Tests check that audio is finite, non-silent and peaks at or below 1.0. They cannot check that it sounds good.
 
+## Workflow
+
+- One PR per step, on its own branch, with a Conventional Commit title. Merge with `gh pr merge N --squash --delete-branch`.
+- In the same PR, update what the change makes true: the checkbox in `docs/ROADMAP.md`, the status column of the order-of-work table in `docs/PLAN.md`, and the docs that describe the changed code (the code map below, ARCHITECTURE, MOODS, SOUND, REFERENCES, CREDITS).
+- **Sound PRs** (composition, synthesis, mix, samples) follow rule 6 and wait for the owner:
+  1. Render before and after with `render_wav`, seed 1, 180 s per mood, into `listening/<topic>/<mood>-seed1-{before,after}.wav` with the printed notes in a `.txt` next to each. `listening/` is gitignored; never commit it.
+  2. Put `cargo xtask audit` before and after in the PR body (600 s, seed 1; average a few seeds when one seed is noisy), and say what to listen for.
+  3. Open the PR, wait for CI, and **stop until the owner has listened and says to merge**. Don't stack sound PRs.
+- **Other PRs** must leave the sound alone: show that `render_wav` output for a few moods is byte-identical before and after.
+- If a change moves loudness, recalibrate `MoodParams::level_db` over seeds 1–6 (`cargo xtask loudness 300 <seed>`) so the loudness test stays green.
+- Downloaded sources and datasets go in `training/` (gitignored).
+
 ## Code map
 
 | File | Responsibility |
@@ -51,6 +76,8 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/sampler.rs` | `SampleBank`: sampled drum kits by lane, velocity layer and round robin, handed over with `Engine::load_samples` |
 | `crates/endless-lofi-assets` | The embedded drum kits (`data/drums.lofikit`, built by `cargo xtask assets` from `assets/manifest.toml`), their file format, `drum_bank()` (feature `engine`). No dependencies |
 | `apps/endless-lofi-desktop` | cpal terminal player; `Command`s go to the audio thread and `Status` comes back over lock-free `rtrb` queues |
+| `crates/endless-lofi-core/examples/render_wav.rs` | Render a mood to a WAV file and print the timeline (tracks, sections, kits, feel); `ENDLESS_LOFI_808=1` plays the 808 voices |
+| `tools/analysis` | Python scripts behind `docs/RESEARCH.md` (development only) |
 | `xtask` | Development tasks with dependencies the core can't have: `cargo xtask loudness` and the loudness test (`ebur128`); `cargo xtask assets` (`src/kits.rs`: downloads, treats and packs the drum kits); `cargo xtask audit` (`src/audit.rs`: drum-to-music ratio from `Engine::render_stems`, crest, punch, level spread, low-end width, roll-off, loop self-similarity) |
 
 ## Conventions
@@ -61,7 +88,3 @@ On Linux, the desktop app needs `libasound2-dev`.
 - Prefer small, readable DSP over clever DSP. Comment the math (cutoffs, time constants).
 - Write tests for theory and logic. For sound, add a render-based smoke test.
 - Commit style: Conventional Commits (`feat(synth): add tine bark to e-piano`).
-
-## Where help is wanted
-
-See `docs/ROADMAP.md`. The current phase is listed at the top.

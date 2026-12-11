@@ -63,11 +63,11 @@ Sources behind the design decisions in this repo. Licenses and numbers were chec
 | Biquad low-pass | `fx.rs` Lowpass | R. Bristow-Johnson, *Audio EQ Cookbook* (W3C note): https://www.w3.org/TR/audio-eq-cookbook/ |
 | Freeverb reverb | `fx.rs` Reverb | Jezar at Dreampoint (public domain) · https://ccrma.stanford.edu/~jos/pasp/Freeverb.html |
 | Modulated delay (wow/flutter) | `fx.rs` WowFlutter | https://ccrma.stanford.edu/~jos/pasp/Variable_Delay_Lines.html |
-| Extended Karplus-Strong (tuning all-pass; pick position planned) | `synth.rs` Pluck | D. Jaffe & J. O. Smith, "Extensions of the Karplus-Strong Plucked-String Algorithm", *Computer Music Journal* 7(2), 1983 |
-| polyBLEP anti-aliased oscillators | Pad v2 (planned) | V. Välimäki & A. Huovilainen, "Antialiasing Oscillators in Subtractive Synthesis", *IEEE Signal Processing Magazine* 24(2), 2007 |
+| Extended Karplus-Strong (tuning all-pass, pick position) | `synth.rs` Pluck | D. Jaffe & J. O. Smith, "Extensions of the Karplus-Strong Plucked-String Algorithm", *Computer Music Journal* 7(2), 1983 |
+| polyBLEP anti-aliased oscillators | `synth.rs` pads and pluck bass | V. Välimäki & A. Huovilainen, "Antialiasing Oscillators in Subtractive Synthesis", *IEEE Signal Processing Magazine* 24(2), 2007 |
 | TR-808-style drum synthesis | 808-style drum kit (`synth.rs`) | K. J. Werner, J. S. Abel & J. O. Smith, "A Physically-Informed, Circuit-Bounded, Analog Emulation of the Roland TR-808 Bass Drum", DAFx 2014 |
-| Loudness measurement | Mixing (planned) | EBU R 128 / ITU-R BS.1770: https://tech.ebu.ch/publications/r128 |
-| SFZ format | Sampler v2 (planned) | https://sfzformat.com |
+| Loudness measurement | `xtask` loudness test, `cargo xtask loudness` | EBU R 128 / ITU-R BS.1770: https://tech.ebu.ch/publications/r128 |
+| SFZ format | Zone and velocity mapping for S5 melodic samples (reference) | https://sfzformat.com |
 | Windowed-sinc resampling | `cargo xtask assets` (pitching and resampling the kits) | J. O. Smith, "Digital Audio Resampling Home Page": https://ccrma.stanford.edu/~jos/resample/ |
 | xorshift* PRNG | `rng.rs` | G. Marsaglia, "Xorshift RNGs", *Journal of Statistical Software* 8(14), 2003 · S. Vigna, "An experimental exploration of Marsaglia's xorshift generators, scrambled", *ACM TOMS*, 2016 |
 
