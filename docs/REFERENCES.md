@@ -67,7 +67,8 @@ Sources behind the design decisions in this repo. Licenses and numbers were chec
 | polyBLEP anti-aliased oscillators | `synth.rs` pads and pluck bass | V. Välimäki & A. Huovilainen, "Antialiasing Oscillators in Subtractive Synthesis", *IEEE Signal Processing Magazine* 24(2), 2007 |
 | TR-808-style drum synthesis | 808-style drum kit (`synth.rs`) | K. J. Werner, J. S. Abel & J. O. Smith, "A Physically-Informed, Circuit-Bounded, Analog Emulation of the Roland TR-808 Bass Drum", DAFx 2014 |
 | Loudness measurement | `xtask` loudness test, `cargo xtask loudness` | EBU R 128 / ITU-R BS.1770: https://tech.ebu.ch/publications/r128 |
-| SFZ format | Zone and velocity mapping for S5 melodic samples (reference) | https://sfzformat.com |
+| SFZ format | Zone and velocity mapping for S5 melodic samples: `xtask/src/instruments.rs` reads a subset | https://sfzformat.com |
+| Greg Sullivan E-Pianos (Wurlitzer EP200) | The sampled e-piano (S5 step 1), CC BY 3.0, SFZ by kinwie | https://github.com/sfzinstruments/GregSullivan.E-Pianos |
 | Windowed-sinc resampling | `cargo xtask assets` (pitching and resampling the kits) | J. O. Smith, "Digital Audio Resampling Home Page": https://ccrma.stanford.edu/~jos/resample/ |
 | xorshift* PRNG | `rng.rs` | G. Marsaglia, "Xorshift RNGs", *Journal of Statistical Software* 8(14), 2003 · S. Vigna, "An experimental exploration of Marsaglia's xorshift generators, scrambled", *ACM TOMS*, 2016 |
 

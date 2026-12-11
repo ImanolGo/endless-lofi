@@ -79,6 +79,7 @@ mod tests {
             &mut json,
             &engine.status(),
             engine.drum_kit(),
+            std::array::from_fn(|i| engine.instrument_name(i)),
             [Some(0.5), None, None],
         )
         .unwrap();
@@ -101,8 +102,15 @@ mod tests {
         let mut engine = Engine::new(8000.0, 42, Mood::Sleep);
         engine.render(&mut vec![0.0; 2 * 8000]);
         let mut json = String::new();
-        endless_lofi_wasm::write_status(&mut json, &engine.status(), engine.drum_kit(), [None; 3])
-            .unwrap();
+        let names = std::array::from_fn(|i| engine.instrument_name(i));
+        endless_lofi_wasm::write_status(
+            &mut json,
+            &engine.status(),
+            engine.drum_kit(),
+            names,
+            [None; 3],
+        )
+        .unwrap();
         let st = Status::parse(&json).unwrap();
         assert!(!st.now_playing().contains("drums"), "{}", st.now_playing());
     }

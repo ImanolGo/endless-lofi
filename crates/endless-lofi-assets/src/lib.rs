@@ -13,6 +13,13 @@
 
 use std::fmt;
 
+mod instruments;
+pub use instruments::{default_instruments, Instrument, Zone, KEYS};
+/// Encode and decode melodic instruments (the `LOFIINS1` format).
+pub mod ins_format {
+    pub use crate::instruments::{decode, encode};
+}
+
 /// Drum lanes, in the order of `endless_lofi_core::drums::Lane`.
 pub const LANES: [&str; 6] = ["kick", "snare", "rim", "hat", "open_hat", "shaker"];
 
@@ -62,6 +69,45 @@ pub fn drum_bank() -> endless_lofi_core::SampleBank {
     bank
 }
 
+/// The default drum kits and melodic instruments as the engine's sample
+/// bank, ready for `Engine::load_samples`. Instruments whose `replaces`
+/// names no synthesized instrument are left out.
+#[cfg(feature = "engine")]
+pub fn bank() -> endless_lofi_core::SampleBank {
+    let mut bank = drum_bank();
+    add_instruments(&mut bank, default_instruments());
+    bank
+}
+
+/// Add melodic instruments to a sample bank.
+#[cfg(feature = "engine")]
+pub fn add_instruments(bank: &mut endless_lofi_core::SampleBank, instruments: Vec<Instrument>) {
+    use endless_lofi_core::synth::Inst;
+    for ins in instruments {
+        let Some(replaces) = Inst::from_name(&ins.replaces) else {
+            continue;
+        };
+        let layers: Vec<f32> = ins.layers.iter().map(|&v| v as f32 / 127.0).collect();
+        let i = bank.add_instrument(&ins.name, replaces, &layers, ins.release_ms as f32 / 1000.0);
+        let buffers: Vec<usize> = ins
+            .samples
+            .into_iter()
+            .map(|s| bank.add_note_sample(ins.rate as f32, s))
+            .collect();
+        for z in ins.zones {
+            bank.add_zone(
+                i,
+                z.lo,
+                z.hi,
+                z.layer,
+                buffers[z.sample as usize],
+                z.root_cents as f32 / 100.0,
+                z.gain_db,
+            );
+        }
+    }
+}
+
 /// Decode the embedded default kits.
 pub fn default_drums() -> Vec<Kit> {
     decode(DRUMS).expect("the embedded drum kits are valid")
@@ -72,6 +118,8 @@ pub enum Error {
     BadMagic,
     Truncated,
     BadLane(u8),
+    /// A zone names a sample or layer the instrument doesn't have.
+    BadZone,
 }
 
 impl fmt::Display for Error {
@@ -80,6 +128,7 @@ impl fmt::Display for Error {
             Error::BadMagic => write!(f, "not a .lofikit file"),
             Error::Truncated => write!(f, "the file ends early"),
             Error::BadLane(l) => write!(f, "unknown lane {l}"),
+            Error::BadZone => write!(f, "a zone names a missing sample or layer"),
         }
     }
 }

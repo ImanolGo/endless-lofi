@@ -4,6 +4,7 @@
 
 use endless_lofi_core::drums::Lane;
 use endless_lofi_core::fx::Texture;
+use endless_lofi_core::synth::Inst;
 use endless_lofi_core::{Engine, Mood, SampleBank};
 use std::fs::File;
 use std::io::{BufWriter, Write};
@@ -23,10 +24,17 @@ fn main() -> std::io::Result<()> {
 
     let sr = 44_100u32;
     let mut engine = Engine::new(sr as f32, seed, mood);
-    // The embedded drum kits. Set ENDLESS_LOFI_808=1 to hear the 808 voices
-    // instead, for A/B.
+    // The embedded drum kits and instruments. Set ENDLESS_LOFI_808=1 to
+    // hear the synthesized voices instead (no samples at all), and
+    // ENDLESS_LOFI_KEYS=synth or sampled to force the e-piano one way on
+    // every track; the music is the same either way, for A/B.
     if std::env::var_os("ENDLESS_LOFI_808").is_none() {
-        engine.load_samples(drum_bank());
+        engine.load_samples(bank());
+    }
+    match std::env::var("ENDLESS_LOFI_KEYS").as_deref() {
+        Ok("synth") => engine.force_sampled(Some(false)),
+        Ok("sampled") => engine.force_sampled(Some(true)),
+        _ => {}
     }
     let frames = sr * seconds;
     let mut w = BufWriter::new(File::create(&path)?);
@@ -83,7 +91,8 @@ fn main() -> std::io::Result<()> {
                     st.bass_ms
                 );
             }
-            let [keys, lead, counter, pad, bass] = st.instruments;
+            let [keys, lead, counter, pad, bass] =
+                std::array::from_fn(|i| engine.instrument_name(i));
             eprintln!(
                 "         keys {keys} · lead {lead} · counter {counter} · pad {pad} · bass {bass}"
             );
@@ -114,7 +123,7 @@ fn main() -> std::io::Result<()> {
         st.arrangement,
         st.comping
     );
-    let [keys, lead, counter, pad, bass] = st.instruments;
+    let [keys, lead, counter, pad, bass] = std::array::from_fn(|i| engine.instrument_name(i));
     eprintln!("  keys {keys} · lead {lead} · counter {counter} · pad {pad} · bass {bass}");
     let textures: Vec<String> = Texture::ALL
         .iter()
@@ -133,9 +142,9 @@ fn main() -> std::io::Result<()> {
     Ok(())
 }
 
-/// The embedded kits as a sample bank (as `endless_lofi_assets::drum_bank`
-/// does with its `engine` feature).
-fn drum_bank() -> SampleBank {
+/// The embedded kits and instruments as a sample bank (as
+/// `endless_lofi_assets::bank` does with its `engine` feature).
+fn bank() -> SampleBank {
     let mut bank = SampleBank::new();
     for kit in endless_lofi_assets::default_drums() {
         let k = bank.add_kit(&kit.name);
@@ -149,6 +158,30 @@ fn drum_bank() -> SampleBank {
                     rr,
                 );
             }
+        }
+    }
+    for ins in endless_lofi_assets::default_instruments() {
+        let Some(replaces) = Inst::from_name(&ins.replaces) else {
+            continue;
+        };
+        let layers: Vec<f32> = ins.layers.iter().map(|&v| v as f32 / 127.0).collect();
+        let i = bank.add_instrument(&ins.name, replaces, &layers, ins.release_ms as f32 / 1000.0);
+        let buffers: Vec<usize> = ins
+            .samples
+            .into_iter()
+            .map(|s| bank.add_note_sample(ins.rate as f32, s))
+            .collect();
+        for z in ins.zones {
+            let root = z.root_cents as f32 / 100.0;
+            bank.add_zone(
+                i,
+                z.lo,
+                z.hi,
+                z.layer,
+                buffers[z.sample as usize],
+                root,
+                z.gain_db,
+            );
         }
     }
     bank

@@ -76,8 +76,8 @@ On Linux, the desktop app needs `libasound2-dev`.
 | `src/control.rs` | `Command`: every control a UI has (play, pause, mood, textures, skip, seed, sleep timer, volume), applied with `Engine::apply`; `Words`: a command as five numbers, for shells across a language boundary |
 | `src/fx.rs` | Filters, saturation (`drive`), sidechain ducker, bus compressor, lookahead limiter, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
 | `src/rng.rs` | Deterministic xorshift PRNG |
-| `src/sampler.rs` | `SampleBank`: sampled drum kits by lane, velocity layer and round robin, handed over with `Engine::load_samples` |
-| `crates/endless-lofi-assets` | The embedded drum kits (`data/drums.lofikit`, built by `cargo xtask assets` from `assets/manifest.toml`), their file format, `drum_bank()` (feature `engine`). No dependencies |
+| `src/sampler.rs` | `SampleBank`: sampled drum kits by lane, velocity layer and round robin, and melodic instruments by key zone and velocity layer (standing in for an `Inst`), handed over with `Engine::load_samples` |
+| `crates/endless-lofi-assets` | The embedded drum kits (`data/drums.lofikit`) and melodic instruments (`data/keys.lofikit`), built by `cargo xtask assets` from `assets/manifest.toml`; their file formats; `bank()` (feature `engine`). No dependencies |
 | `crates/endless-lofi-wasm` | The engine for the web: a C ABI (`lofi_new`, `lofi_render`, `lofi_apply`, `lofi_status`) built to `engine.wasm`, with no imports, for the AudioWorklet. The status is JSON written into a preallocated buffer |
 | `apps/endless-lofi-web` | The web app: a Dioxus UI (`app.rs`: the one screen; `scene.rs`: the pixel-art room; `link.rs`: the share link; `audio.rs`: the audio graph and media element; `web.rs`: browser helpers). `static/`: `worklet.js`, `sw.js`, the page, the manifest, the styles and icons. Built by `cargo xtask web` |
 | `apps/endless-lofi-desktop` | cpal terminal player; `Command`s go to the audio thread and `Status` comes back over lock-free `rtrb` queues |

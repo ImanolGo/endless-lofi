@@ -33,6 +33,11 @@ const OUTRO_DB: f32 = -10.0;
 /// How long a track lasts (s), rolled per track.
 const TRACK_SECONDS: (f32, f32) = (130.0, 170.0);
 const MAX_VOICES: usize = 96;
+/// Release of a sampled drum hit once its gate closes (s).
+const DRUM_SAMPLE_RELEASE_S: f32 = 0.01;
+/// Each note of a sampled instrument is detuned by up to this much (cents),
+/// differently per note, as a tape machine or an old instrument would.
+const SAMPLE_DRIFT_CENTS: f32 = 4.0;
 /// Every note is scheduled this far behind its step, so a part can also sit
 /// ahead of the grid (an early snare, jitter in both directions). It shifts
 /// the whole music by the same amount, so nothing is heard of it.
@@ -84,6 +89,10 @@ enum Role {
 }
 const ROLES: usize = 5;
 
+impl Role {
+    const ALL: [Role; ROLES] = [Role::Keys, Role::Lead, Role::Counter, Role::Pad, Role::Bass];
+}
+
 /// Snapshot of what the engine is playing, for UIs.
 #[derive(Clone, Debug)]
 pub struct Status {
@@ -124,6 +133,9 @@ pub struct Status {
     pub melody: &'static str,
     /// Instruments of the current track: keys, lead, counter-melody, pad, bass.
     pub instruments: [&'static str; ROLES],
+    /// Which of them a sampled stand-in plays on this track (its name:
+    /// `Engine::instrument_name`).
+    pub sampled: [bool; ROLES],
     /// Target level of each background texture (0 = off), in
     /// `fx::Texture::ALL` order: rain, tape hiss, room tone.
     pub textures: [f32; 3],
@@ -190,6 +202,13 @@ struct Track {
     use_808: bool,
     kit_pick: u32,
     kit_pitch: f32,
+    /// Whether instruments with a sampled stand-in in the bank play it on
+    /// this track: true when `sample_roll` is below the mood's
+    /// `sampled_keys`. The roll is a hash of the seed and track number, so
+    /// it takes nothing from the random streams and a seed's music is the
+    /// same with or without samples loaded.
+    sample_roll: f32,
+    sampled_share: f32,
 }
 
 /// The buses of one frame before the master stage (see [`Engine::render_stems`]).
@@ -299,6 +318,8 @@ pub struct Engine {
     voice_seed: u64,
     /// Sampled drum kits, handed over by `load_samples`.
     bank: SampleBank,
+    /// Overrides the mood's `sampled_keys` share (`force_sampled`).
+    sampled_force: Option<bool>,
 
     duck: Ducker,
     lpf: Lowpass,
@@ -374,6 +395,8 @@ impl Engine {
                 use_808: true,
                 kit_pick: 0,
                 kit_pitch: 1.0,
+                sample_roll: 1.0,
+                sampled_share: 0.0,
             },
             track_count: 0,
             recent_progs: [usize::MAX; 4],
@@ -386,6 +409,7 @@ impl Engine {
             mark: Mark::None,
             voices: Vec::with_capacity(MAX_VOICES),
             bank: SampleBank::new(),
+            sampled_force: None,
             voice_seed: seed.wrapping_mul(31),
             duck: Ducker::new(),
             lpf: Lowpass::new(sample_rate, 8000.0),
@@ -468,22 +492,64 @@ impl Engine {
         let window = |lane| if lane == Lane::Kick { 0.4 } else { 0.2 };
         let refs = Lane::ALL.map(|lane| synth::reference_rms(lane, self.sr, window(lane)));
         for b in &mut bank.buffers {
+            let Some(lane) = b.lane else { continue };
             // Shorter buffers count their silence after the end.
-            let n = ((window(b.lane) * b.rate) as usize).max(1);
+            let n = ((window(lane) * b.rate) as usize).max(1);
             let m = n.min(b.data.len());
             let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt();
-            let trim = if b.lane == Lane::Kick {
+            let trim = if lane == Lane::Kick {
                 db_to_gain(SAMPLED_KICK_TRIM_DB)
             } else {
                 1.0
             };
             b.gain = if rms > 1e-6 {
-                refs[b.lane as usize] / rms * trim
+                refs[lane as usize] / rms * trim
             } else {
                 0.0
             };
         }
+        // Melodic instruments: one gain per instrument, so its zones keep
+        // their levels against each other, set so that its notes around
+        // middle C at velocity 0.6 match the synthesized instrument over
+        // their first 300 ms.
+        for i in 0..bank.instrument_count() {
+            let gain = sampled_gain(&bank, i, self.sr);
+            for b in bank.zones(i).iter().map(|z| z.buffer).collect::<Vec<_>>() {
+                bank.buffers[b].gain *= gain;
+            }
+        }
         self.bank = bank;
+    }
+
+    /// Play loaded sampled instruments on every track (`Some(true)`), on
+    /// none (`Some(false)`), or on the mood's share of tracks (`None`, the
+    /// default). For A/B listening: the music is the same either way.
+    pub fn force_sampled(&mut self, force: Option<bool>) {
+        self.sampled_force = force;
+    }
+
+    /// The sampled instrument that plays `role` on this track, if any.
+    fn sampled(&self, role: Role) -> Option<usize> {
+        let on = self
+            .sampled_force
+            .unwrap_or(self.track.sample_roll < self.track.sampled_share);
+        if !on {
+            return None;
+        }
+        self.bank.instrument_for(self.track.inst[role as usize])
+    }
+
+    /// What plays role `role` (keys, lead, counter-melody, pad, bass, as
+    /// in `Status::instruments`) on this track: the sampled instrument's
+    /// name, or the synthesized instrument's.
+    pub fn instrument_name(&self, role: usize) -> &str {
+        let Some(&r) = Role::ALL.get(role) else {
+            return "";
+        };
+        match self.sampled(r) {
+            Some(i) => &self.bank.instrument(i).name,
+            None => self.track.inst[role].name(),
+        }
     }
 
     /// The sampled kit the current track plays, if any.
@@ -542,6 +608,7 @@ impl Engine {
             sample_kit: self.sample_kit(),
             melody: FORMS[self.track.hook.form].name,
             instruments: self.track.inst.map(Inst::name),
+            sampled: Role::ALL.map(|r| self.sampled(r).is_some()),
             textures: Texture::ALL.map(|t| self.ambience.target(t)),
             track: self.track_count,
             bar: self.bar,
@@ -844,6 +911,8 @@ impl Engine {
             use_808: true,
             kit_pick: 0,
             kit_pitch: 1.0,
+            sample_roll: 1.0,
+            sampled_share: 0.0,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
@@ -861,6 +930,9 @@ impl Engine {
         self.track.use_808 = self.kit_rng.chance(p.kit_808);
         self.track.kit_pick = self.kit_rng.below(1 << 16) as u32;
         self.track.kit_pitch = 2f32.powf(self.kit_rng.range(-1.0, 1.0) / 12.0);
+        self.track.sample_roll =
+            hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0xA24B_AED4_963E_E407));
+        self.track.sampled_share = p.sampled_keys;
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience.new_track(p.textures);
         self.track_count += 1;
@@ -1384,6 +1456,8 @@ impl Engine {
                 (note.to_bits() as u64) << 20 ^ (self.loop_bar() as u64) << 8 ^ self.track_count;
             Kind::from_patch(&patch, &mut Rng::new(seed))
         } else {
+            // Drawn even when a sample plays the note, so the random
+            // stream, and with it the music, is the same either way.
             Kind::from_patch(&patch, &mut self.rng)
         };
         let bus = match role {
@@ -1391,7 +1465,27 @@ impl Engine {
             Role::Lead | Role::Counter => Bus::Lead,
             Role::Bass => Bus::Bass,
         };
-        self.spawn(kind, bus, patch.gain, note, vel, delay, gate_s, pan);
+        let sampled = self.sampled(role).and_then(|i| {
+            let (buf, shift) = self.bank.pick_note(i, note, vel)?;
+            // A little drift per note, from the voice counter: no random
+            // stream is touched.
+            let drift = (hash01(self.voice_seed ^ 0x5A17) * 2.0 - 1.0) * SAMPLE_DRIFT_CENTS / 100.0;
+            let b = &self.bank.buffers[buf];
+            let step = b.rate as f64 / self.sr as f64 * 2f64.powf(((shift + drift) / 12.0) as f64);
+            let release = self.bank.instrument(i).release_s;
+            Some((
+                Kind::Sample {
+                    buf,
+                    pos: 0.0,
+                    step,
+                    open: false,
+                    release,
+                },
+                b.gain,
+            ))
+        });
+        let (kind, gain) = sampled.unwrap_or((kind, patch.gain));
+        self.spawn(kind, bus, gain, note, vel, delay, gate_s, pan);
     }
 
     /// Play a drum hit.
@@ -1510,6 +1604,7 @@ impl Engine {
                         pos: 0.0,
                         step,
                         open,
+                        release: DRUM_SAMPLE_RELEASE_S,
                     },
                     b.gain,
                 ))
@@ -1745,6 +1840,45 @@ fn db_to_gain(db: f32) -> f32 {
     10f32.powf(db / 20.0)
 }
 
+/// A number in 0..1 from a hash of `x` (splitmix64): stable choices that
+/// take nothing from the random streams.
+fn hash01(x: u64) -> f32 {
+    let mut z = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^= z >> 31;
+    (z >> 40) as f32 / (1u64 << 24) as f32
+}
+
+/// The gain that matches instrument `ins` of `bank` to the synthesized
+/// instrument it stands in for: the median, over its zones of the layer
+/// velocity 0.6 plays with roots within an octave of middle C, of the
+/// synth's level over the zone's (both over their first 300 ms).
+fn sampled_gain(bank: &SampleBank, ins: usize, sr: f32) -> f32 {
+    const VEL: f32 = 0.6;
+    const WINDOW_S: f32 = 0.3;
+    let inst = bank.instrument(ins);
+    let layer = bank.layer_for(ins, VEL);
+    let mut ratios: Vec<f32> = bank
+        .zones(ins)
+        .iter()
+        .filter(|z| z.layer == layer && (48.0..=72.0).contains(&z.root))
+        .filter_map(|z| {
+            let b = &bank.buffers[z.buffer];
+            let n = ((WINDOW_S * b.rate) as usize).max(1);
+            let m = n.min(b.data.len());
+            let rms =
+                (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * VEL;
+            (rms > 1e-6).then(|| synth::note_rms(inst.replaces, z.root, VEL, sr, WINDOW_S) / rms)
+        })
+        .collect();
+    if ratios.is_empty() {
+        return 1.0;
+    }
+    ratios.sort_by(f32::total_cmp);
+    ratios[ratios.len() / 2]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1957,17 +2091,114 @@ mod tests {
         assert!(!sampled.bank.has(0, Lane::Rim));
     }
 
+    /// A test e-piano: decaying sines a fifth apart, two layers.
+    fn test_keys(b: &mut SampleBank, sr: f32) {
+        let i = b.add_instrument("test keys", Inst::EPiano, &[0.0, 0.5], 0.08);
+        for (layer, amp) in [(0u8, 0.3f32), (1, 0.8)] {
+            for root in [48u8, 55, 62, 69, 76] {
+                let hz = crate::theory::midi_to_hz(root as f32);
+                let data = (0..(sr as usize))
+                    .map(|n| {
+                        let t = n as f32 / sr;
+                        amp * (core::f32::consts::TAU * hz * t).sin() * (-t * 3.0).exp()
+                    })
+                    .collect();
+                let buf = b.add_note_sample(sr, data);
+                b.add_zone(
+                    i,
+                    root.saturating_sub(3),
+                    root + 3,
+                    layer,
+                    buf,
+                    root as f32,
+                    0.0,
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_sampled_e_piano_plays_and_the_music_stays_the_same() {
+        let sr = 11_025.0;
+        // A seed whose first track has the e-piano on keys.
+        let seed = (1..200)
+            .find(|&s| {
+                Engine::new(sr, s, Mood::Focus).track.inst[Role::Keys as usize] == Inst::EPiano
+            })
+            .expect("some seed plays the e-piano");
+        let mut plain = Engine::new(sr, seed, Mood::Focus);
+        let mut sampled = Engine::new(sr, seed, Mood::Focus);
+        let mut bank = SampleBank::new();
+        test_keys(&mut bank, 8000.0);
+        sampled.load_samples(bank);
+        sampled.force_sampled(Some(true));
+        assert_eq!(sampled.instrument_name(Role::Keys as usize), "test keys");
+        assert!(sampled.status().sampled[Role::Keys as usize]);
+        assert_eq!(plain.instrument_name(Role::Keys as usize), "e-piano");
+        let mut a = vec![0.0; 11_025 * 2];
+        let mut b = vec![0.0; 11_025 * 2];
+        let mut heard = false;
+        for _ in 0..30 {
+            plain.render(&mut a);
+            sampled.render(&mut b);
+            heard |= sampled
+                .voices
+                .iter()
+                .any(|v| matches!(v.kind, Kind::Sample { open: false, .. }) && v.bus == Bus::Music);
+            assert!(b.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
+        }
+        assert!(heard, "no sampled note ever played");
+        assert_ne!(a, b);
+        // The random streams, and so the composition, did not move.
+        assert_eq!(format!("{:?}", plain.rng), format!("{:?}", sampled.rng));
+        assert_eq!(
+            format!("{:?}", plain.kit_rng),
+            format!("{:?}", sampled.kit_rng)
+        );
+        let (sa, sb) = (plain.status(), sampled.status());
+        assert_eq!(
+            (sa.track, sa.bar, sa.progression),
+            (sb.track, sb.bar, sb.progression)
+        );
+        // Forced off, nothing is sampled.
+        sampled.force_sampled(Some(false));
+        assert_eq!(sampled.instrument_name(Role::Keys as usize), "e-piano");
+    }
+
+    #[test]
+    fn a_sampled_instrument_is_level_matched() {
+        let mut bank = SampleBank::new();
+        test_keys(&mut bank, 8000.0);
+        let mut e = Engine::new(44_100.0, 1, Mood::Focus);
+        e.load_samples(bank);
+        // The zone at middle C's neighbour, soft layer at velocity 0.6:
+        // within a decibel of the synth over 300 ms (the median zone is
+        // exact; the others keep their own levels).
+        let z = *e
+            .bank
+            .zones(0)
+            .iter()
+            .find(|z| z.layer == 1 && z.root == 62.0)
+            .unwrap();
+        let b = &e.bank.buffers[z.buffer];
+        let n = (0.3 * b.rate) as usize;
+        let rms = (b.data[..n].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * 0.6;
+        let want = synth::note_rms(Inst::EPiano, 62.0, 0.6, 44_100.0, 0.3);
+        assert!((20.0 * (rms / want).log10()).abs() < 1.0, "{rms} vs {want}");
+    }
+
     #[test]
     fn sampled_voices_are_level_matched() {
         let mut e = Engine::new(44_100.0, 1, Mood::Focus);
         e.load_samples(test_bank());
         for b in &e.bank.buffers {
-            let window = if b.lane == Lane::Kick { 0.4 } else { 0.2 };
+            let lane = b.lane.unwrap();
+            let window = if lane == Lane::Kick { 0.4 } else { 0.2 };
             let n = (window * b.rate) as usize;
             let m = n.min(b.data.len());
             let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt();
-            let want = synth::reference_rms(b.lane, 44_100.0, window)
-                * if b.lane == Lane::Kick {
+            let want = synth::reference_rms(lane, 44_100.0, window)
+                * if lane == Lane::Kick {
                     db_to_gain(SAMPLED_KICK_TRIM_DB)
                 } else {
                     1.0

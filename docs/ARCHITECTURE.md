@@ -45,7 +45,7 @@
 │      │                                                               │
 │ RENDERER    presets per track: FM keys/bells, organ, KS plucks,      │
 │             flute, polyBLEP pads, basses · kick, snare, hat          │
-│             sampled drum kits (SampleBank, from endless-lofi-assets) │
+│             sampled kits, keys (SampleBank, from endless-lofi-assets)│
 │      │      keys+pad (ducked) + lead ─► reverb ─► tape ─► wow        │
 │ FX          bass (ducked) ─► tape · drums ─► crunch ─► tape (hard)   │
 │             sum ─► master LPF ─► bus comp (2:1) ─► + vinyl, textures │
