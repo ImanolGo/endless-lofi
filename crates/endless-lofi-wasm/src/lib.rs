@@ -40,7 +40,7 @@ pub extern "C" fn lofi_new(sample_rate: f32, seed_hi: u32, seed_lo: u32, mood: u
     let mood = Mood::ALL.get(mood as usize).copied().unwrap_or(Mood::Focus);
     let seed = (u64::from(seed_hi) << 32) | u64::from(seed_lo);
     let mut engine = Engine::new(sample_rate, seed, mood);
-    engine.load_samples(endless_lofi_assets::drum_bank());
+    engine.load_samples(endless_lofi_assets::bank());
     Box::into_raw(Box::new(Player {
         engine,
         out: [0.0; 2 * BLOCK_FRAMES],
@@ -102,7 +102,14 @@ pub unsafe extern "C" fn lofi_status(player: *mut Player) -> *const u8 {
         p.status.clear();
         let user = Texture::ALL.map(|t| p.engine.texture(t));
         // A full buffer truncates the JSON; the worklet then drops it.
-        let _ = write_status(&mut p.status, &p.engine.status(), p.engine.drum_kit(), user);
+        let names = core::array::from_fn(|i| p.engine.instrument_name(i));
+        let _ = write_status(
+            &mut p.status,
+            &p.engine.status(),
+            p.engine.drum_kit(),
+            names,
+            user,
+        );
         p.status.bytes.as_ptr()
     })
     .unwrap_or(core::ptr::null())
@@ -139,15 +146,17 @@ unsafe fn with<T>(player: *mut Player, f: impl FnOnce(&mut Player) -> T) -> Opti
 }
 
 /// The status as JSON, for the UI. The seed is a string, since a `u64`
-/// does not fit a JavaScript number. `user` is the user's texture settings
+/// does not fit a JavaScript number. `names` is what plays each role
+/// (`Engine::instrument_name`). `user` is the user's texture settings
 /// (`null` while the mood decides); `textures` is where each one is heading.
 pub fn write_status(
     w: &mut impl Write,
     st: &Status,
     kit: &str,
+    names: [&str; 5],
     user: [Option<f32>; 3],
 ) -> core::fmt::Result {
-    let [keys, lead, counter, pad, bass] = st.instruments;
+    let [keys, lead, counter, pad, bass] = names;
     write!(
         w,
         "{{\"mood\":\"{}\",\"seed\":\"{}\",\"track\":{},\"playing\":{},\"bpm\":{:.0},\"key\":\"{}\",\

@@ -192,6 +192,27 @@ pub enum Inst {
 }
 
 impl Inst {
+    pub const ALL: [Inst; 13] = [
+        Inst::EPiano,
+        Inst::Vibes,
+        Inst::Bells,
+        Inst::Organ,
+        Inst::Nylon,
+        Inst::MutedGuitar,
+        Inst::Harp,
+        Inst::Flute,
+        Inst::WarmPad,
+        Inst::StringPad,
+        Inst::RoundBass,
+        Inst::SubBass,
+        Inst::PluckBass,
+    ];
+
+    /// The instrument with this `name()`.
+    pub fn from_name(name: &str) -> Option<Inst> {
+        Inst::ALL.into_iter().find(|i| i.name() == name)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Inst::EPiano => "e-piano",
@@ -562,6 +583,9 @@ pub enum Kind {
         pos: f64,
         step: f64,
         open: bool,
+        /// Release time constant once the gate closes (s): 10 ms for
+        /// drums (a choked open hat), an instrument's damper for notes.
+        release: f32,
     },
 }
 
@@ -694,8 +718,8 @@ impl Voice {
     }
 
     /// Render one sample of a `Kind::Sample` voice from its buffer: linear
-    /// interpolation, scaled by velocity and gain, with a 10 ms release
-    /// once the gate closes (a choked open hat).
+    /// interpolation, scaled by velocity and gain, with an exponential
+    /// release once the gate closes (a choked open hat, a key let go).
     pub fn tick_sample(&mut self, sr: f32, data: &[f32]) -> f32 {
         if self.done {
             return 0.0;
@@ -704,7 +728,10 @@ impl Voice {
             self.t += 1;
             return 0.0;
         }
-        let Kind::Sample { pos, step, .. } = &mut self.kind else {
+        let Kind::Sample {
+            pos, step, release, ..
+        } = &mut self.kind
+        else {
             self.done = true;
             return 0.0;
         };
@@ -717,7 +744,7 @@ impl Voice {
         let s = data[i] + (data[i + 1] - data[i]) * frac;
         *pos += *step;
         let env = if self.t > self.gate {
-            let e = (-((self.t - self.gate) as f32) / (0.01 * sr)).exp();
+            let e = (-((self.t - self.gate) as f32) / (*release * sr)).exp();
             if e < 1e-3 {
                 self.done = true;
             }
@@ -1163,6 +1190,29 @@ pub fn reference_rms(lane: crate::drums::Lane, sr: f32, window: f32) -> f32 {
     (energy / n as f32).sqrt()
 }
 
+/// RMS over the first `window` seconds of a note of the synthesized
+/// instrument `inst` (its preset, output gain included) at MIDI `note` and
+/// velocity `vel`: the level its sampled stand-in is matched to.
+pub fn note_rms(inst: Inst, note: f32, vel: f32, sr: f32, window: f32) -> f32 {
+    let patch = inst.preset();
+    let kind = Kind::from_patch(&patch, &mut Rng::new(7));
+    let n = (window * sr) as usize;
+    let freq = crate::theory::midi_to_hz(note);
+    let mut v = Voice::new(
+        kind,
+        Bus::Music,
+        freq,
+        vel,
+        0,
+        n as i64 * 4,
+        0.0,
+        patch.gain,
+        7,
+    );
+    let energy: f32 = (0..n).map(|_| v.tick(sr).powi(2)).sum();
+    (energy / n as f32).sqrt()
+}
+
 pub fn kick(kit: &DrumKit) -> Kind {
     Kind::Kick {
         k: *kit,
@@ -1355,6 +1405,14 @@ mod tests {
     /// Presets that share a role sit within a few dB of each other over the
     /// first 200 ms of a note, so swapping instruments between tracks
     /// doesn't jump the mix level.
+    #[test]
+    fn every_instrument_is_listed_once() {
+        for (i, inst) in Inst::ALL.iter().enumerate() {
+            assert_eq!(Inst::from_name(inst.name()), Some(*inst));
+            assert!(!Inst::ALL[..i].contains(inst));
+        }
+    }
+
     #[test]
     fn presets_are_balanced() {
         let sr = 44_100.0;
@@ -1564,6 +1622,7 @@ mod tests {
             pos: 0.0,
             step: 0.5,
             open: true,
+            release: 0.01,
         };
         let mut v = Voice::new(kind, Bus::Drums, 0.0, 1.0, 2, 10_000, 0.0, 2.0, 1);
         let out: Vec<f32> = (0..6).map(|_| v.tick_sample(1000.0, &data)).collect();

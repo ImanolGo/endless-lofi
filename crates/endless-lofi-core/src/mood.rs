@@ -68,6 +68,7 @@ impl Mood {
                     offbeat: (0.4, 0.6),
                 },
                 kit_808: 0.0,
+                sampled_keys: 0.75,
                 hat_density: 0.8,
                 melody_density: 0.30,
                 harmonic_rhythm: &[1, 1, 2],
@@ -118,6 +119,7 @@ impl Mood {
                     offbeat: (0.4, 0.6),
                 },
                 kit_808: 0.0,
+                sampled_keys: 0.75,
                 hat_density: 0.9,
                 melody_density: 0.45,
                 harmonic_rhythm: &[1],
@@ -162,6 +164,7 @@ impl Mood {
                     offbeat: (0.4, 0.55),
                 },
                 kit_808: 0.35,
+                sampled_keys: 0.6,
                 hat_density: 1.0,
                 melody_density: 0.55,
                 harmonic_rhythm: &[1],
@@ -205,6 +208,7 @@ impl Mood {
                     offbeat: (0.45, 0.6),
                 },
                 kit_808: 0.0,
+                sampled_keys: 0.8,
                 hat_density: 0.55,
                 melody_density: 0.22,
                 harmonic_rhythm: &[1, 2],
@@ -240,6 +244,7 @@ impl Mood {
                 drums: false,
                 feel: FeelRange::NONE,
                 kit_808: 0.0,
+                sampled_keys: 0.8,
                 hat_density: 0.0,
                 melody_density: 0.10,
                 harmonic_rhythm: &[2],
@@ -280,6 +285,10 @@ pub struct MoodParams {
     /// Chance that a track plays the 808 voices instead of a sampled kit
     /// (when kits are loaded).
     pub kit_808: f32,
+    /// Share of tracks on which an instrument with a sampled stand-in
+    /// (the e-piano: a Wurlitzer) plays the samples instead of the synth,
+    /// when they are loaded. The rest keep the synth, for variety.
+    pub sampled_keys: f32,
     pub hat_density: f32,
     pub melody_density: f32,
     /// How long each written chord lasts, picked per track: 1 = as

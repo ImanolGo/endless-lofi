@@ -8,7 +8,7 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 | Instrument | Now | v2 synth target | Sample option | Sample source → license |
 |---|---|---|---|---|
-| Electric piano | 3 FM operator pairs (body, tine, detuned), velocity → brightness, key scaling, tremolo, bark | — | **Yes, first in S5** | Greg Sullivan E-Pianos (check the licence) · own recording → CC0 · jRhodes3c → CC BY-NC(-SA), never in the default build |
+| Electric piano | Sampled Wurlitzer EP200 on 60–80% of tracks (`MoodParams::sampled_keys`); otherwise 3 FM operator pairs (body, tine, detuned), velocity → brightness, key scaling, tremolo, bark | — | **Done (S5 step 1), pending listening** | Greg Sullivan E-Pianos → CC BY 3.0 (in use) · own recording → CC0 · jRhodes3c → CC BY-NC(-SA), never in the default build |
 | Vibraphone, bells | FM presets: vibes (partials 1 : 4, motor tremolo), bells (inharmonic 3.5 ratio) | — | Optional | VCSL → CC0 |
 | Organ, flute | Organ: 3 drawbar sines + percussion + slow tremolo. Flute: sine harmonics + breath noise + delayed vibrato | — | Optional | VCSL → CC0 |
 | Acoustic piano | — | — (hard to synthesize well) | **Yes, primary** | Salamander (trimmed) → CC BY 3.0 · VCSL → CC0 · FreePats small piano → CC0 |
@@ -60,7 +60,9 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 **Crate boundary (AGENTS.md hard rule 2):** `endless-lofi-core` stays dependency-free and has no threads or I/O. File reading and decoding live in `endless-lofi-assets` or the apps. The core only receives already-decoded `f32` sample buffers, handed over before playback, and plays them back without allocating.
 
-**Melodic instruments (S5, next).** Extend our own `SampleBank` rather than adopt a SoundFont player: pitched zones every minor third, two velocity layers, 3–5 s notes with a release fade at 22–32 kHz mono, an amplitude envelope with release, per-voice pitch drift and the "resample" trick (the whole keys part pitched down a few semitones) as lo-fi options. One instrument per PR, each as a blind A/B against its synth with the same seed (PLAN.md S5). Budget: 8–20 MB in total, loaded per mood on the web.
+**Melodic instruments (S5).** Step 1, the e-piano, is in: a sampled Wurlitzer (see [ASSETS.md](ASSETS.md#in-the-app-now)). `SampleBank` holds instruments of zones (key range, velocity layer, root with tuning, level); `Engine::play` swaps the synthesized voice for a sample voice when the track's instrument has a sampled stand-in. The choice per track is a hash of the seed and track number, and the synth's random draws happen either way, so a seed's music is identical with or without samples: `ENDLESS_LOFI_KEYS=synth` renders bit-identical to a build without them (checked), which makes the blind A/B exact. Each note gets up to ±4 cents of drift and a 90 ms damper release; one gain per instrument matches it to the FM e-piano over the first 300 ms of notes around middle C (velocity 0.6). Still to do: the "resample" trick, and loading instruments per mood on the web (they are embedded for now, 2.2 MB).
+
+The plan for the rest: extend our own `SampleBank` rather than adopt a SoundFont player: pitched zones every minor third, two velocity layers, 3–5 s notes with a release fade at 22–32 kHz mono, an amplitude envelope with release, per-voice pitch drift and the "resample" trick (the whole keys part pitched down a few semitones) as lo-fi options. One instrument per PR, each as a blind A/B against its synth with the same seed (PLAN.md S5). Budget: 8–20 MB in total, loaded per mood on the web.
 
 - **Format and decoding:** the in-house `LOFIKIT1` format (16-bit PCM) keeps `endless-lofi-assets` free of dependencies, but melodic sets are 10× larger than the drums. If they need compression, `lewton` (pure-Rust Ogg Vorbis, MIT/Apache) in `endless-lofi-assets` is the candidate; discuss it as rule 2 asks. Decode at load time, never in the audio callback. `symphonia` is an alternative but is MPL-2.0.
 - **Mapping:** SFZ (sfzformat.com) is the reference for zone and velocity mapping (`lokey`/`hikey`, `pitch_keycenter`, `lovel`/`hivel`, round robins). The earlier idea of playing SF2/SF3 through `rustysynth` is dropped: our own sampler already has the round robins, level matching and lo-fi treatment.
@@ -69,11 +71,11 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 A Rust `xtask` (`cargo xtask assets`), run offline, not shipped. It is done for drums (see [ASSETS.md](ASSETS.md#in-the-app-now)):
 
-1. Read `assets/manifest.toml` (source repository, author, licence, files), download the files into `training/data/samples/`, refuse any licence but CC0 or public domain.
+1. Read `assets/manifest.toml` (source repository, author, licence, files), download the files into `training/data/samples/`, refuse any licence but CC0, public domain or CC BY.
 2. Mix the microphones, pitch down by resampling, trim to the onset, low-pass hats, saturate, soften the attack, fade out, quantize to 12 bits at 26.04 kHz.
 3. Write `crates/endless-lofi-assets/data/drums.lofikit` (16-bit mono PCM) and print the `CREDITS.md` table, so licensing can't drift from the files.
 
-For melodic instruments (S5) the same pipeline will cut notes to 3–5 s with a release fade, at 22 to 32 kHz.
+For melodic instruments (S5) it reads the source's SFZ mapping (a subset), keeps the chosen velocity layers, resamples to 22–32 kHz, trims each note to its onset and to 3–5 s with a fade, scales the instrument as a whole and saturates it, and writes `keys.lofikit` (`LOFIINS1`).
 
 Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 8 MB initial web download.**
 

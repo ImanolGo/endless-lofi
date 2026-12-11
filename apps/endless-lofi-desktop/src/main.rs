@@ -237,7 +237,7 @@ fn main() {
     let mut since_status = status_every;
     let mut engine = Engine::new(sample_rate, seed, start_mood);
     // The embedded drum kits, loaded before the audio thread starts.
-    engine.load_samples(endless_lofi_assets::drum_bank());
+    engine.load_samples(endless_lofi_assets::bank());
     // Fixed scratch buffer, allocated once here and never resized.
     let mut scratch = vec![0.0f32; CHUNK_FRAMES * 2];
 

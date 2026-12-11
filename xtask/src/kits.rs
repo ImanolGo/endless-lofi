@@ -18,6 +18,8 @@ pub struct Manifest {
     pub treatment: Treatment,
     pub source: Vec<Source>,
     pub kit: Vec<KitSpec>,
+    #[serde(default)]
+    pub instrument: Vec<crate::instruments::InstrumentSpec>,
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -58,8 +60,10 @@ pub struct HitSpec {
     pub lowpass: Option<f64>,
 }
 
-/// Licences allowed in the default build (docs/ASSETS.md, PLAN decision 4).
-const ALLOWED: [&str; 2] = ["CC0-1.0", "public-domain"];
+/// Licences allowed in the default build (docs/ASSETS.md, PLAN decision 4):
+/// CC0 and public domain, and CC BY, whose attribution goes into
+/// CREDITS.md and the app's credits.
+const ALLOWED: [&str; 4] = ["CC0-1.0", "public-domain", "CC-BY-3.0", "CC-BY-4.0"];
 
 pub fn build(root: &Path) -> Result<(), String> {
     let text = std::fs::read_to_string(root.join("assets/manifest.toml"))
@@ -135,6 +139,39 @@ pub fn build(root: &Path) -> Result<(), String> {
             kit.hits.len()
         );
     }
+    let mut instruments = Vec::new();
+    for spec in &manifest.instrument {
+        let source = manifest
+            .source
+            .iter()
+            .find(|s| s.id == spec.source)
+            .ok_or(format!("{}: unknown source {}", spec.name, spec.source))?;
+        if !ALLOWED.contains(&source.license.as_str()) {
+            return Err(format!(
+                "{}: licence {} is not allowed",
+                source.id, source.license
+            ));
+        }
+        let ins = crate::instruments::build(spec, source, &cache)?;
+        let secs: f64 = ins
+            .samples
+            .iter()
+            .map(|s| s.len() as f64 / ins.rate as f64)
+            .sum();
+        println!(
+            "  {}: {} zones in {} layers, {} samples, {secs:.1} s of audio",
+            ins.name,
+            ins.zones.len(),
+            ins.layers.len(),
+            ins.samples.len()
+        );
+        instruments.push(ins);
+    }
+    let bytes = endless_lofi_assets::ins_format::encode(&instruments);
+    let out = root.join("crates/endless-lofi-assets/data/keys.lofikit");
+    std::fs::write(&out, &bytes).map_err(|e| e.to_string())?;
+    println!("wrote {} ({} kB)", out.display(), bytes.len() / 1024);
+
     println!("\nCredits (CREDITS.md):\n");
     println!("| File(s) | Title | Author | Source | License | Changes |");
     println!("|---|---|---|---|---|---|");
@@ -150,11 +187,22 @@ pub fn build(root: &Path) -> Result<(), String> {
             spec.name, s.title, s.author, s.url, s.license, spec.pitch, manifest.treatment.rate
         );
     }
+    for spec in &manifest.instrument {
+        let s = manifest
+            .source
+            .iter()
+            .find(|s| s.id == spec.source)
+            .unwrap();
+        println!(
+            "| `crates/endless-lofi-assets/data/keys.lofikit`, instrument \"{}\" (`{}`) | {} | {} | {} | {} | resampled to {} Hz, trimmed to its onset and to {} s with a {} s fade, scaled as a whole and tape-saturated (drive {}) |",
+            spec.name, spec.sfz, s.title, s.author, s.url, s.license, spec.rate, spec.length, spec.fade, spec.drive
+        );
+    }
     Ok(())
 }
 
 /// Download `path` from `raw` into `dir` unless it is already there.
-fn fetch(dir: &Path, raw: &str, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn fetch(dir: &Path, raw: &str, path: &str) -> Result<PathBuf, String> {
     let local = dir.join(path);
     if local.exists() {
         return Ok(local);
@@ -177,7 +225,7 @@ fn fetch(dir: &Path, raw: &str, path: &str) -> Result<PathBuf, String> {
 }
 
 /// Decode a FLAC or WAV file to mono (channels averaged) and its rate.
-fn decode(path: &Path) -> Result<(Vec<f64>, u32), String> {
+pub(crate) fn decode(path: &Path) -> Result<(Vec<f64>, u32), String> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let (interleaved, channels, rate, bits) = match path.extension().and_then(|e| e.to_str()) {
         Some("flac") => {

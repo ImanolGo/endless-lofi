@@ -1,6 +1,7 @@
 //! Development tasks that need dependencies the core must not have.
 
 pub mod audit;
+pub mod instruments;
 pub mod kits;
 pub mod web;
 
@@ -32,10 +33,11 @@ pub struct Loudness {
     pub true_peak: f64,
 }
 
-/// An engine as the app runs it: with the embedded drum kits loaded.
+/// An engine as the app runs it: with the embedded drum kits and
+/// instruments loaded.
 pub fn engine(sr: f32, seed: u64, mood: Mood) -> Engine {
     let mut e = Engine::new(sr, seed, mood);
-    e.load_samples(endless_lofi_assets::drum_bank());
+    e.load_samples(endless_lofi_assets::bank());
     e
 }
 

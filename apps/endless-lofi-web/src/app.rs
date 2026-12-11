@@ -476,6 +476,15 @@ pub fn App() -> Element {
                         span { class: "dim", "{volume()}%" }
                     }
                     p { class: "keys dim", "Keys: Space play/pause · N next · 1–5 moods" }
+                    p { class: "credits dim",
+                        "Drums: Karoryfer Samples (CC0). Wurlitzer: Greg Sullivan, SFZ by kinwie (CC BY 3.0). "
+                        a {
+                            href: "https://github.com/ImanolGo/endless-lofi/blob/main/CREDITS.md",
+                            target: "_blank",
+                            rel: "noopener",
+                            "Credits"
+                        }
+                    }
                 }
             }
         }

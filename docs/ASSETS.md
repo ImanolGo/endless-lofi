@@ -40,7 +40,7 @@ Verify each license on the actual download page before adding anything.
   - Keep the Freesound URL and author name for `CREDITS.md`.
 
 ### Gaps
-- No good CC0 Rhodes exists. Options: FM synthesis (current approach), jRhodes3 as an NC option, or record one (2 velocity layers, every minor third, about an afternoon).
+- No good CC0 Rhodes exists. Options: FM synthesis (current approach), jRhodes3 as an NC option, or record one (2 velocity layers, every minor third, about an afternoon). The CC BY Wurlitzer now covers the e-piano role.
 
 ## Size budget
 
@@ -58,9 +58,16 @@ For lo-fi, compression artifacts are hidden by the low-pass filter and the noise
 
 Three drum kits (kick, snare, rim, closed and open hat; 2 velocity layers for kick, snare and closed hat; 3 round robins each), from Karoryfer's CC0 kits Big Rusty, Swirly and Unruly: 1.25 MB in `crates/endless-lofi-assets/data/drums.lofikit`, embedded in the binary. Swirly has no side stick, so its rim, and every kit's shaker, stay synthesized.
 
-- **Manifest:** `assets/manifest.toml` lists every source file, its source repository, author and licence, and the treatment. `cargo xtask assets` downloads the files into `training/data/samples/` (gitignored), rebuilds the kit file and prints the credits table. It refuses any licence other than CC0 or public domain.
+- **Manifest:** `assets/manifest.toml` lists every source file, its source repository, author and licence, and the treatment. `cargo xtask assets` downloads the files into `training/data/samples/` (gitignored), rebuilds the kit file and prints the credits table. It refuses any licence other than CC0, public domain or CC BY (3.0 or 4.0).
 - **Format:** a small in-house one (`LOFIKIT1`: a header, then 16-bit mono PCM per round robin), so `endless-lofi-assets` needs no decoder dependency. The source FLAC and WAV files are decoded only by the xtask (`claxon`, `hound`).
 - **Treatment** (offline, in the xtask): mics mixed, pitched down 2 to 4 semitones by resampling, trimmed to the onset, low-passed at 5 to 6 kHz for hats, tape-saturated, a 1.5 ms softened attack, a fade-out, and quantized to 12 bits at 26.04 kHz (the SP-1200's rate).
+
+One sampled instrument (PLAN.md S5, step 1): Greg Sullivan's **Wurlitzer EP200** (CC BY 3.0, SFZ mapping by kinwie), standing in for the synthesized e-piano on most tracks that use one (`MoodParams::sampled_keys`). 2.2 MB in `crates/endless-lofi-assets/data/keys.lofikit`, embedded.
+
+- **Mapping:** the xtask reads the source's SFZ file (a subset: groups by `lovel`, regions with key range, key centre, `tune` and `volume`, `#define` and `default_path`). The mp and f layers are kept (24 zones, about every third to sixth key); velocities below the f layer play mp.
+- **Format:** `LOFIINS1`, next to `LOFIKIT1`: the instrument, its layers, 16-bit mono recordings and its zones (key range, layer, root in cents, level).
+- **Treatment:** resampled to 24 kHz, trimmed to the onset, cut to 3.5 s with a 1 s fade, scaled as a whole (so the layers keep their levels) and gently tape-saturated.
+- **Playback** (core): the zone nearest the key in the velocity's layer, repitched by resampling with up to ±4 cents of drift per note, a 90 ms damper release, and one gain per instrument that matches it to the synthesized e-piano around middle C.
 
 Earlier candidates that were not used: Sonic Pi's bundled samples (CC0, from Freesound) are a good source of single hits, but have no round robins.
 
@@ -68,10 +75,10 @@ Earlier candidates that were not used: Sonic Pi's bundled samples (CC0, from Fre
 
 ```
 assets/manifest.toml                    every sampled source file: repository, author, licence, treatment
-crates/endless-lofi-assets/data/        the built kits, embedded in the binary (drums.lofikit)
+crates/endless-lofi-assets/data/        the built kits and instruments, embedded in the binary (drums.lofikit, keys.lofikit)
 training/data/samples/                  downloaded sources (gitignored; `cargo xtask assets` fills it)
 ```
 
-Melodic instruments (PLAN.md S5) will follow the same path: listed in the manifest, built by the xtask, and loaded per mood on the web.
+Further melodic instruments (PLAN.md S5) follow the same path. Loading them per mood on the web, instead of embedding them in `engine.wasm`, is still to do.
 
 Sources for everything above: [REFERENCES.md](REFERENCES.md).

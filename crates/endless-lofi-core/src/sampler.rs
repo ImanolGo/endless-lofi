@@ -1,9 +1,11 @@
-//! Sampled drum kits. The bank holds `f32` buffers that the app hands over
-//! before playback (decoded by `endless-lofi-assets`); the core never reads
-//! files (AGENTS.md rule 2). Building a bank allocates; playing from it
-//! does not, so `Engine::render` stays real-time safe.
+//! Sampled drum kits and melodic instruments. The bank holds `f32` buffers
+//! that the app hands over before playback (decoded by
+//! `endless-lofi-assets`); the core never reads files (AGENTS.md rule 2).
+//! Building a bank allocates; playing from it does not, so `Engine::render`
+//! stays real-time safe.
 
 use crate::drums::Lane;
+use crate::synth::Inst;
 
 /// Velocity at and above which a hit plays the hard layer.
 pub const HARD_LAYER_FROM: f32 = 0.6;
@@ -13,10 +15,35 @@ pub struct Buffer {
     pub data: Vec<f32>,
     /// The buffer's own sample rate (Hz).
     pub rate: f32,
-    /// Gain that matches it to the synthesized voice of its lane (set by
-    /// `Engine::load_samples`).
+    /// Gain that matches it to the synthesized voice it stands in for (set
+    /// by `Engine::load_samples`), times its zone's own level.
     pub gain: f32,
-    pub lane: Lane,
+    /// The drum lane, or `None` for a note of a melodic instrument.
+    pub lane: Option<Lane>,
+}
+
+/// A sampled melodic instrument: recorded notes by key range and velocity
+/// layer, standing in for one of the synthesized instruments.
+pub struct SampledInst {
+    pub name: String,
+    pub replaces: Inst,
+    /// Lowest velocity (0..1) of each layer, softest first.
+    layers: Vec<f32>,
+    zones: Vec<Zone>,
+    /// Release time constant after the note ends (s).
+    pub release_s: f32,
+}
+
+/// The keys one recording plays at one velocity layer.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Zone {
+    pub lo: u8,
+    pub hi: u8,
+    pub layer: u8,
+    /// Index into the bank's buffers.
+    pub buffer: usize,
+    /// The MIDI pitch the recording plays at (fractional: tuning included).
+    pub root: f32,
 }
 
 /// A kit: for each lane and velocity layer, its round robins.
@@ -30,6 +57,7 @@ pub struct SampleKit {
 pub struct SampleBank {
     pub(crate) buffers: Vec<Buffer>,
     kits: Vec<SampleKit>,
+    pub(crate) instruments: Vec<SampledInst>,
 }
 
 impl SampleBank {
@@ -55,8 +83,115 @@ impl SampleBank {
             data,
             rate,
             gain: 1.0,
-            lane,
+            lane: Some(lane),
         });
+    }
+
+    /// Add a melodic instrument that can stand in for `replaces`, with its
+    /// velocity layers' lowest velocities (0..1, softest first) and its
+    /// release time (s). Returns its index.
+    pub fn add_instrument(
+        &mut self,
+        name: &str,
+        replaces: Inst,
+        layers: &[f32],
+        release_s: f32,
+    ) -> usize {
+        self.instruments.push(SampledInst {
+            name: name.to_string(),
+            replaces,
+            layers: layers.to_vec(),
+            zones: Vec::new(),
+            release_s,
+        });
+        self.instruments.len() - 1
+    }
+
+    /// Add a recording to the bank for zones to share. `rate` is its sample
+    /// rate. Returns its buffer index.
+    pub fn add_note_sample(&mut self, rate: f32, data: Vec<f32>) -> usize {
+        self.buffers.push(Buffer {
+            data,
+            rate,
+            gain: 1.0,
+            lane: None,
+        });
+        self.buffers.len() - 1
+    }
+
+    /// Map keys `lo..=hi` of velocity `layer` of instrument `ins` to the
+    /// recording `buffer`, which sounds at MIDI pitch `root` and plays at
+    /// `gain_db` relative to the instrument's other zones.
+    #[allow(clippy::too_many_arguments)]
+    pub fn add_zone(
+        &mut self,
+        ins: usize,
+        lo: u8,
+        hi: u8,
+        layer: u8,
+        buffer: usize,
+        root: f32,
+        gain_db: f32,
+    ) {
+        self.buffers[buffer].gain = 10f32.powf(gain_db / 20.0);
+        self.instruments[ins].zones.push(Zone {
+            lo,
+            hi,
+            layer,
+            buffer,
+            root,
+        });
+    }
+
+    pub fn instrument_count(&self) -> usize {
+        self.instruments.len()
+    }
+
+    pub fn instrument(&self, ins: usize) -> &SampledInst {
+        &self.instruments[ins]
+    }
+
+    /// The zones of instrument `ins`.
+    pub fn zones(&self, ins: usize) -> &[Zone] {
+        &self.instruments[ins].zones
+    }
+
+    /// The velocity layer `vel` (0..1) plays on instrument `ins`.
+    pub fn layer_for(&self, ins: usize, vel: f32) -> u8 {
+        self.instruments[ins]
+            .layers
+            .iter()
+            .rposition(|&lo| vel >= lo)
+            .unwrap_or(0) as u8
+    }
+
+    /// The first instrument that stands in for `inst`, if any.
+    pub fn instrument_for(&self, inst: Inst) -> Option<usize> {
+        self.instruments
+            .iter()
+            .position(|i| i.replaces == inst && !i.zones.is_empty())
+    }
+
+    /// The recording for `note` (MIDI, may be fractional) at `vel` (0..1)
+    /// on instrument `ins`: the zone nearest the key (one that holds it,
+    /// if any), and among those the one whose layer is nearest the
+    /// velocity's. Returns the buffer and how many semitones to
+    /// shift it. No allocation.
+    pub fn pick_note(&self, ins: usize, note: f32, vel: f32) -> Option<(usize, f32)> {
+        let inst = &self.instruments[ins];
+        let want = self.layer_for(ins, vel) as i32;
+        let key = note.round().clamp(0.0, 127.0) as u8;
+        // Rank by distance in keys, then by distance in layers.
+        let distance = |z: &Zone| {
+            let off = if key < z.lo {
+                z.lo - key
+            } else {
+                key.saturating_sub(z.hi)
+            };
+            off as u32 * 1000 + (want - z.layer as i32).unsigned_abs()
+        };
+        let z = inst.zones.iter().min_by_key(|z| distance(z))?;
+        Some((z.buffer, note - z.root))
     }
 
     pub fn kit_count(&self) -> usize {
@@ -118,5 +253,27 @@ mod tests {
         assert_eq!(b.pick(k, Lane::Hat, 0.2), Some(5));
         assert_eq!(b.pick(k, Lane::Kick, 0.9), None);
         assert!(b.has(k, Lane::Hat) && !b.has(k, Lane::Rim));
+    }
+
+    #[test]
+    fn picks_notes_by_key_and_layer() {
+        let mut b = SampleBank::new();
+        let i = b.add_instrument("wurli", Inst::EPiano, &[0.0, 0.5], 0.1);
+        let soft = b.add_note_sample(26_040.0, vec![0.0; 4]);
+        let hard = b.add_note_sample(26_040.0, vec![0.0; 4]);
+        let high = b.add_note_sample(26_040.0, vec![0.0; 4]);
+        b.add_zone(i, 48, 59, 0, soft, 52.0, 0.0);
+        b.add_zone(i, 48, 59, 1, hard, 53.5, -6.0);
+        b.add_zone(i, 60, 72, 1, high, 66.0, 0.0);
+        assert_eq!(b.instrument_for(Inst::EPiano), Some(i));
+        assert_eq!(b.instrument_for(Inst::Vibes), None);
+        assert_eq!(b.pick_note(i, 50.0, 0.3), Some((soft, -2.0)));
+        assert_eq!(b.pick_note(i, 50.0, 0.8), Some((hard, -3.5)));
+        assert_eq!(b.pick_note(i, 70.0, 0.9), Some((high, 4.0)));
+        // No soft zone up there: the hard one, rather than a far soft one.
+        assert_eq!(b.pick_note(i, 70.0, 0.2), Some((high, 4.0)));
+        // Below every zone: the nearest ones, then the layer's.
+        assert_eq!(b.pick_note(i, 40.0, 0.2), Some((soft, -12.0)));
+        assert!((b.buffers[hard].gain - 0.501).abs() < 0.001);
     }
 }

@@ -113,7 +113,7 @@ The largest change. Keep `theory`, `voicing`, `harmony`, `bassline`, `drums` and
 
 One instrument per PR, each as a blind A/B against its synth (same seed), as `docs/SOUND.md` already describes.
 
-1. Electric piano: the biggest gap. Candidate: Greg Sullivan E-Pianos (check the licence), or the CC0 recording `SOUND.md` plans.
+1. Electric piano: the biggest gap. Done, pending the listening pass: Greg Sullivan's Wurlitzer EP200 (CC BY 3.0), two layers, on 60–80% of the tracks that use an e-piano.
 2. Upright or felt piano: VCSL (CC0) or a trimmed Salamander (CC BY 3.0).
 3. Upright bass: Karoryfer Meatbass (CC0).
 4. Vibraphone (VCSL, CC0), nylon guitar (Karoryfer Emilyguitar, CC0).
