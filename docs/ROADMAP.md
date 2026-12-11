@@ -4,7 +4,7 @@
 
 **Now (December 2026):** Phase 0 sound work is done through PLAN step S4 (audit tool, mix, groove, sampled drum kits, loop-first composer), the control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume, and the web app (#29) plays all five moods in the browser. The terminal player stays for desktop.
 
-**Next:** S5 melodic samples (PLAN order of work #8), then the desktop app (#9). Testing the web app on phones (Android Chrome, iOS Safari) is open. The listening pass on every mood stays open, and every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
+**Next:** the desktop app (PLAN order of work #9). Testing the web app on phones (Android Chrome, iOS Safari) is open. The listening pass on every mood stays open, and every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
 
 ## Phase 0: sound and core (desktop)
 
@@ -48,7 +48,7 @@
 - [ ] S2 groove, second half: per-instrument timing and velocity tables from the Groove MIDI Dataset (`cargo xtask groove`; PLAN order #12)
 - [x] S3 sampler and drum kits (#24): `SampleBank` in the core (velocity layers, round robins, level-matched to the synth voices); `endless-lofi-assets` with three embedded CC0 kits from Karoryfer (1.25 MB); `cargo xtask assets`; the 808 kit stays for energize and A/B
 - [x] S4 loop-first composer (#25): one 4- or 8-bar loop per track with a hook written once, arranged as intro → groove → hook → (B) → breakdown → return → outro over 130–170 s; fades, filter moves, fills and drops at section ends
-- [ ] S5 melodic samples, one instrument per PR with a blind A/B against its synth: electric piano (sampled Wurlitzer, #30), upright piano (VCSL, #31), upright bass (Meatbass, #32), vibraphone (VCSL, #34), nylon guitar (FreePats, #35), and the "resample" trick (waiting for the listening pass) (PLAN order #8). On the web they load after the music starts (first download about 1.2 MB)
+- [x] S5 melodic samples, one instrument per PR with a blind A/B against its synth: electric piano (sampled Wurlitzer, #30), upright piano (VCSL, #31), upright bass (Meatbass, #32), vibraphone (VCSL, #34), nylon guitar (FreePats, #35), and the "resample" trick (#36) (PLAN order #8). On the web they load after the music starts (first download about 1.2 MB)
 - [ ] S6 harmony tables from Chordonomicon (optional; PLAN order #12)
 - [ ] Listening pass on every mood; tune levels and timbres
 

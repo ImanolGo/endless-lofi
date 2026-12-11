@@ -109,7 +109,7 @@ The largest change. Keep `theory`, `voicing`, `harmony`, `bassline`, `drums` and
 - Sleep keeps its slow, drumless form but gets the same repeat-and-subtract logic.
 - **Targets:** loop self-similarity ≥ 0.5, level spread ≥ 4 dB, and a test that bars 1 to 4 and 5 to 8 of the main section play the same hook pitches.
 
-### S5. Melodic samples (next sound step)
+### S5. Melodic samples (done)
 
 One instrument per PR, each as a blind A/B against its synth (same seed), as `docs/SOUND.md` already describes.
 
@@ -121,7 +121,7 @@ One instrument per PR, each as a blind A/B against its synth (same seed), as `do
 
 On the web the instruments load after the music starts, between audio blocks, so the first download is about 1.2 MB (see ASSETS.md).
 
-Zones every minor third, two velocity layers, 22 to 32 kHz mono, 3 to 5 s with a release fade. Budget: 8 to 20 MB in total, loaded after start on the web. Add per-voice pitch drift and the "resample" trick (pitch the whole keys part down a few semitones) as lo-fi options: drift done with step 1, the resample trick done, pending the listening pass (each note from a recording 2 to 5 semitones higher, slowed down, on a share of tracks per mood).
+Zones every minor third, two velocity layers, 22 to 32 kHz mono, 3 to 5 s with a release fade. Budget: 8 to 20 MB in total, loaded after start on the web. Add per-voice pitch drift and the "resample" trick (pitch the whole keys part down a few semitones) as lo-fi options: drift done with step 1, the resample trick done (#36; each note from a recording 2 to 5 semitones higher, slowed down, on a share of tracks per mood).
 
 ### S6. Harmony from data (optional)
 
@@ -194,8 +194,8 @@ Drop the claim "non-repeating" and say "always changing" instead.
 | 5 | S4 loop-first composer | yes | 1 | done, #25 |
 | 6 | Control layer (`Command`, timer, skip) | no | | done, #26 |
 | 7 | Web app | no | 6 | done, #29 (phones still to test) |
-| 8 | S5 melodic samples, one instrument each | yes | 4 | **next** |
-| 9 | Desktop app | no | 7 | open |
+| 8 | S5 melodic samples, one instrument each | yes | 4 | done, #30–#36 (web loading #33) |
+| 9 | Desktop app | no | 7 | **next** |
 | 10 | Android app | no | 6 | open |
 | 11 | README, demo video | no | 7 | open |
 | 12 | S2 tables from Groove MIDI, S6 harmony tables | yes | 3 | open |
