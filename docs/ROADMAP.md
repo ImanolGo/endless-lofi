@@ -101,9 +101,9 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 **Instruments and samples:**
 - [x] I1 (#62) modal mallets (marimba, kalimba, glockenspiel, celesta, music box) and a pickup e-piano
 - [x] I2 (#64) pads: Juno-style, tape flutes and strings, a vowel pad, a frozen pad
-- [ ] B1 bass sound: a plucked electric bass model with a pickup, a ladder-filter synth bass, recorded CC0 electric basses (FreePats Yamaha RBX, Karoryfer Fashionbass, Growlybass or Swagbass) (synthesized basses in #66; the recordings come with I3)
+- [x] B1 (#66, B1b PR) bass sound: a plucked electric bass model with a pickup, a ladder-filter synth bass, recorded CC0 electric basses (FreePats Yamaha RBX, Karoryfer Fashionbass, Growlybass or Swagbass); the recorded one is Swagbass
 - [x] B2 (#65) bass lines and grooves: about 25 patterns, lines locked to the kick, a walking-line generator, a riff per track, phrase-end fills, grooves that leave the bass room
-- [ ] I3 QOA-compressed kits, then a Rhodes Mark II, a jazz guitar, an electric bass, a kalimba, two more drum kits, percussion, a rare sax or trumpet lead (QOA instruments, 13.8 to 3.5 MB, in #68)
+- [ ] I3 QOA-compressed kits, then a Rhodes Mark II, a jazz guitar, an electric bass, a kalimba, two more drum kits, percussion, a rare sax or trumpet lead (QOA instruments, 13.8 to 3.5 MB, in #68; the electric bass in B1b PR)
 - [ ] I4 recorded textures from Freesound CC0 (replaces the texture library item below), with new kinds: café, fire, night, ocean, train
 
 **Learned, offline (optional; each must win a blind A/B):**

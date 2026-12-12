@@ -356,6 +356,33 @@ release_ms = 80
 # Neighbouring notes are up to 8 dB apart, as plucked basses are.
 even = 0.8
 
+[[source]]
+id = "swagbass"
+title = "Swagbass"
+author = "Karoryfer Samples (D. Smolken)"
+license = "CC0-1.0"
+url = "https://github.com/sfzinstruments/karoryfer.swagbass"
+raw = "https://raw.githubusercontent.com/sfzinstruments/karoryfer.swagbass/master/"
+
+# Electric bass, fingered: an Ibanez with old flatwound strings, neck
+# pickup, recorded direct, the round, dull bass of soul and lo-fi records.
+# Zones every minor third, the soft and middle of its three velocity
+# layers, the first of four round robins; the fret noises mapped above the
+# notes are left out.
+[[instrument]]
+name = "electric bass"
+source = "swagbass"
+replaces = "finger bass"
+sfz = "swagbass_clean.sfz"
+layers = [1, 51]
+skip = ["noises/"]
+rate = 16000
+length = 3.0
+fade = 1.0
+drive = 1.2
+release_ms = 80
+even = 0.8
+
 # Vibraphone, soft mallets (VCSL): every third from F3 to E6, its two
 # velocity layers. Two soft notes only have their second round robin.
 [[instrument]]
