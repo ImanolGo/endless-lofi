@@ -10,8 +10,8 @@ use crate::bassline::{self, Approach, WalkUp, WALK_NOTES};
 use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS};
 use crate::fx::{
-    drive, Ambience, Biquad, Compressor, Crunch, Delay, Ducker, Limiter, Lowpass, Reverb, Texture,
-    Vinyl, WowFlutter,
+    drive, Ambience, AutoPan, Azimuth, Biquad, Chorus, Compressor, Crunch, Delay, Ducker, Limiter,
+    Lowpass, Reverb, Texture, Vinyl, WowFlutter,
 };
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
@@ -130,6 +130,37 @@ const MELODY_SWING: f64 = 0.8;
 /// to this share of the tempo over its last two bars.
 const TEMPO_DRIFT: f32 = 0.015;
 const RITARD: (f32, f32) = (0.85, 0.9);
+
+/// Seeds the width stream (`Engine::width_rng`) from the engine seed.
+const WIDTH_SEED: u64 = 0x31D7_44C0_0003;
+// Width (docs/PLAN2.md M2), drawn per track from the width stream.
+/// About one track in eight stays narrow on purpose (the beat-tape
+/// colour), its side channel at this level.
+const MONO_SHARE: f32 = 0.125;
+const MONO_SIDE: f32 = 0.2;
+/// Chorus: the Juno's two rates (Hz), depth (ms) and wet level.
+const CHORUS_HZ: [f32; 2] = [0.5, 0.83];
+const CHORUS_DEPTH_MS: (f32, f32) = (1.5, 2.0);
+const CHORUS_MIX: (f32, f32) = (0.55, 0.8);
+/// Stereo tremolo: free rate (Hz) or synced to eighths or triplets, depth.
+const TREMOLO_HZ: (f32, f32) = (2.0, 5.0);
+const TREMOLO_DEPTH: (f32, f32) = (0.2, 0.5);
+/// The hook on one side, its answers on the other; hats and shaker off
+/// centre, on opposite sides.
+const HOOK_PAN: (f32, f32) = (0.25, 0.45);
+const HAT_PAN: (f32, f32) = (0.15, 0.3);
+/// A chord's notes spread across the stereo field by this much, low to
+/// high (pan of the lowest to the highest).
+const KEYS_SPREAD: f32 = 0.9;
+/// A doubled keys part on this share of tracks: the chords also played,
+/// softer, by a second instrument (the counter-melody's, when it suits
+/// chords) this many ms later and on the other side.
+const DOUBLE_SHARE: f32 = 0.2;
+const DOUBLE_MS: (f32, f32) = (10.0, 20.0);
+const DOUBLE_VEL: f32 = 0.5;
+/// Azimuth drift on the keys: largest gap (µs) and how slowly it moves.
+const AZIMUTH_US: (f32, f32) = (0.0, 100.0);
+const AZIMUTH_HZ: (f32, f32) = (0.03, 0.1);
 
 /// Seeds the tone stream (`Engine::tone_rng`) from the engine seed.
 const TONE_SEED: u64 = 0x70E5_D4A2_0001;
@@ -292,6 +323,13 @@ struct Track {
     /// parts (`TONE_ROLES`), rolled per track from the tone stream.
     tone_hz: [f32; 4],
     tone_q: [f32; 4],
+    /// Where the hook and the hats sit (the answers and the shaker take
+    /// the other side), and the side level (1, or `MONO_SIDE`).
+    lead_pan: f32,
+    hat_pan: f32,
+    side: f32,
+    /// The doubled keys part's delay (ms), or `None`.
+    double_ms: Option<f32>,
 }
 
 /// How the band plays this track (`PERF_SEED`'s stream): fixed per track
@@ -525,6 +563,13 @@ pub struct Engine {
     drum_lpf: Lowpass,
     tone_rng: Rng,
     perf: Performance,
+    /// Width (M2): the chorus on the pad and the keys, the keys' tremolo
+    /// and azimuth drift, and their per-track stream.
+    pad_chorus: Chorus,
+    keys_chorus: Chorus,
+    keys_pan: AutoPan,
+    azimuth: Azimuth,
+    width_rng: Rng,
     /// Output gain, gliding toward the mood's `level_db`.
     out_gain: f32,
     /// Gain of the music (not the textures) through the intro and outro
@@ -596,6 +641,10 @@ impl Engine {
                 resample: 0,
                 tone_hz: [8000.0; 4],
                 tone_q: [0.707; 4],
+                lead_pan: 0.15,
+                hat_pan: -0.25,
+                side: 1.0,
+                double_ms: None,
             },
             track_count: 0,
             recent_progs: [usize::MAX; 4],
@@ -631,6 +680,11 @@ impl Engine {
             drum_lpf: Lowpass::new(sample_rate, 12_000.0),
             tone_rng: Rng::new(seed ^ TONE_SEED),
             perf: Performance::new(seed),
+            pad_chorus: Chorus::new(sample_rate),
+            keys_chorus: Chorus::new(sample_rate),
+            keys_pan: AutoPan::new(),
+            azimuth: Azimuth::new(),
+            width_rng: Rng::new(seed ^ WIDTH_SEED),
             out_gain: db_to_gain(params.level_db),
             fade: db_to_gain(INTRO_DB),
             fade_target: db_to_gain(INTRO_DB),
@@ -1064,6 +1118,7 @@ impl Engine {
             self.kit_rng = Rng::new(seed ^ 0xD8D8_0808);
             self.tone_rng = Rng::new(seed ^ TONE_SEED);
             self.perf = Performance::new(seed);
+            self.width_rng = Rng::new(seed ^ WIDTH_SEED);
             self.voice_seed = seed.wrapping_mul(31);
             self.vinyl.reseed(seed ^ 0xABCD);
             self.ambience.reseed(seed ^ 0x7E87_0001);
@@ -1220,6 +1275,10 @@ impl Engine {
             resample: 0,
             tone_hz: [8000.0; 4],
             tone_q: [0.707; 4],
+            lead_pan: 0.15,
+            hat_pan: -0.25,
+            side: 1.0,
+            double_ms: None,
         };
         self.wow.wow_hz = self.rng.range(0.3, 0.9);
         self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
@@ -1271,12 +1330,65 @@ impl Engine {
         }
         self.perf.roll();
         self.perf.tempo = 1.0;
+        self.roll_width();
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience.new_track(p.textures);
         self.track_count += 1;
         self.bar = 0;
+    }
+
+    /// This track's width, from the width stream: always the same number
+    /// of draws, so one choice never moves the next.
+    fn roll_width(&mut self) {
+        let p = self.params;
+        let r = &mut self.width_rng;
+        let mono = r.chance(MONO_SHARE);
+        let rate = CHORUS_HZ[r.below(2)];
+        let depth = r.range(CHORUS_DEPTH_MS.0, CHORUS_DEPTH_MS.1);
+        let mix = r.range(CHORUS_MIX.0, CHORUS_MIX.1);
+        let keys_roll = r.f32();
+        let keys_rate = CHORUS_HZ[r.below(2)];
+        let trem_sync = r.below(3);
+        let trem_free = r.range(TREMOLO_HZ.0, TREMOLO_HZ.1);
+        let trem_depth = r.range(TREMOLO_DEPTH.0, TREMOLO_DEPTH.1);
+        let lead_pan = r.range(HOOK_PAN.0, HOOK_PAN.1) * if r.chance(0.5) { 1.0 } else { -1.0 };
+        let hat_pan = r.range(HAT_PAN.0, HAT_PAN.1) * if r.chance(0.5) { 1.0 } else { -1.0 };
+        let az_us = r.range(AZIMUTH_US.0, AZIMUTH_US.1);
+        let az_hz = r.range(AZIMUTH_HZ.0, AZIMUTH_HZ.1);
+        let double = r.chance(DOUBLE_SHARE);
+        let double_ms = r.range(DOUBLE_MS.0, DOUBLE_MS.1);
+        let second = self.track.inst[Role::Counter as usize];
+        let suits = matches!(
+            second,
+            Inst::EPiano | Inst::Vibes | Inst::Nylon | Inst::Harp | Inst::Bells
+        );
+        self.track.double_ms = (double && suits && !mono).then_some(double_ms);
+
+        self.track.side = if mono { MONO_SIDE } else { 1.0 };
+        self.track.lead_pan = if mono { lead_pan * 0.3 } else { lead_pan };
+        self.track.hat_pan = if mono { hat_pan * 0.3 } else { hat_pan };
+        // The pad always has the chorus (except on a narrow track).
+        self.pad_chorus.rate_hz = rate;
+        self.pad_chorus.depth_ms = depth;
+        self.pad_chorus.mix = if mono { 0.0 } else { mix };
+        // The keys: an e-piano may get the tremolo; any keys the chorus.
+        let epiano = self.track.inst[Role::Keys as usize] == Inst::EPiano;
+        let tremolo = !mono && epiano && keys_roll < p.keys_tremolo;
+        let chorus = !mono && !tremolo && keys_roll < p.keys_tremolo + p.keys_chorus;
+        self.keys_chorus.rate_hz = keys_rate;
+        self.keys_chorus.depth_ms = depth;
+        self.keys_chorus.mix = if chorus { mix } else { 0.0 };
+        let beat_hz = self.track.bpm / 60.0;
+        self.keys_pan.rate_hz = match trem_sync {
+            0 => beat_hz * 2.0,
+            1 => beat_hz * 3.0,
+            _ => trem_free,
+        };
+        self.keys_pan.depth = if tremolo { trem_depth } else { 0.0 };
+        self.azimuth.max_us = if mono { 0.0 } else { az_us };
+        self.azimuth.rate_hz = az_hz;
     }
 
     /// A comping style from the mood's list. Short-lived instruments (muted
@@ -1492,6 +1604,12 @@ impl Engine {
         for (part, f) in parts.iter_mut().zip(&mut self.tone) {
             *part = f.process(*part);
         }
+        // Width: chorus or tremolo on the keys, and azimuth drift; the
+        // chorus on the pad.
+        parts[0] = self.keys_chorus.process(self.sr, parts[0]);
+        parts[0] = self.keys_pan.process(self.sr, parts[0]);
+        parts[0] = self.azimuth.process(self.sr, parts[0]);
+        parts[1] = self.pad_chorus.process(self.sr, parts[1]);
         let music = [parts[0][0] + parts[1][0], parts[0][1] + parts[1][1]];
         let lead = [parts[2][0] + parts[3][0], parts[2][1] + parts[3][1]];
 
@@ -1549,7 +1667,7 @@ impl Engine {
 
         // Lows in mono: high-pass the side channel.
         let mid = 0.5 * (l + r);
-        let side = self.side_hp[0].process(0.5 * (l - r));
+        let side = self.side_hp[0].process(0.5 * (l - r) * self.track.side);
         let side = self.side_hp[1].process(side);
 
         // Output level per mood, gliding over ~2 s on a mood change, then a
@@ -1979,9 +2097,14 @@ impl Engine {
                 Lane::Kick => (synth::kick(&self.track.kit), 0.95, 0.5, 0.0),
                 Lane::Snare => (synth::snare(&self.track.kit), 0.55, 0.3, 0.05),
                 Lane::Rim => (synth::rim(), 0.5, 0.1, 0.12),
-                Lane::Hat => (synth::hat(&self.track.kit), 0.32, 0.1, -0.25),
-                Lane::OpenHat => (synth::open_hat(&self.track.kit), 0.3, 1.0, -0.2),
-                Lane::Shaker => (synth::shaker(), 0.3, 0.1, 0.3),
+                Lane::Hat => (synth::hat(&self.track.kit), 0.32, 0.1, self.track.hat_pan),
+                Lane::OpenHat => (
+                    synth::open_hat(&self.track.kit),
+                    0.3,
+                    1.0,
+                    self.track.hat_pan * 0.8,
+                ),
+                Lane::Shaker => (synth::shaker(), 0.3, 0.1, -self.track.hat_pan),
             };
             // The track's feel: fixed timing per instrument, and the
             // pattern's velocity shaped by the lane's accents.
@@ -2187,7 +2310,7 @@ impl Engine {
                 let i = arrange::arp_index(pos, notes.len(), updown);
                 let accent = if s % 8 == 0 { 0.27 } else { 0.22 };
                 let (d, v) = self.played(Role::Keys, swing, 0.0, accent, 4.0);
-                let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.6;
+                let pan = keys_pan(notes[i], i, notes.len());
                 let gate = every as f32 * step_s * 1.8;
                 self.play(Role::Keys, notes[i] as f32, v, d, gate, pan);
             }
@@ -2253,10 +2376,34 @@ impl Engine {
             };
             let strum = (place as f32 * roll_ms * 0.001 * self.sr) as f64;
             let (d, v) = self.played(Role::Keys, swing + strum, ms, vel * mul, 3.0);
-            let pan = (i as f32 / notes.len() as f32 - 0.5) * 0.5;
+            let pan = keys_pan(notes[i], i, notes.len());
             #[cfg(test)]
             self.chord_log.push((notes[i], d, v));
             self.play(Role::Keys, notes[i] as f32, v, d, gate, pan);
+            if let Some(ms) = self.track.double_ms {
+                self.double(notes[i], v, d, gate, -pan, ms);
+            }
+        }
+    }
+
+    /// The doubled keys part (`DOUBLE_SHARE`): `note` on the
+    /// counter-melody's instrument, synthesized, `ms` after `delay`, on the
+    /// keys bus. Its voice state comes from a hash, not a random stream, so
+    /// doubling changes nothing else.
+    fn double(&mut self, note: i32, vel: f32, delay: i64, gate: f32, pan: f32, ms: f32) {
+        let patch = self.track.patch[Role::Counter as usize];
+        let seed = (note as u64) << 32 ^ self.frame ^ 0xD0B1_E000;
+        let kind = Kind::from_patch(&patch, &mut Rng::new(seed));
+        let d = delay + (ms * 0.001 * self.sr) as i64;
+        let v = vel * DOUBLE_VEL;
+        self.spawn(kind, Bus::Keys, patch.gain, note as f32, v, d, gate, pan);
+        let i = TONE_ROLES
+            .iter()
+            .position(|&r| r == Role::Keys)
+            .unwrap_or(0);
+        let hz = self.track.tone_hz[i] * TONE_OVER * 2f32.powf(TONE_VEL_OCTAVES * (v - 1.0));
+        if let Some(voice) = self.voices.last_mut() {
+            voice.set_tone(hz, TONE_CLOSE);
         }
     }
 
@@ -2320,7 +2467,8 @@ impl Engine {
         let (d, v) = self.played(Role::Counter, swing, ms, 0.26 + vel * 0.7, 5.0);
         #[cfg(test)]
         self.note_log.push((Role::Counter, self.bar, s, note));
-        self.play(Role::Counter, note as f32, v, d, step_s * len as f32, -0.3);
+        let pan = -self.track.lead_pan;
+        self.play(Role::Counter, note as f32, v, d, step_s * len as f32, pan);
     }
 
     /// The hook, as written: the same pitches on every pass of the loop. The
@@ -2354,8 +2502,17 @@ impl Engine {
         let (d, v) = self.played(Role::Lead, swing, ms, 0.38 + accent + vel, 5.0);
         #[cfg(test)]
         self.note_log.push((Role::Lead, self.bar, s, note));
-        self.play(Role::Lead, note as f32, v, d, gate, 0.15);
+        let pan = self.track.lead_pan;
+        self.play(Role::Lead, note as f32, v, d, gate, pan);
     }
+}
+
+/// Where note `i` of an `n`-note chord sits: spread low to high by
+/// `KEYS_SPREAD`, and drawn toward the centre below G3 (about 200 Hz;
+/// centred from G2, about 100 Hz, down), so the lows stay mono.
+fn keys_pan(note: i32, i: usize, n: usize) -> f32 {
+    let spread = (i as f32 / n as f32 - 0.5) * KEYS_SPREAD;
+    spread * ((note - 43) as f32 / 12.0).clamp(0.0, 1.0)
 }
 
 fn db_to_gain(db: f32) -> f32 {

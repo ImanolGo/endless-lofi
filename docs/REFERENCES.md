@@ -61,6 +61,7 @@ The sources behind round 2 (tape and vinyl emulation, chorus and reverb designs,
 
 | Technique | Where | Reference |
 |---|---|---|
+| Juno-style chorus | `fx::Chorus` | Juno-60 chorus rates and opposite-phase modulation, from a secondary write-up: https://roberttylman.github.io/portfolio-site/tillysynth-chorus/index.html (docs/RESEARCH2.md, [W]) |
 | 1/f timing drift (Voss-McCartney pink noise) | `rng::Pink`, `engine.rs` `Performance` | H. Hennig et al., "The nature and perception of fluctuations in human musical rhythms", *PLoS ONE* 6(10), 2011, https://dx.doi.org/10.1371/journal.pone.0026457 · Voss-McCartney algorithm: https://www.dsprelated.com/showarticle/908.php |
 | FM synthesis (e-piano) | `synth.rs` EPiano | J. Chowning, "The Synthesis of Complex Audio Spectra by Means of Frequency Modulation", *JAES* 21(7), 1973 · J. O. Smith, *Spectral Audio Signal Processing*, FM chapter: https://ccrma.stanford.edu/~jos/sasp/Frequency_Modulation_FM_Synthesis.html |
 | Karplus-Strong plucked string | `synth.rs` Pluck | K. Karplus & A. Strong, "Digital Synthesis of Plucked-String and Drum Timbres", *Computer Music Journal* 7(2), 1983 · https://ccrma.stanford.edu/~jos/pasp/Karplus_Strong_Algorithm.html |

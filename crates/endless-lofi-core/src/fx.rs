@@ -414,6 +414,164 @@ impl WowFlutter {
     }
 }
 
+/// A Juno-style chorus (docs/PLAN2.md M2): the part's mid signal through
+/// one delay line, read at two taps that swing around 3.5 ms in opposite
+/// phase on a triangle LFO, one tap per channel, low-passed at 8 kHz like
+/// the bucket-brigade chips, and added to the dry signal. The wet path is
+/// also high-passed at 250 Hz, so the lows stay in the middle. The Juno-60's
+/// two modes run at about 0.5 and 0.83 Hz.
+pub struct Chorus {
+    buf: Vec<f32>,
+    w: usize,
+    phase: f32,
+    lp: [f32; 2],
+    hp: [f32; 2],
+    pub rate_hz: f32,
+    pub depth_ms: f32,
+    /// Wet level against the dry signal (0 = off).
+    pub mix: f32,
+}
+
+impl Chorus {
+    const CENTRE_MS: f32 = 3.5;
+
+    pub fn new(sr: f32) -> Self {
+        Self {
+            buf: vec![0.0; (sr * 0.012) as usize + 2],
+            w: 0,
+            phase: 0.0,
+            lp: [0.0; 2],
+            hp: [0.0; 2],
+            rate_hz: 0.5,
+            depth_ms: 1.75,
+            mix: 0.0,
+        }
+    }
+
+    fn read(&self, delay: f32) -> f32 {
+        let n = self.buf.len();
+        let pos = self.w as f32 - delay + n as f32;
+        let i = pos.floor() as usize;
+        let frac = pos - pos.floor();
+        let a = self.buf[i % n];
+        let b = self.buf[(i + 1) % n];
+        a + (b - a) * frac
+    }
+
+    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+        let n = self.buf.len();
+        self.buf[self.w] = 0.5 * (x[0] + x[1]);
+        if self.mix <= 0.0 {
+            self.w = (self.w + 1) % n;
+            return x;
+        }
+        self.phase = (self.phase + self.rate_hz / sr).fract();
+        // Triangle in [-1, 1].
+        let tri = 4.0 * (self.phase - 0.5).abs() - 1.0;
+        let a = 1.0 - (-TAU * 8000.0f32.min(sr * 0.45) / sr).exp();
+        let a_hp = 1.0 - (-TAU * 250.0 / sr).exp();
+        let mut out = x;
+        for (ch, sign) in [(0, 1.0), (1, -1.0)] {
+            let d = (Self::CENTRE_MS + sign * self.depth_ms * tri) * 0.001 * sr;
+            let wet = self.read(d);
+            self.lp[ch] += a * (wet - self.lp[ch]);
+            // The high-pass: the low-passed wet minus its own lows.
+            self.hp[ch] += a_hp * (self.lp[ch] - self.hp[ch]);
+            out[ch] += self.mix * (self.lp[ch] - self.hp[ch]);
+        }
+        self.w = (self.w + 1) % n;
+        out
+    }
+}
+
+/// Stereo tremolo, as on a suitcase electric piano: the level moves from
+/// one side to the other on a rounded triangle. `depth` 0 is off, 1 swings
+/// each side fully out at the far end.
+pub struct AutoPan {
+    phase: f32,
+    pub rate_hz: f32,
+    pub depth: f32,
+}
+
+impl AutoPan {
+    pub fn new() -> Self {
+        Self {
+            phase: 0.0,
+            rate_hz: 3.0,
+            depth: 0.0,
+        }
+    }
+
+    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+        if self.depth <= 0.0 {
+            return x;
+        }
+        self.phase = (self.phase + self.rate_hz / sr).fract();
+        // A triangle rounded by a sine: no corners to click.
+        let tri = 4.0 * (self.phase - 0.5).abs() - 1.0;
+        let lfo = (tri * std::f32::consts::FRAC_PI_2).sin();
+        let half = 0.5 * self.depth;
+        [
+            x[0] * (1.0 - half * (1.0 + lfo)),
+            x[1] * (1.0 - half * (1.0 - lfo)),
+        ]
+    }
+}
+
+impl Default for AutoPan {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Azimuth drift: the right channel a few tens of microseconds behind the
+/// left, the gap drifting slowly, as when a tape head's alignment wanders.
+/// Felt as width in the highs, inaudible as delay.
+pub struct Azimuth {
+    buf: [f32; 8],
+    w: usize,
+    phase: f32,
+    pub rate_hz: f32,
+    /// Largest gap (µs).
+    pub max_us: f32,
+}
+
+impl Azimuth {
+    pub fn new() -> Self {
+        Self {
+            buf: [0.0; 8],
+            w: 0,
+            phase: 0.0,
+            rate_hz: 0.07,
+            max_us: 0.0,
+        }
+    }
+
+    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+        if self.max_us <= 0.0 {
+            return x;
+        }
+        self.buf[self.w] = x[1];
+        self.phase = (self.phase + self.rate_hz / sr).fract();
+        let gap = self.max_us * 1e-6 * sr * 0.5 * (1.0 - (self.phase * TAU).cos());
+        let gap = gap.min(6.0);
+        let pos = self.w as f32 - gap + 8.0;
+        let i = pos.floor() as usize;
+        let frac = pos - pos.floor();
+        let a = self.buf[i % 8];
+        let b = self.buf[(i + 7) % 8];
+        self.w = (self.w + 1) % 8;
+        // `b` is the sample before `a`.
+        [x[0], a + (b - a) * frac]
+    }
+}
+
+impl Default for Azimuth {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 struct Comb {
     buf: Vec<f32>,
     i: usize,
@@ -856,6 +1014,46 @@ mod tests {
                 assert!((db - want).abs() < 2.5, "{} is {db:.1} dBFS", t.name());
             }
         }
+    }
+
+    #[test]
+    fn chorus_widens_and_keeps_the_mono_sum() {
+        let sr = 44_100.0;
+        let mut c = Chorus::new(sr);
+        c.mix = 0.6;
+        let (mut side, mut mid, mut dry) = (0.0f32, 0.0f32, 0.0f32);
+        for i in 0..(sr as usize * 4) {
+            let x = (TAU * 440.0 * i as f32 / sr).sin() * 0.3;
+            let [l, r] = c.process(sr, [x, x]);
+            if i > sr as usize {
+                side += (0.5 * (l - r)).powi(2);
+                mid += (0.5 * (l + r)).powi(2);
+                dry += x * x;
+            }
+        }
+        // Wide: the side is within about 20 dB of the mid.
+        assert!(
+            10.0 * (side / mid).log10() > -20.0,
+            "{}",
+            10.0 * (side / mid).log10()
+        );
+        // The mono sum keeps at least the dry level.
+        assert!(mid >= dry * 0.9, "{mid} {dry}");
+    }
+
+    #[test]
+    fn auto_pan_moves_between_the_sides() {
+        let sr = 8_000.0;
+        let mut p = AutoPan::new();
+        p.depth = 0.5;
+        p.rate_hz = 2.0;
+        let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+        for _ in 0..8_000 {
+            let [l, r] = p.process(sr, [1.0, 1.0]);
+            lo = lo.min(l - r);
+            hi = hi.max(l - r);
+        }
+        assert!(lo < -0.45 && hi > 0.45, "{lo} {hi}");
     }
 
     /// Textures fade in and out over seconds, never as a step.
