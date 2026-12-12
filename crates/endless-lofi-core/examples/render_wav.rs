@@ -29,7 +29,8 @@ fn main() -> std::io::Result<()> {
     // ENDLESS_LOFI_KEYS to force the e-piano one way on every track: synth,
     // sampled (each track's pick), or an instrument's name (only that one
     // loaded, such as "upright piano"). The music is the same every way,
-    // for A/B.
+    // for A/B. ENDLESS_LOFI_DROP=<name> leaves that instrument out (such
+    // as "tenor sax": its tracks play the synth it stands in for).
     let keys = std::env::var("ENDLESS_LOFI_KEYS").ok();
     if std::env::var_os("ENDLESS_LOFI_808").is_none() {
         let only = keys
@@ -205,7 +206,8 @@ fn bank(only: Option<&str>) -> SampleBank {
         }
     }
     for ins in endless_lofi_assets::default_instruments() {
-        if only.is_some_and(|n| n != ins.name) {
+        let drop = std::env::var("ENDLESS_LOFI_DROP").ok();
+        if only.is_some_and(|n| n != ins.name) || drop.is_some_and(|n| n == ins.name) {
             continue;
         }
         let Some(replaces) = Inst::from_name(&ins.replaces) else {

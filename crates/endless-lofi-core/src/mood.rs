@@ -75,6 +75,7 @@ impl Mood {
                 kit_808: 0.0,
                 sampled_keys: 0.75,
                 sampled_bass: 0.6,
+                sampled_lead: 0.2,
                 resample: 0.35,
                 groove: HIP_HOP | SOUL,
                 hat_density: 0.8,
@@ -171,6 +172,7 @@ impl Mood {
                 kit_808: 0.0,
                 sampled_keys: 0.75,
                 sampled_bass: 0.5,
+                sampled_lead: 0.25,
                 resample: 0.3,
                 groove: HIP_HOP | SOUL,
                 hat_density: 0.9,
@@ -261,6 +263,7 @@ impl Mood {
                 kit_808: 0.35,
                 sampled_keys: 0.6,
                 sampled_bass: 0.4,
+                sampled_lead: 0.2,
                 resample: 0.2,
                 groove: HIP_HOP | SOUL | FUNK,
                 hat_density: 1.0,
@@ -344,6 +347,7 @@ impl Mood {
                 kit_808: 0.0,
                 sampled_keys: 0.8,
                 sampled_bass: 0.7,
+                sampled_lead: 0.35,
                 resample: 0.45,
                 groove: HIP_HOP | SOUL,
                 hat_density: 0.55,
@@ -417,6 +421,7 @@ impl Mood {
                 kit_808: 0.0,
                 sampled_keys: 0.8,
                 sampled_bass: 0.0,
+                sampled_lead: 0.0,
                 resample: 0.5,
                 groove: 0,
                 hat_density: 0.0,
@@ -501,6 +506,12 @@ pub struct MoodParams {
     /// The same for the bass (the round bass: an upright), rolled apart
     /// from the keys.
     pub sampled_bass: f32,
+    /// The same for the rare lead, the flute's sampled stand-in (a tenor
+    /// sax), rolled apart again: of the tracks that pick the flute for the
+    /// lead or the counter-melody, the share that plays the sax. Set so
+    /// that about one track in twelve plays it (the flute is picked on 22%
+    /// to 43% of tracks, by mood); `the_rare_lead_is_rare` checks it.
+    pub sampled_lead: f32,
     /// Share of tracks whose sampled keys part is "resampled": each note
     /// plays the recording from 2 to 5 semitones higher, slowed down to
     /// its pitch, as when producers pitch a bounced keys part down. Darker,
