@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/endless-lofi-web/static/icon-192.png" width="96" height="96" alt="The endless-lofi icon: a loop of tape in the shape of an infinity sign">
+  <img src="apps/endless-lofi-web/static/icon-192.png" width="96" height="96" alt="The endless-lofi icon: a pixel-art cassette with a striped retro label">
 </p>
 
 # endless-lofi

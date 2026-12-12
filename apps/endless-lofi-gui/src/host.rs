@@ -17,7 +17,7 @@ use futures_channel::mpsc::UnboundedSender;
 
 use crate::media::Media;
 use crate::tray::{Pick, Tray};
-use crate::ICON;
+use crate::TRAY_ICON;
 
 /// The native player as the screen's `Sound`.
 struct DesktopSound(endless_lofi_player::Player);
@@ -154,7 +154,7 @@ impl Host for DesktopHost {
     fn listen(&self, events: UnboundedSender<Event>) {
         *self.media.borrow_mut() = Media::new(events.clone());
         *self.events.borrow_mut() = Some(events);
-        let tray = dioxus::desktop::icon_from_memory(ICON)
+        let tray = dioxus::desktop::icon_from_memory(TRAY_ICON)
             .map_err(|e| e.to_string())
             .and_then(Tray::new);
         match tray {
