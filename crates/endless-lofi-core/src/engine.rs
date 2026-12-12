@@ -153,6 +153,70 @@ const FREEZE_SEED: u64 = 0xF2EE_2E00_000A;
 /// Seeds the harmony colour stream (`Engine::colour_rng`, C4): side-slips,
 /// planing, last-bar events and the last pass's reharmonised chord.
 const COLOUR_SEED: u64 = 0xC0_10C4_000C;
+/// Seeds the layers stream (`Engine::layer_rng`, C6): the texture figure,
+/// the ostinato cell and the hook's chop.
+const LAYER_SEED: u64 = 0x1A_7E2C_600D;
+
+/// The texture figure's instruments (C6): bells and plucks.
+const FIGURE_INSTS: [Inst; 6] = [
+    Inst::Bells,
+    Inst::Glockenspiel,
+    Inst::Celesta,
+    Inst::MusicBox,
+    Inst::Kalimba,
+    Inst::Harp,
+];
+/// The figure's register (midi) and velocity: high, and very soft.
+const FIGURE_REGISTER: (i32, i32) = (74, 88);
+const FIGURE_VEL: f32 = 0.16;
+/// The ostinato's velocities (its first note accented), and its bass
+/// doubling's register.
+const OSTINATO_VEL: (f32, f32) = (0.24, 0.32);
+const OSTINATO_BASS: (i32, i32) = (33, 50);
+/// The stutter's repeats: three 16ths, each softer.
+const STUTTER_VEL: [f32; 3] = [1.0, 0.8, 0.65];
+/// The reverse swell: half a bar into the hook, this loud.
+const SWELL_VEL: f32 = 0.3;
+/// The B section's sliced bars: output slice k plays slice `SLICE_ORDER[k]`.
+const SLICE_ORDER: [usize; 4] = [0, 2, 1, 3];
+
+/// A texture layer with its own length (C6): a figure that cycles every
+/// `cycle` steps from the start of each section, against the 4-bar loop.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Figure {
+    inst: Inst,
+    /// 48 (3 bars) or 20 (5 beats).
+    cycle: u32,
+    /// (step in the cycle, chord-tone degree, length in steps).
+    notes: [(u8, u8, u8); 4],
+    len: usize,
+    pan: f32,
+}
+
+/// A piano ostinato (C6): chord-tone degrees (indices into the keys'
+/// voicing, low to high), one per 8th, restarting every 8 bars of a
+/// section; and the bar the bass starts doubling it for four bars.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Ostinato {
+    cell: [u8; 5],
+    len: usize,
+    bass: Option<u32>,
+}
+
+/// The hook's chop effect (C6), at most one kind per track.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Chop {
+    None,
+    /// The last hook bar of each hook section opens its longest note with
+    /// three 16th repeats.
+    Stutter,
+    /// A swell into the first note of each hook section, over the half bar
+    /// before it.
+    Swell,
+    /// Two bars of the B section, from this one, echo the hook's first two
+    /// bars with their half-bar slices replayed 1-3-2-4.
+    Slices(u32),
+}
 /// The frozen pad's level under the chords, times the mood's pad level.
 const FREEZE_LEVEL: f32 = 0.5;
 /// Its partials stop here (Hz): a dark cloud.
@@ -476,6 +540,10 @@ struct Track {
     /// reharmonises, as (first half bar, half bars, chord).
     events: [Option<theory::Chord>; MAX_PASSES],
     pass_reharm: Option<(usize, usize, theory::Chord)>,
+    /// Layers and chops (C6).
+    figure: Option<Figure>,
+    ostinato: Option<Ostinato>,
+    chop: Chop,
     /// Per-instrument timing and velocity shape of drums and bass.
     feel: Feel,
     /// Drums: the 808 voices, or a sampled kit. `kit_pick` chooses among
@@ -893,6 +961,7 @@ pub struct Engine {
     freeze_rng: Rng,
     bass_rng: Rng,
     colour_rng: Rng,
+    layer_rng: Rng,
     /// This track's bass plan (B2) and the bar it is playing.
     bass_lock: Lock,
     bass_riff: Option<[u8; 32]>,
@@ -1015,6 +1084,9 @@ impl Engine {
                 approach: Approach::Below,
                 events: [None; MAX_PASSES],
                 pass_reharm: None,
+                figure: None,
+                ostinato: None,
+                chop: Chop::None,
                 feel: Feel::STRAIGHT,
                 use_808: true,
                 kit_pick: 0,
@@ -1067,6 +1139,7 @@ impl Engine {
             freeze_rng: Rng::new(seed ^ FREEZE_SEED),
             bass_rng: Rng::new(seed ^ BASS_SEED),
             colour_rng: Rng::new(seed ^ COLOUR_SEED),
+            layer_rng: Rng::new(seed ^ LAYER_SEED),
             bass_lock: Lock::Pattern,
             bass_riff: None,
             bass_bar: [b'.'; 16],
@@ -1304,6 +1377,25 @@ impl Engine {
     fn sample_kit(&self) -> Option<usize> {
         let n = self.bank.kit_count();
         (n > 0 && !self.track.use_808).then(|| self.track.kit_pick as usize % n)
+    }
+
+    /// This track's layers and chop (C6), for the render tools: the
+    /// texture figure's length and instrument ("" without one), the
+    /// ostinato cell's length (0 without one), and the chop effect.
+    pub fn texture_layers(&self) -> (&'static str, &'static str, usize, &'static str) {
+        let (len, inst) = match self.track.figure {
+            Some(f) if f.cycle == 20 => ("5 beats", f.inst.name()),
+            Some(f) => ("3 bars", f.inst.name()),
+            None => ("", ""),
+        };
+        let cell = self.track.ostinato.map_or(0, |o| o.len);
+        let chop = match self.track.chop {
+            Chop::None => "none",
+            Chop::Stutter => "stutter",
+            Chop::Swell => "swell",
+            Chop::Slices(_) => "slices 1-3-2-4",
+        };
+        (len, inst, cell, chop)
     }
 
     /// The name of the drum kit playing now: a sampled kit or "808".
@@ -1600,6 +1692,7 @@ impl Engine {
             self.freeze_rng = Rng::new(seed ^ FREEZE_SEED);
             self.bass_rng = Rng::new(seed ^ BASS_SEED);
             self.colour_rng = Rng::new(seed ^ COLOUR_SEED);
+            self.layer_rng = Rng::new(seed ^ LAYER_SEED);
             self.tape_rng = Rng::new(seed ^ TAPE_SEED);
             self.wear.reseed(seed ^ TAPE_SEED ^ 0x3A);
             self.voice_seed = seed.wrapping_mul(31);
@@ -1831,6 +1924,9 @@ impl Engine {
             approach,
             events: [None; MAX_PASSES],
             pass_reharm: None,
+            figure: None,
+            ostinato: None,
+            chop: Chop::None,
             feel: Feel::STRAIGHT,
             use_808: true,
             kit_pick: 0,
@@ -1914,6 +2010,7 @@ impl Engine {
         self.roll_freeze();
         self.roll_bass();
         self.roll_colour();
+        self.roll_layers();
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
@@ -2156,10 +2253,147 @@ impl Engine {
         }
     }
 
-    /// True if the hook's notes sounding in half bars `h..h + len` all fit
-    /// `chord`: in its chord scale and not a half step above a chord tone.
-    fn hook_fits(&self, h: usize, len: usize, chord: theory::Chord) -> bool {
-        let key = self.track.key;
+    /// This track's layers and chop (C6), from the layers stream (always
+    /// the same draws): the texture figure, the ostinato cell and where the
+    /// bass doubles it, and the chop effect.
+    fn roll_layers(&mut self) {
+        let p = self.params;
+        let song = self.track.song;
+        let r = &mut self.layer_rng;
+
+        // The figure: 3 bars of 3 or 4 notes, or 5 beats of 2 or 3.
+        let figure_on = r.chance(p.figure);
+        let five = r.chance(0.4);
+        let pick = r.below(FIGURE_INSTS.len());
+        let pan = r.range(0.25, 0.55) * if r.chance(0.5) { 1.0 } else { -1.0 };
+        let extra = r.chance(0.5);
+        let mut draws = [(0u32, 0u8, 0u8); 4];
+        for d in draws.iter_mut() {
+            *d = (
+                r.below(24) as u32,
+                r.below(5) as u8,
+                2 + 2 * r.below(3) as u8,
+            );
+        }
+        let (cycle, len) = if five {
+            (20, 2 + extra as usize)
+        } else {
+            (48, 3 + extra as usize)
+        };
+        let mut notes = [(0u8, 0u8, 0u8); 4];
+        let mut n = 0;
+        for (k, &(at, deg, l)) in draws.iter().take(len).enumerate() {
+            // The first note on the figure's downbeat, the rest on 8ths.
+            let step = if k == 0 { 0 } else { (at * 2) % cycle };
+            if notes[..n].iter().any(|x| x.0 as u32 == step) {
+                continue;
+            }
+            notes[n] = (step as u8, deg, l);
+            n += 1;
+        }
+        notes[..n].sort_by_key(|x| x.0);
+        // Ring no further than the next note.
+        for k in 0..n {
+            let next = if k + 1 < n {
+                notes[k + 1].0 as u32
+            } else {
+                cycle
+            };
+            notes[k].2 = notes[k].2.min((next - notes[k].0 as u32) as u8);
+        }
+        let taken = [Role::Keys, Role::Lead, Role::Counter].map(|r| self.track.inst[r as usize]);
+        let inst = (0..FIGURE_INSTS.len())
+            .map(|k| FIGURE_INSTS[(pick + k) % FIGURE_INSTS.len()])
+            .find(|i| !taken.contains(i))
+            .unwrap_or(FIGURE_INSTS[pick]);
+        let keyed = !self.params.loops && self.params.figure > 0.0;
+        self.track.figure = (figure_on && keyed).then_some(Figure {
+            inst,
+            cycle,
+            notes,
+            len: n,
+            pan,
+        });
+
+        // The ostinato: 3 or 5 eighths, its first note on the voicing's
+        // bottom or second note.
+        let r = &mut self.layer_rng;
+        let ostinato_on = r.chance(p.ostinato);
+        let len = if r.chance(0.5) { 3 } else { 5 };
+        let mut cell = [0u8; 5];
+        for c in cell.iter_mut() {
+            *c = r.below(4) as u8;
+        }
+        cell[0] %= 2;
+        let bass_on = r.chance(0.5);
+        // The bass doubles it in bars 5 to 8 of the first groove or hook
+        // section at least 8 bars long.
+        let bass = song
+            .sections()
+            .iter()
+            .find(|sec| matches!(sec.part, Part::Groove | Part::Hook) && sec.bars >= 8)
+            .map(|sec| sec.start + 4)
+            .filter(|_| bass_on);
+        self.track.ostinato = ostinato_on.then_some(Ostinato { cell, len, bass });
+
+        // The chop.
+        let r = &mut self.layer_rng;
+        let chop_on = r.chance(p.chops);
+        let kind = r.below(3);
+        let pair = r.below(4) as u32;
+        self.track.chop = match kind {
+            _ if !chop_on => Chop::None,
+            0 => Chop::Stutter,
+            1 => Chop::Swell,
+            _ => self.slices_at(pair).map_or(Chop::None, Chop::Slices),
+        };
+    }
+
+    /// Where the B section echoes the hook (C6): the first pair of its
+    /// bars, from the `pair`-th on, where the hook's first two bars, sliced
+    /// 1-3-2-4, fit the B section's chords note for note.
+    fn slices_at(&self, pair: u32) -> Option<u32> {
+        let sec = *self
+            .track
+            .song
+            .sections()
+            .iter()
+            .find(|s| s.part == Part::B && s.bars >= 2)?;
+        let pairs = sec.bars / 2;
+        (0..pairs)
+            .map(|k| sec.start + 2 * ((pair + k) % pairs))
+            .find(|&b0| {
+                let notes: usize = (0..4).map(|k| self.slice_notes(k).count()).sum();
+                notes > 0
+                    && (0..4).all(|k| {
+                        let h = b0 as usize * 2 + k;
+                        let chord = self.chord_at(h);
+                        self.slice_notes(SLICE_ORDER[k])
+                            .all(|(_, note, _)| self.note_fits(h, note, chord))
+                    })
+            })
+    }
+
+    /// The notes of the hook as written that start in half-bar slice
+    /// `slice` (0 to 3) of its first two bars: (step in the slice, note,
+    /// length within the slice).
+    fn slice_notes(&self, slice: usize) -> impl Iterator<Item = (u32, i32, u8)> + '_ {
+        let line = self.track.hook.lines[slice / 2];
+        let half = STEPS_PER_BAR / 2;
+        let from = (slice as u32 % 2) * half;
+        (0..line.notes().len()).filter_map(move |i| {
+            let (step, note, len) = line.notes()[i];
+            let step = step as u32;
+            (from..from + half).contains(&step).then(|| {
+                let into = step - from;
+                (into, note, (len as u32).min(half - into) as u8)
+            })
+        })
+    }
+
+    /// True if `note` fits `chord` in half bar `h`: in its chord scale and
+    /// not a half step above a chord tone.
+    fn note_fits(&self, h: usize, note: i32, chord: theory::Chord) -> bool {
         let scale = PROGRESSIONS[self.harmony_of((h / 2) as u32).0.progression].scale;
         let sc = theory::chord_scale(chord, scale);
         let tone = |pc: i32| {
@@ -2169,6 +2403,13 @@ impl Engine {
                 .iter()
                 .any(|&iv| (chord.root + iv).rem_euclid(12) == pc)
         };
+        let pc = (note - self.track.key).rem_euclid(12);
+        sc.pcs().contains(&pc) && (tone(pc) || !tone((pc + 11) % 12))
+    }
+
+    /// True if the hook's notes sounding in half bars `h..h + len` all fit
+    /// `chord`: in its chord scale and not a half step above a chord tone.
+    fn hook_fits(&self, h: usize, len: usize, chord: theory::Chord) -> bool {
         let half = STEPS_PER_BAR as usize / 2;
         for slot in h..h + len {
             let bar = (slot / 2) as u32;
@@ -2181,8 +2422,7 @@ impl Engine {
                 if b <= from || a >= from + half {
                     continue;
                 }
-                let pc = (note - key).rem_euclid(12);
-                if !sc.pcs().contains(&pc) || (!tone(pc) && tone((pc + 11) % 12)) {
+                if !self.note_fits(slot, note, chord) {
                     return false;
                 }
             }
@@ -2935,11 +3175,17 @@ impl Engine {
         if !is_transition_bar && self.params.loops {
             self.loops(s);
         } else if !is_transition_bar {
-            if layers.has(Layers::LEAD) || self.revealing() {
+            if layers.has(Layers::LEAD) || self.revealing() || self.slicing() {
                 self.melody(s, swing_delay);
             }
             if layers.has(Layers::COUNTER) {
                 self.counter(s, swing_delay);
+            }
+            if self.track.figure.is_some() {
+                self.figure(s, layers, swing_delay);
+            }
+            if self.track.chop == Chop::Swell {
+                self.swell(s);
             }
         }
 
@@ -3430,6 +3676,34 @@ impl Engine {
             }
             return;
         }
+        // The ostinato's bass doubling: four bars on the cell, an octave
+        // or two under the keys (C6).
+        if let Some(o) = self.track.ostinato {
+            let doubling = o.bass.is_some_and(|b0| (b0..b0 + 4).contains(&self.bar));
+            if doubling && !transition && self.ostinato_plays() {
+                if s % 2 == 0 {
+                    let style = self.keys_style(layers);
+                    let voicing = voicing::voice(
+                        key,
+                        chord,
+                        style,
+                        &self.keys_voicing,
+                        style.keys_register(),
+                    );
+                    let pos = self.ostinato_pos(o, s);
+                    let mut n = ostinato_note(o, pos, &voicing);
+                    while n > OSTINATO_BASS.1 {
+                        n -= 12;
+                    }
+                    while n < OSTINATO_BASS.0 {
+                        n += 12;
+                    }
+                    let (d, v) = self.bass_time(if pos == 0 { 0.66 } else { 0.56 });
+                    self.play(Role::Bass, n as f32, v, d, step_s * 1.8, 0.0);
+                }
+                return;
+            }
+        }
         // One bar in eight the bass follows the hook's long notes a tenth
         // below (C2).
         if !transition
@@ -3647,6 +3921,10 @@ impl Engine {
         let register = style.keys_register();
         let voicing = voicing::voice(self.track.key, chord, style, &self.keys_voicing, register);
         self.keys_voicing = voicing;
+        if let Some(o) = self.track.ostinato.filter(|_| self.ostinato_plays()) {
+            self.ostinato(o, s, voicing, chord_start, chord_s, swing);
+            return;
+        }
         match COMPS[self.comp_index()].comp {
             Comp::Hold => {
                 if chord_start {
@@ -3847,6 +4125,182 @@ impl Engine {
         (vel, ms)
     }
 
+    /// True in the two bars of the B section that echo the hook in slices.
+    fn slicing(&self) -> bool {
+        matches!(self.track.chop, Chop::Slices(b0) if (b0..b0 + 2).contains(&self.bar))
+    }
+
+    /// True if the ostinato takes the keys' place here: in the sections
+    /// with the band (not the intro, breakdown or outro).
+    fn ostinato_plays(&self) -> bool {
+        matches!(
+            self.section().part,
+            Part::Groove | Part::Hook | Part::B | Part::Return
+        )
+    }
+
+    /// Which note of the ostinato's cell plays at step `s` (an 8th): the
+    /// cell restarts every 8 bars of the section.
+    fn ostinato_pos(&self, o: Ostinato, s: u32) -> usize {
+        let into = (self.bar - self.section().start) % 8;
+        ((into * STEPS_PER_BAR + s) / 2) as usize % o.len
+    }
+
+    /// The piano ostinato (C6), in place of the comping: the cell on the
+    /// 8ths through the chord's voicing, its first note accented; from the
+    /// second 8-bar block of a section doubled an octave up, from the
+    /// third with the voicing's bottom note held under each chord.
+    fn ostinato(
+        &mut self,
+        o: Ostinato,
+        s: u32,
+        voicing: Voicing,
+        chord_start: bool,
+        chord_s: f32,
+        swing: f64,
+    ) {
+        let block = (self.bar - self.section().start) / 8;
+        let step_s = 15.0 / self.track.bpm;
+        if chord_start && block >= 2 {
+            let low = voicing.notes()[0];
+            let (d, v) = self.played(Role::Keys, swing, 0.0, 0.2, 3.0);
+            self.play(Role::Keys, low as f32, v, d, chord_s, 0.0);
+        }
+        if s % 2 != 0 {
+            return;
+        }
+        let pos = self.ostinato_pos(o, s);
+        let note = ostinato_note(o, pos, &voicing);
+        let vel = if pos == 0 {
+            OSTINATO_VEL.1
+        } else {
+            OSTINATO_VEL.0
+        };
+        let (d, v) = self.played(Role::Keys, swing, 0.0, vel, 4.0);
+        let n = voicing.notes().len();
+        let i = (o.cell[pos] as usize).min(n - 1);
+        let pan = keys_pan(note, i, n);
+        #[cfg(test)]
+        self.chord_log.push((note, d, v));
+        self.play(Role::Keys, note as f32, v, d, step_s * 1.8, pan);
+        if block >= 1 {
+            self.play(
+                Role::Keys,
+                (note + 12) as f32,
+                v * 0.55,
+                d,
+                step_s * 1.8,
+                -pan,
+            );
+        }
+    }
+
+    /// The texture figure (C6): its notes cycling from the start of each
+    /// section, chord tones high up, on its bell or pluck, very soft, on
+    /// the counter's bus. Its voice state comes from a hash, so it changes
+    /// no random stream.
+    fn figure(&mut self, s: u32, layers: Layers, swing: f64) {
+        let Some(f) = self.track.figure else {
+            return;
+        };
+        let sec = *self.section();
+        if matches!(sec.part, Part::Intro | Part::Outro) || !layers.has(Layers::KEYS) {
+            return;
+        }
+        let at = ((self.bar - sec.start) * STEPS_PER_BAR + s) % f.cycle;
+        let Some(&(_, deg, len)) = f.notes[..f.len].iter().find(|n| n.0 as u32 == at) else {
+            return;
+        };
+        let note = self.figure_pitch(self.current_chord(), deg);
+        let patch = f.inst.preset();
+        let seed = (note as u64) << 32 ^ self.frame ^ 0xF16_0E00;
+        let kind = Kind::from_patch(&patch, &mut Rng::new(seed));
+        let step_s = 15.0 / self.track.bpm;
+        let d = (swing * MELODY_SWING) as i64;
+        let vel = FIGURE_VEL * if at == 0 { 1.15 } else { 1.0 };
+        let pan = f.pan * self.track.side.clamp(0.3, 1.0);
+        #[cfg(test)]
+        self.note_log.push((Role::Pad, self.bar, s, note));
+        self.spawn(
+            kind,
+            Bus::Counter,
+            patch.gain,
+            note as f32,
+            vel,
+            d,
+            step_s * len as f32,
+            pan,
+        );
+        let i = TONE_ROLES
+            .iter()
+            .position(|&r| r == Role::Counter)
+            .unwrap_or(0);
+        let hz = self.track.tone_hz[i] * TONE_OVER;
+        if let Some(voice) = self.voices.last_mut() {
+            voice.set_tone(hz, TONE_CLOSE);
+        }
+    }
+
+    /// The figure's note for chord-tone degree `deg` (0 the root, up
+    /// through the chord's tones and on an octave higher), in its register.
+    fn figure_pitch(&self, chord: theory::Chord, deg: u8) -> i32 {
+        let iv = chord.quality.intervals();
+        let n = iv.len();
+        let mut note =
+            self.track.key + chord.root + iv[deg as usize % n] + 12 * (deg as usize / n) as i32;
+        while note < FIGURE_REGISTER.0 {
+            note += 12;
+        }
+        while note > FIGURE_REGISTER.1 {
+            note -= 12;
+        }
+        note
+    }
+
+    /// The reverse swell (C6): over the half bar before a hook section, its
+    /// first note fading in to the downbeat.
+    fn swell(&mut self, s: u32) {
+        if s != STEPS_PER_BAR / 2 {
+            return;
+        }
+        let next = self.bar + 1;
+        if next >= self.track.song.bars {
+            return;
+        }
+        let nsec = *self.track.song.at(next);
+        if nsec.part != Part::Hook || nsec.start != next || !nsec.layers.has(Layers::LEAD) {
+            return;
+        }
+        let hook = &self.track.hook;
+        let shift = if nsec.hook_octave { hook.octave } else { 0 };
+        let Some((note, _)) = hook.line((next / 4) as usize, 0).at(0) else {
+            return;
+        };
+        let gate = 8.0 * 15.0 / self.track.bpm;
+        let pan = self.track.lead_pan;
+        self.play(Role::Lead, (note + shift) as f32, SWELL_VEL, 0, gate, pan);
+        if let Some(voice) = self.voices.last_mut() {
+            voice.set_attack(self.sr, gate);
+        }
+    }
+
+    /// Bar `bar` of the B section's sliced pair from `b0`: its two half
+    /// bars play slices `SLICE_ORDER[k]` of the hook's first two bars.
+    fn sliced_line(&self, b0: u32, bar: u32) -> Line {
+        let mut notes = [(0u8, 0i32, 0u8); 16];
+        let mut n = 0;
+        for half in 0..2 {
+            let k = ((bar - b0) * 2 + half) as usize;
+            for (into, note, len) in self.slice_notes(SLICE_ORDER[k]) {
+                if n < notes.len() {
+                    notes[n] = ((half * STEPS_PER_BAR / 2 + into) as u8, note, len);
+                    n += 1;
+                }
+            }
+        }
+        Line::from_notes(&notes[..n])
+    }
+
     /// The counter-melody: its answers in the hook's rests, as written.
     fn counter(&mut self, s: u32, swing: f64) {
         // The return's closing bar is the hook's.
@@ -3887,10 +4341,10 @@ impl Engine {
     fn melody(&mut self, s: u32, swing: f64) {
         let sec = *self.section();
         let hook = &self.track.hook;
-        let line = if sec.part == Part::Return && self.bar + 1 == sec.end() {
-            hook.ending
-        } else {
-            *hook.line((self.bar / 4) as usize, self.loop_bar())
+        let line = match self.track.chop {
+            Chop::Slices(b0) if (b0..b0 + 2).contains(&self.bar) => self.sliced_line(b0, self.bar),
+            _ if sec.part == Part::Return && self.bar + 1 == sec.end() => hook.ending,
+            _ => *hook.line((self.bar / 4) as usize, self.loop_bar()),
         };
         let shift = if sec.hook_octave { hook.octave } else { 0 };
         let Some((note, len)) = line.at(s) else {
@@ -3922,6 +4376,25 @@ impl Engine {
         #[cfg(test)]
         self.note_log.push((Role::Lead, self.bar, s, note));
         let pan = self.track.lead_pan;
+        // The stutter (C6): the longest note of a hook section's last bar
+        // opens with three 16th repeats.
+        let longest = line.notes().iter().map(|n| n.2).max().unwrap_or(0);
+        let first_longest = line.notes().iter().find(|n| n.2 == longest).map(|n| n.0);
+        if self.track.chop == Chop::Stutter
+            && sec.part == Part::Hook
+            && self.bar + 1 == sec.end()
+            && len >= 4
+            && first_longest == Some(s as u8)
+        {
+            let st = self.step_samples();
+            for (k, m) in STUTTER_VEL.iter().enumerate() {
+                let dk = d + (k as f64 * st) as i64;
+                self.play(Role::Lead, note as f32, v * m, dk, step_s * 0.6, pan);
+            }
+            let d3 = d + (3.0 * st) as i64;
+            self.play(Role::Lead, note as f32, v, d3, gate - 3.0 * step_s, pan);
+            return;
+        }
         // Long notes: rarely a grace note a step above just before, else
         // sometimes a scoop up into the note.
         let (grace, scoop) = if len >= 4 {
@@ -4036,6 +4509,12 @@ impl Engine {
 /// Where note `i` of an `n`-note chord sits: spread low to high by
 /// `KEYS_SPREAD`, and drawn toward the centre below G3 (about 200 Hz;
 /// centred from G2, about 100 Hz, down), so the lows stay mono.
+/// The ostinato's note at `pos` of its cell, in `voicing`.
+fn ostinato_note(o: Ostinato, pos: usize, voicing: &Voicing) -> i32 {
+    let notes = voicing.notes();
+    notes[(o.cell[pos] as usize).min(notes.len() - 1)]
+}
+
 fn keys_pan(note: i32, i: usize, n: usize) -> f32 {
     let spread = (i as f32 / n as f32 - 0.5) * KEYS_SPREAD;
     spread * ((note - 43) as f32 / 12.0).clamp(0.0, 1.0)
@@ -4750,6 +5229,97 @@ mod tests {
             let e = Engine::new(8_000.0, seed, Mood::Sleep);
             assert!(e.track.events.iter().all(Option::is_none));
             assert!(e.track.pass_reharm.is_none());
+        }
+    }
+
+    #[test]
+    fn layers_roll_per_mood_and_stay_in_shape() {
+        let count = |mood: Mood| {
+            let (mut fig, mut ost, mut chop) = (0, 0, 0);
+            for seed in 1..120 {
+                let e = Engine::new(8_000.0, seed, mood);
+                let t = &e.track;
+                if let Some(f) = t.figure {
+                    fig += 1;
+                    assert!(f.cycle == 20 || f.cycle == 48);
+                    assert!(f.len >= 1 && f.notes[0].0 == 0);
+                    let steps: Vec<u8> = f.notes[..f.len].iter().map(|n| n.0).collect();
+                    assert!(steps.windows(2).all(|w| w[0] < w[1]), "{steps:?}");
+                    for &(step, deg, len) in &f.notes[..f.len] {
+                        assert!(len >= 1 && (step as u32 + len as u32) <= f.cycle);
+                        let c = e.chord_at(0);
+                        let n = e.figure_pitch(c, deg);
+                        assert!((FIGURE_REGISTER.0..=FIGURE_REGISTER.1).contains(&n));
+                        let iv = (n - t.key - c.root).rem_euclid(12);
+                        assert!(c
+                            .quality
+                            .intervals()
+                            .iter()
+                            .any(|&x| x.rem_euclid(12) == iv));
+                    }
+                }
+                if let Some(o) = t.ostinato {
+                    ost += 1;
+                    assert!(o.len == 3 || o.len == 5);
+                    assert!(o.cell[0] < 2);
+                    if let Some(b0) = o.bass {
+                        let sec = t.song.at(b0);
+                        assert!(matches!(sec.part, Part::Groove | Part::Hook));
+                        assert!(b0 + 4 <= sec.end());
+                    }
+                }
+                if let Chop::Slices(b0) = t.chop {
+                    let sec = t.song.at(b0);
+                    assert_eq!(sec.part, Part::B);
+                    assert!(b0 + 2 <= sec.end());
+                    // Slices 1 and 4 stay; 2 and 3 trade places.
+                    let first = e.sliced_line(b0, b0);
+                    let a: Vec<_> = e.slice_notes(0).map(|n| n.1).collect();
+                    let c: Vec<_> = e.slice_notes(2).map(|n| n.1).collect();
+                    let got: Vec<_> = first.notes().iter().map(|n| n.1).collect();
+                    assert_eq!(got, [a, c].concat());
+                }
+                if t.chop != Chop::None {
+                    chop += 1;
+                }
+            }
+            (fig, ost, chop)
+        };
+        let (fig, ost, chop) = count(Mood::Work);
+        assert!(fig > 5 && ost > 15 && chop > 3, "work {fig} {ost} {chop}");
+        let (fig, ost, _) = count(Mood::Relax);
+        assert!(fig > 15 && ost == 0, "relax {fig} {ost}");
+        assert_eq!(count(Mood::Sleep), (0, 0, 0));
+    }
+
+    #[test]
+    fn the_bass_doubles_the_ostinato() {
+        let seed = (1..200)
+            .find(|&s| {
+                let e = Engine::new(8_000.0, s, Mood::Energize);
+                e.track
+                    .ostinato
+                    .is_some_and(|o| o.bass.is_some_and(|b| b < 20))
+            })
+            .unwrap();
+        let mut e = Engine::new(8_000.0, seed, Mood::Energize);
+        let b0 = e.track.ostinato.unwrap().bass.unwrap();
+        let bars = b0 + 5;
+        let spb = (8_000.0 * 60.0 / e.track.bpm * 4.0) as usize;
+        let mut buf = vec![0.0f32; spb * 2 * bars as usize + 4096];
+        e.render(&mut buf);
+        let window: Vec<_> = e
+            .bass_log
+            .iter()
+            .filter(|n| (b0..b0 + 4).contains(&n.0))
+            .collect();
+        assert!(window.len() >= 16, "{}", window.len());
+        for &&(_, step, note) in &window {
+            assert_eq!(step % 2, 0);
+            assert!(
+                (OSTINATO_BASS.0..=OSTINATO_BASS.1).contains(&note),
+                "{note}"
+            );
         }
     }
 
