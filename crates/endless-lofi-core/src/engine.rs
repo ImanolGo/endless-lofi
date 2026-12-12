@@ -75,6 +75,17 @@ const MASTER: f32 = 0.8;
 /// Seeds the hook-development stream (`Engine::hook_rng`).
 const HOOK_SEED: u64 = 0x40C1_DE7E_0005;
 
+/// Seeds the second-voice stream (`Engine::voice_rng`, C2).
+const VOICE_SEED: u64 = 0x5EC0_4D00_0006;
+/// Share of tracks with a counter-melody whose second voice is a
+/// guide-tone line instead of answers, and of tracks whose bass follows the
+/// hook in tenths for one bar in eight.
+const GUIDE_SHARE: f32 = 0.4;
+const TENTH_SHARE: f32 = 0.5;
+/// The guide-tone line's register and level against the answers'.
+const GUIDE_RANGE: (i32, i32) = (60, 76);
+const GUIDE_VEL: f32 = 0.6;
+
 /// Seeds the glue stream (`Engine::glue_rng`) from the engine seed.
 const GLUE_SEED: u64 = 0x6C0E_A11B_0004;
 // The glue (docs/PLAN2.md M3), drawn per track from the glue stream.
@@ -499,6 +510,21 @@ struct Hook {
     /// The return doubles the hook: 0 not, 1 a third below, 2 a sixth
     /// below, 3 an octave above on the counter-melody's instrument.
     double: u8,
+    /// Where the counter-melody's line comes from (C2).
+    second: Second,
+    /// The bar of every 8 where the bass follows the hook's long notes a
+    /// tenth below, if any.
+    tenth_bar: Option<u32>,
+}
+
+/// The source of a track's second voice (docs/PLAN2.md C2).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Second {
+    /// Answers in the hook's rests.
+    Answers,
+    /// A guide-tone line: the 3rd or 7th of each chord in half or whole
+    /// notes, soft, under the hook.
+    Guide,
 }
 
 impl Hook {
@@ -514,6 +540,8 @@ impl Hook {
         plan: [0; MAX_PASSES],
         reveal: false,
         double: 0,
+        second: Second::Answers,
+        tenth_bar: None,
     };
 
     /// The bar of the hook that pass `pass` plays at loop bar `bar`.
@@ -645,6 +673,7 @@ pub struct Engine {
     /// The hook's development (C1): variants, the plan of passes, reveal
     /// and doubling.
     hook_rng: Rng,
+    voice_rng: Rng,
     /// The drum bus's envelope, its slow mean, and their coefficients.
     bloom_env: f32,
     bloom_mean: f32,
@@ -774,6 +803,7 @@ impl Engine {
             crush: Glue::new(sample_rate),
             glue_rng: Rng::new(seed ^ GLUE_SEED),
             hook_rng: Rng::new(seed ^ HOOK_SEED),
+            voice_rng: Rng::new(seed ^ VOICE_SEED),
             bloom_env: 0.0,
             bloom_mean: 0.0,
             bloom_k: [0.0, 0.0],
@@ -1231,6 +1261,7 @@ impl Engine {
             self.width_rng = Rng::new(seed ^ WIDTH_SEED);
             self.glue_rng = Rng::new(seed ^ GLUE_SEED);
             self.hook_rng = Rng::new(seed ^ HOOK_SEED);
+            self.voice_rng = Rng::new(seed ^ VOICE_SEED);
             self.voice_seed = seed.wrapping_mul(31);
             self.vinyl.reseed(seed ^ 0xABCD);
             self.ambience.reseed(seed ^ 0x7E87_0001);
@@ -1385,7 +1416,22 @@ impl Engine {
 
         // The loop: the hook over its chords, then the form around it.
         let counter = self.rng.chance(p.counter);
+        // The second voice: answers in the hook's rests, or a guide-tone
+        // line under it (C2, from the voice stream).
+        let guide = self.voice_rng.chance(GUIDE_SHARE);
+        let tenth = self.voice_rng.chance(TENTH_SHARE);
+        let tenth_bar = self.voice_rng.below(8) as u32;
+        // The hook is written as before either way, so the main stream (and
+        // the rest of the music) doesn't move; a guide-tone line replaces
+        // the answers.
         let mut hook = self.write_hook(&harmony[0], key.rem_euclid(12), counter);
+        if counter && guide {
+            if let Some(lines) = guide_tones(&harmony[0], key.rem_euclid(12), &hook.lines) {
+                hook.answers = lines;
+                hook.second = Second::Guide;
+            }
+        }
+        hook.tenth_bar = tenth.then_some(tenth_bar);
         let seconds = self.rng.range(TRACK_SECONDS.0, TRACK_SECONDS.1);
         let target = (seconds * bpm / 240.0) as u32;
         // The form: a template not among the last three (V1, C3).
@@ -2482,6 +2528,46 @@ impl Engine {
         let beat = 60.0 / self.track.bpm;
         let step_s = beat / 4.0;
         let chord_start = self.chord_starts(s);
+        // One bar in eight the bass follows the hook's long notes a tenth
+        // below (C2).
+        if !transition
+            && layers.has(Layers::LEAD)
+            && self.track.hook.tenth_bar == Some(self.bar % 8)
+        {
+            let line = *self
+                .track
+                .hook
+                .line((self.bar / 4) as usize, self.loop_bar());
+            let long: Option<i32> = line
+                .notes()
+                .iter()
+                .find(|n| n.0 as u32 == s && n.2 >= 4)
+                .map(|n| n.1);
+            if let Some(n) = long {
+                let scale = PROGRESSIONS[self.track.harmony[0].progression].scale;
+                let sc = theory::chord_scale(chord, scale);
+                let mut t =
+                    theory::scale_walk(theory::snap_to_scale(n, key, sc.pcs()), key, sc.pcs(), -9);
+                while t > 50 {
+                    t -= 12;
+                }
+                while t < 28 {
+                    t += 12;
+                }
+                let (d, v) = self.bass_time(0.62);
+                let len = line
+                    .notes()
+                    .iter()
+                    .find(|x| x.0 as u32 == s)
+                    .map_or(4, |x| x.2);
+                self.play(Role::Bass, t as f32, v, d, step_s * len as f32 * 0.95, 0.0);
+                return;
+            }
+            if line.notes().iter().any(|x| x.2 >= 4) && s != 0 {
+                // The tenths take the bar; the root still opens it.
+                return;
+            }
+        }
         // A pedal: the tonic held through each bar.
         if self.section().device == Device::Pedal {
             if s == 0 {
@@ -2594,11 +2680,7 @@ impl Engine {
             return;
         }
 
-        // Rootless voicings need the bass to play the root.
-        let style = match self.track.voicing {
-            Style::Rootless if !layers.has(Layers::BASS) => Style::Drop2,
-            s => s,
-        };
+        let style = self.keys_style(layers);
         let register = style.keys_register();
         let voicing = voicing::voice(self.track.key, chord, style, &self.keys_voicing, register);
         self.keys_voicing = voicing;
@@ -2712,6 +2794,19 @@ impl Engine {
         }
     }
 
+    /// The comping's voicing style: the track's, but rootless voicings need
+    /// the bass to play the root, and while a guide-tone line plays with
+    /// the hook the comping thins to shells (at most two melodic voices in
+    /// front, C2).
+    fn keys_style(&self, layers: Layers) -> Style {
+        let two_voices = layers.has(Layers::LEAD | Layers::COUNTER);
+        match self.track.voicing {
+            _ if two_voices && self.track.hook.second == Second::Guide => Style::Shell,
+            Style::Rootless if !layers.has(Layers::BASS) => Style::Drop2,
+            s => s,
+        }
+    }
+
     /// The doubled keys part (`DOUBLE_SHARE`): `note` on the
     /// counter-melody's instrument, synthesized, `ms` after `delay`, on the
     /// keys bus. Its voice state comes from a hash, not a random stream, so
@@ -2790,7 +2885,12 @@ impl Engine {
         let line = self.track.hook.answers[self.loop_bar()];
         let (vel, ms) = self.phrase(&line, s, note, 1);
         let swing = swing * MELODY_SWING;
-        let (d, v) = self.played(Role::Counter, swing, ms, 0.26 + vel * 0.7, 5.0);
+        let level = if self.track.hook.second == Second::Guide {
+            GUIDE_VEL
+        } else {
+            1.0
+        };
+        let (d, v) = self.played(Role::Counter, swing, ms, (0.26 + vel * 0.7) * level, 5.0);
         #[cfg(test)]
         self.note_log.push((Role::Counter, self.bar, s, note));
         let pan = -self.track.lead_pan;
@@ -2915,6 +3015,92 @@ fn hook_lines(
         }
     }
     lines
+}
+
+/// A guide-tone line under the hook `lines` over the loop `h` (C2): on
+/// each chord its 3rd or 7th nearest the last note, held for the chord (a
+/// half or a whole bar). A note is kept only if it passes the counterpoint
+/// filter against the hook: consonant with it on beats 1 and 3 (a 3rd, 6th,
+/// 5th or octave), below it (no crossing), and no parallel fifths or
+/// octaves; where the hook starts on the chord, the guide tone enters on
+/// the first 8th where it doesn't, so few onsets land together. `None` if a chord has no tone
+/// that fits.
+fn guide_tones(
+    h: &Harmony,
+    key: i32,
+    lines: &[Line; MAX_LOOP_BARS],
+) -> Option<[Line; MAX_LOOP_BARS]> {
+    let mut out = [Line::EMPTY; MAX_LOOP_BARS];
+    let mut last = 69;
+    let mut prev: Option<(i32, i32)> = None;
+    for (i, slot) in out.iter_mut().enumerate().take(h.bars() as usize) {
+        let hook = &lines[i];
+        let mut notes = [(0u8, 0i32, 0u8); 2];
+        let mut count = 0;
+        for half in 0..2 {
+            let chord = h.chord(2 * i + half);
+            if half == 1 && chord == h.chord(2 * i) {
+                // The same chord: the first note holds the whole bar.
+                if count == 1 {
+                    notes[0].2 += 8;
+                }
+                continue;
+            }
+            let start = half as u8 * 8;
+            let len = if half == 0 && chord == h.chord(2 * i + 1) {
+                16
+            } else {
+                8
+            };
+            // The first 8th of the chord where the hook doesn't start a
+            // note, up to a dotted quarter in.
+            let onset = (0..4)
+                .map(|k| start + 2 * k)
+                .find(|&o| hook.at(o as u32).is_none())
+                .unwrap_or(start);
+            let ivs = chord.quality.intervals();
+            let mut cands = [0i32; 4];
+            let mut n = 0;
+            for &iv in ivs.iter().skip(1).step_by(2).take(2) {
+                // The 3rd and (if any) the 7th.
+                let pc = (key + chord.root + iv).rem_euclid(12);
+                let base = GUIDE_RANGE.0 + (pc - GUIDE_RANGE.0).rem_euclid(12);
+                for c in [base, base + 12] {
+                    if c <= GUIDE_RANGE.1 && n < 4 {
+                        cands[n] = c;
+                        n += 1;
+                    }
+                }
+            }
+            let cands = &mut cands[..n];
+            cands.sort_by_key(|&c| (c - last).abs());
+            let span = onset as u32..(start + len) as u32;
+            let pick = cands.iter().copied().find(|&g| {
+                let consonant = [0u32, 8].iter().filter(|b| span.contains(b)).all(|&b| {
+                    hook.sounding(b).map_or(true, |hn| {
+                        matches!((hn - g).rem_euclid(12), 0 | 3 | 4 | 7 | 8 | 9)
+                    })
+                });
+                let below = span
+                    .clone()
+                    .all(|st| hook.sounding(st).map_or(true, |hn| g < hn));
+                let parallel = match (prev, hook.sounding(onset as u32)) {
+                    (Some((pg, ph)), Some(hn)) => {
+                        let (a, b) = ((ph - pg).rem_euclid(12), (hn - g).rem_euclid(12));
+                        matches!((a, b), (7, 7) | (0, 0)) && pg != g && ph != hn
+                    }
+                    _ => false,
+                };
+                consonant && below && !parallel
+            })?;
+            notes[count] = (onset, pick, start + len - onset);
+            count += 1;
+            prev = hook.sounding(onset as u32).map(|hn| (pick, hn));
+            last = pick;
+        }
+        *slot = Line::from_notes(&notes[..count]);
+    }
+    Some(out)
 }
 
 /// A bar of hook the rules allow (docs/RESEARCH2.md section 3): within a
@@ -3401,6 +3587,56 @@ mod tests {
         assert!(
             developed * 10 >= long * 8,
             "{developed} of {long} tracks develop"
+        );
+    }
+
+    /// A guide-tone line (C2) passes the counterpoint filter against the
+    /// hook: consonant with it on beats 1 and 3, always under it, chord
+    /// tones only, few onsets together; and the comping thins to shells
+    /// while it plays with the hook.
+    #[test]
+    fn a_guide_tone_line_sits_under_the_hook() {
+        let mut tracks = 0;
+        let (mut onsets, mut together) = (0, 0);
+        for mood in [Mood::Focus, Mood::Work, Mood::Relax, Mood::Energize] {
+            for seed in 1..60 {
+                let e = Engine::new(8_000.0, seed, mood);
+                let hook = &e.track.hook;
+                if hook.second != Second::Guide {
+                    continue;
+                }
+                tracks += 1;
+                let h = &e.track.harmony[0];
+                for i in 0..h.bars() as usize {
+                    let (g, l) = (&hook.answers[i], &hook.lines[i]);
+                    assert!(!g.is_empty(), "{seed} {mood:?} bar {i}");
+                    for &(st, n, len) in g.notes() {
+                        onsets += 1;
+                        if l.at(st as u32).is_some() {
+                            together += 1;
+                        }
+                        let chord = h.chord(2 * i + usize::from(st >= 8));
+                        let pc = (n - e.track.key - chord.root).rem_euclid(12);
+                        assert!(chord.quality.intervals().iter().any(|iv| iv % 12 == pc));
+                        for t in st as u32..(st + len) as u32 {
+                            if let Some(hn) = l.sounding(t) {
+                                assert!(n < hn, "{seed} {mood:?}: {n} over {hn}");
+                                if t % 8 == 0 {
+                                    let iv = (hn - n).rem_euclid(12);
+                                    assert!(matches!(iv, 0 | 3 | 4 | 7 | 8 | 9), "{iv}");
+                                }
+                            }
+                        }
+                    }
+                }
+                let both = Layers(Layers::KEYS | Layers::BASS | Layers::LEAD | Layers::COUNTER);
+                assert_eq!(e.keys_style(both), Style::Shell);
+            }
+        }
+        assert!(tracks >= 10, "{tracks}");
+        assert!(
+            together * 4 <= onsets,
+            "{together} of {onsets} onsets with the hook"
         );
     }
 

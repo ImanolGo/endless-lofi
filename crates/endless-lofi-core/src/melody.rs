@@ -390,6 +390,25 @@ impl Line {
         len: 0,
     };
 
+    /// A line of `(step, midi note, length in steps)`, sorted by step (at
+    /// most `MAX_NOTES`).
+    pub fn from_notes(notes: &[(u8, i32, u8)]) -> Line {
+        let mut line = Line::EMPTY;
+        for &n in notes.iter().take(MAX_NOTES) {
+            line.notes[line.len] = n;
+            line.len += 1;
+        }
+        line
+    }
+
+    /// The note sounding at `step` (started there or still held).
+    pub fn sounding(&self, step: u32) -> Option<i32> {
+        self.notes()
+            .iter()
+            .find(|&&(s, _, len)| (s as u32..s as u32 + len as u32).contains(&step))
+            .map(|n| n.1)
+    }
+
     /// `(step, midi note, length in steps)`, sorted by step.
     pub fn notes(&self) -> &[(u8, i32, u8)] {
         &self.notes[..self.len]
