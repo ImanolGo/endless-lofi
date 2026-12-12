@@ -38,7 +38,8 @@
 │             chords into sections) (→ ML)                             │
 │             hook: a motif through a phrase form, written to fixed    │
 │             pitches, with up to 3 variants planned per 4-bar pass    │
-│             · counter-melody: answers in its rests                   │
+│             · second voice: answers in its rests or a guide-tone     │
+│             line under it (counterpoint-filtered) · bass tenths      │
 │             bass (patterns, walk-ups) · drums (a two-bar groove,     │
 │             fixed per track, and fills)                              │
 │      │                                                               │
