@@ -17,8 +17,11 @@ use endless_lofi_ui::{App, HostRef, STYLE};
 /// The page's background, also the window's before the page paints.
 const BACKGROUND: (u8, u8, u8, u8) = (0x1b, 0x20, 0x30, 0xff);
 
-/// The web app's icon, for the window and the tray.
+/// The web app's icon, for the window.
 pub const ICON: &[u8] = include_bytes!("../../endless-lofi-web/static/icon-192.png");
+
+/// The small drawing of the icon, which stays sharp at tray sizes.
+pub const TRAY_ICON: &[u8] = include_bytes!("../../endless-lofi-web/static/icon-32.png");
 
 fn main() {
     let window = WindowBuilder::new()

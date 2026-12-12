@@ -1,22 +1,30 @@
-"""Draw the app's icon: an endless loop of tape around two reels, as pixel art.
+"""Draw the app's icon: a pixel-art cassette with a striped retro label.
 
-The tape makes an infinity sign: warm (the lamp) on the left, cool (the
-window at night) on the right, the two colours of the app's scenes. One
-description of the picture gives every file, so they always match:
+Two drawings, because one can't serve every size:
 
-    apps/endless-lofi-web/static/icon.svg           32 x 32 grid, for big sizes
-    apps/endless-lofi-web/static/favicon.svg        16 x 16 grid, for the tab
-    apps/endless-lofi-web/static/icon-192.png       "any" purpose
-    apps/endless-lofi-web/static/icon-512.png       "any" purpose
-    apps/endless-lofi-web/static/icon-maskable-512.png   full-bleed, picture in
-                                                    the central 80% circle
-    apps/endless-lofi-web/static/icon-mono.svg      one colour, for themed icons
-    apps/endless-lofi-android/.../mipmap-xxxhdpi/ic_launcher.png   the Android launcher
+- SMALL, on a 16 x 16 grid: big shell, thick stripes, few details, so it
+  stays readable at 16 to 32 px.
+- LARGE, on a 32 x 32 grid: screws, ring reels and a strip of tape, for the
+  home screen, the window and the launcher.
+
+One description of each picture gives every file, so they always match:
+
+    apps/endless-lofi-web/static/favicon.svg        SMALL, for the tab
+    apps/endless-lofi-web/static/icon-32.png        SMALL, for the desktop tray
+    apps/endless-lofi-web/static/icon.svg           LARGE, "any" size
+    apps/endless-lofi-web/static/icon-192.png       LARGE, "any" purpose
+    apps/endless-lofi-web/static/icon-512.png       LARGE, "any" purpose
+    apps/endless-lofi-web/static/icon-maskable-512.png   LARGE, shrunk into the
+                                                    maskable safe zone
+    apps/endless-lofi-web/static/icon-mono.svg      LARGE in one colour, for
+                                                    themed icons
+    apps/endless-lofi-android/.../mipmap-xxxhdpi/ic_launcher.png   LARGE
+
+Every PNG is a whole multiple of its grid, so the pixels stay square.
 
     python3 tools/icon.py            # needs Pillow (development only)
 """
 
-from math import cos, hypot, pi, sin
 from pathlib import Path
 
 from PIL import Image, ImageDraw
@@ -25,85 +33,69 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "apps/endless-lofi-web/static"
 ANDROID = ROOT / "apps/endless-lofi-android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png"
 
-NIGHT = "#1b2030"  # the app's background
-STAR = "#56608a"
-WARM = ["#c9785a", "#e3a87a", "#f6d7a7"]  # shade, tape, highlight
-COOL = ["#5a6fb0", "#9db8ff", "#dbe6ff"]
-HUB = "#f6d7a7"
+BG = "#1b2030"  # the app's background
+CREAM = "#f3ede2"
+TAB = "#c9b8a0"
+CORAL, AMBER, TEAL, BLUE = "#ff7aa2", "#f2b55f", "#96d7bb", "#9db8ff"
+TAPE = "#6b3a2a"
 
 
-def loop(t: float, a: float, b: float) -> tuple[float, float]:
-    """A point of the infinity sign: a lemniscate, `a` wide and fattened to `b`."""
-    d = 1 + sin(t) ** 2
-    return a * cos(t) / d, b * sin(t) * cos(t) / d
+def shell(x, y, w, h):
+    """A cassette body with its four corner pixels cut off."""
+    return [
+        (x, y, w, h, CREAM),
+        (x, y, 1, 1, BG), (x + w - 1, y, 1, 1, BG),
+        (x, y + h - 1, 1, 1, BG), (x + w - 1, y + h - 1, 1, 1, BG),
+    ]
 
 
-# The 16 x 16 picture is drawn by hand: at that size every pixel counts.
-SMALL = [
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
-    "...www....ccc...",
-    "..w...w..c...c..",
-    "..w.h..wc..h.c..",
-    "..w.h..wc..h.c..",
-    "..w...w..c...c..",
-    "...www....ccc...",
-    "................",
-    "................",
-    "................",
-    "................",
-    "................",
+# x, y, w, h on the grid, colour; painted in order.
+SMALL = shell(1, 2, 14, 12) + [
+    (2, 3, 12, 2, CORAL),  # label stripes
+    (2, 5, 12, 2, AMBER),
+    (2, 7, 12, 2, TEAL),
+    (4, 10, 8, 3, BG),  # window
+    (5, 11, 3, 1, BLUE), (6, 10, 1, 3, BLUE),  # left reel
+    (8, 11, 3, 1, BLUE), (9, 10, 1, 3, BLUE),  # right reel
+    (6, 11, 1, 1, BG), (9, 11, 1, 1, BG),  # hubs
+    (5, 13, 6, 1, TAB),  # bottom tab
 ]
 
+LARGE = shell(3, 8, 26, 18) + [
+    (5, 10, 1, 1, TAB), (26, 10, 1, 1, TAB), (5, 23, 1, 1, TAB), (26, 23, 1, 1, TAB),  # screws
+    (7, 10, 18, 2, CORAL),  # label stripes
+    (7, 12, 18, 2, AMBER),
+    (7, 14, 18, 2, TEAL),
+    (9, 18, 14, 5, BG),  # window
+    (15, 21, 2, 1, TAPE),  # tape between the reels
+    (9, 24, 14, 2, TAB), (12, 25, 1, 1, BG), (19, 25, 1, 1, BG),  # bottom tab
+]
+for cx in (12, 19):  # ring reels with a hub
+    LARGE += [
+        (cx - 1, 18, 3, 1, BLUE), (cx - 2, 19, 1, 3, BLUE), (cx + 2, 19, 1, 3, BLUE),
+        (cx - 1, 22, 3, 1, BLUE), (cx, 20, 1, 1, BLUE),
+    ]
 
-def small() -> dict[tuple[int, int], str]:
-    key = {"w": WARM[1], "c": COOL[1], "h": HUB}
-    return {(x, y): key[ch] for y, row in enumerate(SMALL) for x, ch in enumerate(row) if ch != "."}
 
-
-def picture() -> dict[tuple[int, int], str]:
-    """The icon on the 32 x 32 grid, as a colour per pixel."""
-    n = 32
-    cx = cy = n / 2
-    a, b = 11.6, 14.6
-    half = 1.2  # half the tape's width, in pixels
-    points = [loop(2 * pi * i / 720, a, b) for i in range(720)]
-
-    def dist(u: float, v: float) -> float:
-        return min(hypot(u - p, v - q) for p, q in points)
-
-    hx = a * 0.62  # the middle of each loop
+def pixels(rects) -> dict[tuple[int, int], str]:
+    """The rectangles painted in order, as a colour per pixel (background
+    pixels left out)."""
     px: dict[tuple[int, int], str] = {}
-    for y in range(n):
-        for x in range(n):
-            u, v = x + 0.5 - cx, y + 0.5 - cy
-            if dist(u, v) > half:
-                continue
-            side = -1 if u < 0 else 1
-            ramp = WARM if side < 0 else COOL
-            # Lit from above: a highlight on the outer top edge of each loop
-            # and a shade on its outer bottom edge.
-            outside = hypot(u - side * hx, v * a / b) > a * 0.42
-            tone = 1
-            if outside and v < -1 and dist(u, v - 1) > half:
-                tone = 2
-            elif outside and v > 1 and dist(u, v + 1) > half:
-                tone = 0
-            px[(x, y)] = ramp[tone]
-    # The reels: a hub in each loop.
-    for side in (-1, 1):
-        x0, y0 = round(cx + side * hx - 1.5), round(cy - 1.5)
-        for dx in range(3):
-            for dy in range(3):
-                if (dx, dy) != (1, 1):
-                    px[(x0 + dx, y0 + dy)] = HUB
+    for x, y, w, h, c in rects:
+        for yy in range(y, y + h):
+            for xx in range(x, x + w):
+                if c == BG:
+                    px.pop((xx, yy), None)
+                else:
+                    px[(xx, yy)] = c
     return px
 
 
-STARS_32 = [(5, 5), (12, 3), (26, 6), (20, 27), (8, 26), (28, 24)]
+def mono(px: dict[tuple[int, int], str]) -> dict[tuple[int, int], str]:
+    """One colour for themed icons: the shell, reels, tape and tab as ink,
+    the label cut out but for its middle stripe, so the cassette still reads
+    as one."""
+    return {p: c for p, c in px.items() if c not in (CORAL, TEAL)}
 
 
 def runs(px: dict[tuple[int, int], str]) -> list[tuple[int, int, int, str]]:
@@ -118,43 +110,42 @@ def runs(px: dict[tuple[int, int], str]) -> list[tuple[int, int, int, str]]:
     return out
 
 
-def svg(n: int, px: dict[tuple[int, int], str], mono: bool = False) -> str:
+def svg(n: int, px: dict[tuple[int, int], str], ink: bool = False) -> str:
     body = "".join(
-        f'<rect x="{x}" y="{y}" width="{w}" height="1"' + ("" if mono else f' fill="{c}"') + "/>"
+        f'<rect x="{x}" y="{y}" width="{w}" height="1"' + ("" if ink else f' fill="{c}"') + "/>"
         for x, y, w, c in runs(px)
     )
-    if mono:
+    if ink:
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" '
             f'shape-rendering="crispEdges" fill="currentColor">{body}</svg>\n'
         )
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {n} {n}" shape-rendering="crispEdges">'
-        f'<rect width="{n}" height="{n}" rx="{n * 3 // 16}" fill="{NIGHT}"/>{body}</svg>\n'
+        f'<rect width="{n}" height="{n}" rx="{n * 0.22:g}" fill="{BG}"/>{body}</svg>\n'
     )
 
 
-def png(size: int, px: dict[tuple[int, int], str], scale: float = 1.0) -> Image.Image:
-    """The 32-grid picture at `size` pixels; `scale` < 1 shrinks it into the
-    middle, for the maskable icon's safe zone."""
-    img = Image.new("RGB", (size, size), NIGHT)
+def png(px: dict[tuple[int, int], str], grid: int, scale: int, pad: int = 0) -> Image.Image:
+    """`scale` pixels per grid cell, `pad` pixels of background on each side."""
+    size = grid * scale + 2 * pad
+    img = Image.new("RGB", (size, size), BG)
     d = ImageDraw.Draw(img)
-    cell = int(size * scale) // 32
-    off = (size - cell * 32) // 2
     for (x, y), c in px.items():
-        d.rectangle([off + x * cell, off + y * cell, off + (x + 1) * cell - 1, off + (y + 1) * cell - 1], fill=c)
+        x0, y0 = pad + x * scale, pad + y * scale
+        d.rectangle([x0, y0, x0 + scale - 1, y0 + scale - 1], fill=c)
     return img
 
 
 if __name__ == "__main__":
-    big = picture()
-    stars = {p: STAR for p in STARS_32 if p not in big}
-    (OUT / "icon.svg").write_text(svg(32, stars | big))
-    (OUT / "favicon.svg").write_text(svg(16, small()))
-    (OUT / "icon-mono.svg").write_text(svg(32, big, mono=True))
-    for size in (192, 512):
-        png(size, stars | big).save(OUT / f"icon-{size}.png", optimize=True)
-    # Launchers crop maskable icons to a circle 80% wide: the loop is 23 of
-    # 32 pixels wide, so at 0.8 it spans 58% and stays well inside.
-    png(512, stars | big, 0.8).save(OUT / "icon-maskable-512.png", optimize=True)
-    png(192, stars | big).save(ANDROID, optimize=True)
+    small, large = pixels(SMALL), pixels(LARGE)
+    (OUT / "favicon.svg").write_text(svg(16, small))
+    png(small, 16, 2).save(OUT / "icon-32.png", optimize=True)
+    (OUT / "icon.svg").write_text(svg(32, large))
+    (OUT / "icon-mono.svg").write_text(svg(32, mono(large), ink=True))
+    png(large, 32, 6).save(OUT / "icon-192.png", optimize=True)
+    png(large, 32, 16).save(OUT / "icon-512.png", optimize=True)
+    # 384 px of drawing in 512: the shell's corners sit 36% of the width from
+    # the centre, inside the maskable safe zone (a circle 80% wide).
+    png(large, 32, 12, pad=64).save(OUT / "icon-maskable-512.png", optimize=True)
+    png(large, 32, 6).save(ANDROID, optimize=True)
