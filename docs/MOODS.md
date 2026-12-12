@@ -10,7 +10,7 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
 | sleep | 55–65 | 0.50–0.55 | 4.5–6.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.4 dB, work −4.7, energize −6.0, relax −3.5, sleep −5.9 (with the sampled drum kits loaded; lower since the glue in M3). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.4 dB, work −4.7, energize −6.0, relax −2.9, sleep −5.3 (with the sampled drum kits loaded; lower since the glue in M3). See docs/SOUND.md and `cargo xtask loudness`.
 
 Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
 
@@ -86,7 +86,19 @@ Listeners can override any texture with `Engine::set_texture` (0 = off, up to 1.
 
 Muted guitar can't hold a chord for a bar, so a track that uses it for keys always gets a rhythmic comping style.
 
-Every track arranges its loop into sections (`song.rs`): a 4-bar intro (keys or the hook alone, filtered, fading in over the noise bed), the groove, the hook, an occasional B section, a breakdown without drums or bass, the return and a 4-bar outro that filters and fades out. Tracks last 130–170 s, shorter or longer by a loop at a time to fit the tempo. The mood filters the layers: no drums in sleep, no pad in energize, and the pad stays on throughout sleep.
+Every track arranges its loop into sections (`song.rs`) on one of the form templates (`song::FORMS`, PLAN2 C3), never one of the last three tracks':
+
+| Form | Sections | Moods |
+|---|---|---|
+| classic | intro · groove · hook · (B, 30%) · breakdown · return · outro | all |
+| cold open | hook · groove · breakdown · return · outro: straight in, no intro | focus, work, energize |
+| bridge | intro · groove · hook · a long filtered bridge over the pad (the master filter half closed, opening over its last bar) · return · outro: no breakdown | focus, work, relax, sleep |
+| two breakdowns | intro · groove · hook · short breakdown · return · short breakdown with the other voice · return · outro | focus, work, energize |
+| build | intro (keys) · keys and pad · + bass · + drums · hook, late · breakdown · return · outro: one layer per 8 bars | focus, energize, relax |
+| A-B-A | intro · hook · B (the contrasting progression) · return · outro | all |
+| beat tape | groove · hook · a one-bar outro: one loop, about half as long, a hard stop | focus, work, energize |
+
+The intro is 4 bars (keys or the hook alone, filtered, fading in over the noise bed), the breakdown has no drums or bass, and the outro filters and fades out over 4 bars. Section devices: a breakdown may hold the tonic in the bass under its first half (a pedal, 40%), and a return may bring the drums back on the kick alone for its first bar (30%). Tracks last 130–170 s (a beat tape 60–100), shorter or longer by a loop at a time to fit the tempo; at slow tempos the classic form drops its B section and the build its middle stage first. The mood filters the layers: no drums in sleep, no pad in energize, and the pad stays on throughout sleep.
 
 ## Principles
 
