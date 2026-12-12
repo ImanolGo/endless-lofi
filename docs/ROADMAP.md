@@ -84,7 +84,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 
 **Performance:**
 - [x] P1 played chords and phrases (#51): voiced velocities, the melody ahead of the chord, rolls, phrase arches, a laid-back hook, 1/f drift shared by the band
-- [x] P2 articulation (P2 PR): note lengths, bass ghosts and slides, grace notes, scoops, vibrato
+- [x] P2 articulation (#59): note lengths, bass ghosts and slides, grace notes, scoops, vibrato
 
 **Composition:**
 - [x] C1 a hook that develops (#55): variation operators, sentence and period forms, one change per pass, note-by-note build and take-down
