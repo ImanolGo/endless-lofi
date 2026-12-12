@@ -106,6 +106,9 @@ impl Mood {
                 planing: 0.15,
                 last_bar: 0.25,
                 pass_reharm: 0.5,
+                figure: 0.2,
+                ostinato: 0.0,
+                chops: 0.1,
                 walk_ups: 0.5,
                 comping: &[0, 1, 3, 4, 6],
                 voicings: &[
@@ -199,6 +202,9 @@ impl Mood {
                 planing: 0.15,
                 last_bar: 0.25,
                 pass_reharm: 0.5,
+                figure: 0.15,
+                ostinato: 0.25,
+                chops: 0.12,
                 walk_ups: 0.6,
                 comping: &[1, 2, 3, 5, 7],
                 voicings: &[Style::Rootless, Style::Drop2, Style::Close, Style::Colour],
@@ -286,6 +292,9 @@ impl Mood {
                 planing: 0.1,
                 last_bar: 0.2,
                 pass_reharm: 0.4,
+                figure: 0.1,
+                ostinato: 0.3,
+                chops: 0.15,
                 walk_ups: 0.5,
                 comping: &[1, 2, 5, 7],
                 voicings: &[Style::Close, Style::Drop2, Style::Shell],
@@ -366,6 +375,9 @@ impl Mood {
                 planing: 0.2,
                 last_bar: 0.25,
                 pass_reharm: 0.5,
+                figure: 0.25,
+                ostinato: 0.0,
+                chops: 0.08,
                 walk_ups: 0.4,
                 comping: &[0, 3, 4, 6],
                 voicings: &[Style::Spread, Style::Rootless, Style::Drop2, Style::Colour],
@@ -436,6 +448,9 @@ impl Mood {
                 planing: 0.0,
                 last_bar: 0.0,
                 pass_reharm: 0.0,
+                figure: 0.0,
+                ostinato: 0.0,
+                chops: 0.0,
                 walk_ups: 0.2,
                 comping: &[0, 4, 6],
                 voicings: &[Style::Spread, Style::Close],
@@ -568,6 +583,15 @@ pub struct MoodParams {
     pub planing: f32,
     pub last_bar: f32,
     pub pass_reharm: f32,
+    /// Layers and chops (docs/PLAN2.md C6): the share of tracks with a
+    /// texture figure of its own length (3 bars or 5 beats, on a bell or a
+    /// pluck, very soft), with a piano ostinato cell in place of the
+    /// comping (3 or 5 eighths, reset every 8 bars), and with one chop
+    /// effect on the hook (a stutter, a reverse swell, or slices replayed
+    /// 1-3-2-4 in the B section).
+    pub figure: f32,
+    pub ostinato: f32,
+    pub chops: f32,
     /// Chance (0..1) that the bass walks up into a new section.
     pub walk_ups: f32,
     /// Indices into `arrange::COMPS`: how the keys may accompany.

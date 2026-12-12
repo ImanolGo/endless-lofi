@@ -91,6 +91,20 @@ fn main() -> std::io::Result<()> {
             if st.drums != "none" {
                 eprintln!("         drums: {} kit", engine.drum_kit());
             }
+            let (figure, inst, cell, chop) = engine.texture_layers();
+            if !figure.is_empty() || cell > 0 || chop != "none" {
+                let figure = if figure.is_empty() {
+                    "none".to_string()
+                } else {
+                    format!("{figure} ({inst})")
+                };
+                let cell = if cell > 0 {
+                    format!("{cell} eighths")
+                } else {
+                    "none".into()
+                };
+                eprintln!("         layers: figure {figure}, ostinato {cell}, chop {chop}");
+            }
             eprintln!(
                 "         kit: kick {:.0} Hz, crunch {:.2} · sidechain {:.1} dB, {:.0} ms · reverb {:.2} s",
                 st.kick_hz,
