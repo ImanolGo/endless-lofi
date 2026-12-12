@@ -295,6 +295,39 @@ drive = 1.3
 release_ms = 90
 
 [[source]]
+id = "rhodes-la"
+title = "Studio Rhodes LA"
+author = "陈俊豪 (Chen Junhao)"
+license = "CC-Sampling+-1.0"
+url = "https://musical-artifacts.com/artifacts/7017"
+archive = "https://musical-artifacts.com/artifacts/7017/Rhodes_LA.7z"
+sha256 = "e25bdab908f60d01f582f6d256bd28cc7c83db3d93dec08b6182db9d8045ba1f"
+# Musical Artifacts refuses scripted downloads.
+manual = true
+
+# A studio Rhodes, stereo (averaged to mono here), six velocity layers, a
+# note every major third to C4 and every semitone above. Two layers are
+# kept, and roots every major third below C4 and every minor third above;
+# the release-noise instrument is left out. Sampling+ 1.0 is accepted for
+# this instrument only, by the owner's decision (docs/ASSETS.md).
+[[instrument]]
+name = "rhodes"
+source = "rhodes-la"
+replaces = "e-piano"
+layers = [29, 74]
+rate = 24000
+length = 3.5
+fade = 1.0
+drive = 1.2
+release_ms = 120
+even = 0.8
+
+[instrument.sf2]
+path = "Rhodes LA.sf2"
+instrument = "Rhodes LA"
+keys = [28, 32, 36, 40, 44, 48, 52, 56, 60, 63, 66, 69, 72, 75, 78, 81, 84, 87, 90, 93, 96]
+
+[[source]]
 id = "vcsl"
 title = "Versilian Community Sample Library (Upright Piano, Knight)"
 author = "Versilian Studios; recorded by Simon Dalzell (Ivy Audio)"

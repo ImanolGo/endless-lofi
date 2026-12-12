@@ -47,6 +47,10 @@ pub struct Source {
     pub archive: Option<String>,
     #[serde(default)]
     pub sha256: Option<String>,
+    /// The archive's site refuses scripted downloads: download it in a
+    /// browser and put it at `training/data/samples/<id>/.archive`.
+    #[serde(default)]
+    pub manual: bool,
 }
 
 #[derive(Deserialize)]
@@ -72,6 +76,15 @@ pub struct HitSpec {
 /// CC0 and public domain, and CC BY, whose attribution goes into
 /// CREDITS.md and the app's credits.
 const ALLOWED: [&str; 4] = ["CC0-1.0", "public-domain", "CC-BY-3.0", "CC-BY-4.0"];
+/// Sources accepted under another licence, each by the owner's decision
+/// and recorded in docs/ASSETS.md: (source id, licence).
+const EXCEPTIONS: [(&str, &str); 1] = [("rhodes-la", "CC-Sampling+-1.0")];
+
+/// True if `source` may ship: an allowed licence, or a recorded exception.
+fn allowed(source: &Source) -> bool {
+    ALLOWED.contains(&source.license.as_str())
+        || EXCEPTIONS.contains(&(source.id.as_str(), source.license.as_str()))
+}
 
 pub fn build(root: &Path) -> Result<(), String> {
     let text = std::fs::read_to_string(root.join("assets/manifest.toml"))
@@ -85,7 +98,7 @@ pub fn build(root: &Path) -> Result<(), String> {
             .iter()
             .find(|s| s.id == spec.source)
             .ok_or(format!("{}: unknown source {}", spec.name, spec.source))?;
-        if !ALLOWED.contains(&source.license.as_str()) {
+        if !allowed(source) {
             return Err(format!(
                 "{}: licence {} is not allowed",
                 source.id, source.license
@@ -155,7 +168,7 @@ pub fn build(root: &Path) -> Result<(), String> {
             .iter()
             .find(|s| s.id == spec.source)
             .ok_or(format!("{}: unknown source {}", spec.name, spec.source))?;
-        if !ALLOWED.contains(&source.license.as_str()) {
+        if !allowed(source) {
             return Err(format!(
                 "{}: licence {} is not allowed",
                 source.id, source.license
@@ -206,7 +219,7 @@ pub fn build(root: &Path) -> Result<(), String> {
             .unwrap();
         println!(
             "| `crates/endless-lofi-assets/data/keys.lofikit`, instrument \"{}\" (`{}`) | {} | {} | {} | {} | resampled to {} Hz, trimmed to its onset and to {} s with a {} s fade, scaled as a whole and tape-saturated (drive {}) |",
-            spec.name, spec.sfz.as_deref().or(spec.pattern.as_ref().map(|p| p.path.as_str())).unwrap_or(""), s.title, s.author, s.url, s.license, spec.rate, spec.length, spec.fade, spec.drive
+            spec.name, spec.sfz.as_deref().or(spec.pattern.as_ref().map(|p| p.path.as_str())).or(spec.sf2.as_ref().map(|s| s.path.as_str())).unwrap_or(""), s.title, s.author, s.url, s.license, spec.rate, spec.length, spec.fade, spec.drive
         );
     }
     Ok(())
@@ -251,15 +264,24 @@ pub(crate) fn unpack(dir: &Path, source: &Source) -> Result<(), String> {
         .ok_or(format!("{}: an archive needs its sha256", source.id))?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let file = dir.join(".archive");
-    let ok = Command::new("curl")
-        .args(["-sfL", "--retry", "5", "--retry-all-errors", "-o"])
-        .arg(&file)
-        .arg(url)
-        .status()
-        .map_err(|e| format!("running curl: {e}"))?
-        .success();
-    if !ok {
-        return Err(format!("downloading {url} failed"));
+    if source.manual && !file.exists() {
+        return Err(format!(
+            "{}: download {url} in a browser and save it as {}",
+            source.id,
+            file.display()
+        ));
+    }
+    if !file.exists() {
+        let ok = Command::new("curl")
+            .args(["-sfL", "--retry", "5", "--retry-all-errors", "-o"])
+            .arg(&file)
+            .arg(url)
+            .status()
+            .map_err(|e| format!("running curl: {e}"))?
+            .success();
+        if !ok {
+            return Err(format!("downloading {url} failed"));
+        }
     }
     let out = Command::new("sha256sum")
         .arg(&file)

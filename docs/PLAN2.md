@@ -244,7 +244,7 @@ The bass has four sounds (round, sub and pluck synths, and the sampled Meatbass 
 
 **I3. More recordings, in a smaller download.**
 - A hand-written QOA decoder in `endless-lofi-assets` (about 100 lines, integer-only, no dependency) and a `LOFIKIT` version that stores QOA frames: five times more audio in the same bytes. A/B quiet piano tails for its noise before switching every instrument.
-- Then, one instrument per PR with a blind A/B as in S5: a Rhodes Mark II (tim.kahn on Freesound, CC BY 4.0, credited; one velocity layer, so brightness comes from M1's velocity filter), a jazz guitar (FreePats FSBS Clean #2, CC0), a fingered electric bass (FreePats Bass Guitar YR, CC0), a kalimba (FreePats, CC0), the Pianet T (Greg Sullivan, CC BY 3.0, already downloaded), glockenspiel and marimba (VCSL, CC0) if the modal ones lose their A/B.
+- Then, one instrument per PR with a blind A/B as in S5: a Rhodes Mark II (tim.kahn on Freesound, CC BY 4.0, credited; one velocity layer, so brightness comes from M1's velocity filter), a jazz guitar (FreePats FSBS Clean #2, CC0), a fingered electric bass (FreePats Bass Guitar YR, CC0), a kalimba (FreePats, CC0), the Pianet T (Greg Sullivan, CC BY 3.0, already downloaded), glockenspiel and marimba (VCSL, CC0) if the modal ones lose their A/B. The tim.kahn pack turned out to have nothing recorded from F4 to C♯6, where the keys play; the Studio Rhodes LA (CC Sampling+ 1.0, stereo, six layers, the full range) took its place by the owner's decision, the one exception to the licence rules (docs/ASSETS.md).
 - Drums: a fourth and fifth kit from Karoryfer Gogodze Phu Vol II (CC0, made to go from lo-fi to hi-fi) and Virtuosity Drums (CC0: side stick, snares off); percussion lanes from VCSL (shaker at last, tambourine, congas, cabasa) and body percussion (snaps, claps).
 - A rare lead from recordings: tenor sax or muted trumpet or flute (VCSL, VSCO-2 CE after reading its licence), for one track in ten at most.
 - Record every source in `assets/manifest.toml`, `CREDITS.md` and `docs/ASSETS.md` before the PR, as rule 5 says.
@@ -319,7 +319,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 15b | B2 bass lines and grooves | yes | | Code only; next after I2 | done (#65) |
 | 15c | B1 a better bass sound | yes | 14 | Synth models first; recorded basses after I3 | done (#66, #70) |
 | 16 | C4 harmony colour, C6 layers and chops | yes | 7 | Colour and events | done (#71, #72) |
-| 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR | QOA done (#68); instruments next |
+| 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR | QOA done (#68); Rhodes (Rhodes PR); jazz guitar next |
 | 18 | I4 recorded textures | yes | 17 | With the scenes that show them | |
 | 19 | V2 session shape | yes | 6 | Hours, not tracks | |
 | 20 | L1 sound-matched presets | yes | 14 | Variety inside each voice | |
