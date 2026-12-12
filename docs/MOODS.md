@@ -10,7 +10,7 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
 | sleep | 55–65 | 0.50–0.55 | 4.5–6.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.4 dB, work −4.7, energize −5.5, relax −3.5, sleep −5.0 (with the sampled drum kits loaded; lower since the glue in M3). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.4 dB, work −4.7, energize −5.5, relax −3.5, sleep −5.9 (with the sampled drum kits loaded; lower since the glue in M3). See docs/SOUND.md and `cargo xtask loudness`.
 
 Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
 
@@ -22,7 +22,7 @@ Glue (M3): the reduction on the kicks and the wet share per track, the drums' pa
 |---|---|---|---|---|---|---|---|---|---|
 | focus | 1.0 | 9–12 kHz | −6 dB | 35% | 55% | 3.5–5.5 dB | 55–75% | 0.25 | 0.3 |
 | work | 1.05 | 9–12 kHz | +2 dB | 35% | 55% | 3.5–5.5 dB | 55–75% | 0.3 | 0.15 |
-| energize | 1.1 | 6.5–9 kHz | +0.5 dB | 30% | 50% | 3–4.5 dB | 45–60% | — | 0.15 |
+| energize | 1.1 | 6.5–9 kHz | +0.5 dB | 30% | 50% | 2.5–3.5 dB | 30–45% | — | 0.15 |
 | relax | 0.7 | 6.5–9 kHz | −6 dB | 40% | 55% | 3–4.5 dB | 50–65% | 0.2 | 0.3 |
 | sleep | 0.8 | — | −10 dB | 30% | 60% | leveller, 2 dB | 100% | — | — |
 
@@ -60,15 +60,17 @@ Drums come from the groove library in `drums.rs`. Each track picks a groove tagg
 
 Melody density sets how many notes each bar of the track's hook has (about density × 13, at most 4: 1–2 in sleep, 3–4 in focus, 4 in work and energize). The hook is written once per track and repeats as written. Without a counter-melody, calm moods more often pick a hook form with rests; a track with a counter-melody (the chance in the table) does so two times in three, and the counter's answers are written into those rests.
 
-Each track also picks an ensemble from the mood's instrument pools (`keys`, `leads`, `pads`, `basses` in `mood.rs`). The counter-melody comes from the lead pool but never repeats the lead instrument:
+Each track also picks an ensemble from the mood's instrument pools (`keys`, `leads`, `pads`, `basses` in `mood.rs`). The counter-melody comes from the lead pool but never repeats the lead instrument. Since PLAN2 V1 the pools are even (no doubled entries) and wide enough that, over 90 minutes, no keys, lead or counter instrument takes much more than a quarter of its role (`cargo xtask variety 90`); pads and basses have only two or three instruments until new ones arrive (I1):
 
 | Mood | Keys | Lead / counter | Pad | Bass |
 |---|---|---|---|---|
-| focus | e-piano (×2), vibraphone, organ, muted guitar | e-piano, nylon, vibraphone, flute, bells, harp | warm, string | round, sub, pluck |
-| work | e-piano, vibraphone, organ, muted guitar | e-piano, nylon, vibraphone, flute, bells, harp | warm, string | round, pluck, sub |
-| energize | e-piano, organ, muted guitar | nylon, bells, vibraphone, flute, e-piano | (none) | pluck, round |
-| relax | e-piano (×2), vibraphone | flute, vibraphone, nylon, e-piano, harp | warm, string | sub, round |
-| sleep | e-piano, vibraphone | vibraphone, flute, harp (no bells) | warm, string | sub |
+| focus | e-piano, vibraphone, organ, muted guitar, nylon, harp | e-piano, nylon, vibraphone, flute, bells, harp | warm, string | round, sub, pluck |
+| work | e-piano, vibraphone, organ, muted guitar, nylon | e-piano, nylon, vibraphone, flute, bells, harp | warm, string | round, pluck, sub |
+| energize | e-piano, organ, muted guitar, nylon, vibraphone | nylon, bells, vibraphone, flute, e-piano | warm, string | pluck, round |
+| relax | e-piano, vibraphone, nylon, harp | flute, vibraphone, nylon, e-piano, harp | warm, string | sub, round, pluck |
+| sleep | e-piano, vibraphone, harp, nylon | vibraphone, flute, harp, bells, e-piano | warm, string | sub, round |
+
+**No-repeat memory** (`Memory` in `engine.rs`, fixed-size rings): a draw that repeats a recent one is drawn again from the same stream (up to 8 times). It remembers the progression over 8 tracks, the hook's rhythm over 6, the groove over 4, the lead instrument and the key over 2, and the keys and counter instruments over 1, each holding at most half of the mood's pool so there is always something left to draw. The (progression, groove, lead) triple is kept for 30 tracks: if the redraws fail, the first lead in the pool that makes a new triple plays.
 
 Background textures are rolled per track. A texture that was playing carries on into the next track 70% of the time; otherwise it plays with the chance below. Textures fade in and out over about 4 s, and the music is identical with or without them. Rain sits around −30 dBFS, room tone around −40 and tape hiss around −44 at level 1, before the mood's `texture_db`, against music at about −14. Since M1 they are shaped like their sources (hiss rising into 2–4 kHz and rolled off above 7 kHz, rain 400 Hz–7 kHz, crackle rung through a 1–3 kHz resonance) and pass a low-pass at the track's master ceiling.
 

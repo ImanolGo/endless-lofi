@@ -528,7 +528,8 @@ pub struct Engine {
     track_frames: u64,
     track: Track,
     track_count: u64,
-    recent_progs: [usize; 4],
+    /// What the last tracks used, so a draw that repeats is drawn again.
+    memory: Memory,
 
     bar: u32,
     step: u32,
@@ -669,7 +670,7 @@ impl Engine {
                 double_ms: None,
             },
             track_count: 0,
-            recent_progs: [usize::MAX; 4],
+            memory: Memory::default(),
             bar: 0,
             step: 0,
             samples_to_step: 0.0,
@@ -1151,21 +1152,21 @@ impl Engine {
             self.vinyl.reseed(seed ^ 0xABCD);
             self.ambience.reseed(seed ^ 0x7E87_0001);
             self.track_count = 0;
-            self.recent_progs = [usize::MAX; 4];
+            self.memory = Memory::default();
             self.track.key = self.rng.below(12) as i32;
         }
         let p = self.params;
         // Progression: one of the mood's, avoiding the last few we played.
         let bit = self.mood.bit();
+        let progs = PROGRESSIONS.iter().filter(|q| q.moods & bit != 0).count();
         let mut prog = self.pick_progression(bit);
-        for _ in 0..8 {
-            if !self.recent_progs.contains(&prog) {
+        for _ in 0..RETRIES {
+            if !self.memory.progs.holds(prog, progs) {
                 break;
             }
             prog = self.pick_progression(bit);
         }
-        self.recent_progs.rotate_right(1);
-        self.recent_progs[0] = prog;
+        self.memory.progs.push(prog);
         // A contrasting progression for the B section, when there is one.
         let mut prog_b = prog;
         for _ in 0..8 {
@@ -1182,19 +1183,74 @@ impl Engine {
         let harmony = [prog, prog_b].map(|q| Harmony::plan(&mut self.rng, q, rate, reharm));
 
         // Key: usually move by a fourth or fifth, sometimes jump.
-        let key = if self.track_count == 0 || self.rng.chance(0.25) {
+        let mut key = if self.track_count == 0 || self.rng.chance(0.25) {
             self.rng.below(12) as i32
         } else {
             self.track.key + if self.rng.chance(0.5) { 5 } else { 7 }
         };
+        for _ in 0..RETRIES {
+            if !self.memory.keys.holds(key.rem_euclid(12), 12) {
+                break;
+            }
+            key = self.rng.below(12) as i32;
+        }
+        self.memory.keys.push(key.rem_euclid(12));
+
+        // Drums: a groove for the loop; section B may switch to another.
+        let grooves = PATTERNS.iter().filter(|q| q.moods & bit != 0).count();
+        let mut drums_a = self.pick_groove();
+        for _ in 0..RETRIES {
+            if !self.memory.grooves.holds(drums_a, grooves) {
+                break;
+            }
+            drums_a = self.pick_groove();
+        }
+        self.memory.grooves.push(drums_a);
+        let drums_b = if self.rng.chance(0.6) {
+            self.pick_groove()
+        } else {
+            drums_a
+        };
 
         // Ensemble: one instrument per role, and a counter-melody voice
         // that differs from the lead.
-        let keys = *self.rng.pick(p.keys);
-        let lead = *self.rng.pick(p.leads);
+        let mut keys = *self.rng.pick(p.keys);
+        for _ in 0..RETRIES {
+            if !self.memory.keys_inst.holds(keys, distinct(p.keys)) {
+                break;
+            }
+            keys = *self.rng.pick(p.keys);
+        }
+        self.memory.keys_inst.push(keys);
+        // The lead: not one of the last two, and not making a (progression,
+        // groove, lead) of the last 30 tracks.
+        let leads = distinct(p.leads);
+        let combos = progs * grooves.max(1) * leads;
+        let mut lead = *self.rng.pick(p.leads);
+        let held = combos - combos / 4;
+        for _ in 0..RETRIES {
+            let triple = (prog, drums_a, lead);
+            if !self.memory.leads.holds(lead, leads) && !self.memory.triples.holds_n(triple, held) {
+                break;
+            }
+            lead = *self.rng.pick(p.leads);
+        }
+        // A small mood (sleep) has few combinations to spare: then any lead
+        // that makes a new triple, the first in the pool.
+        if self.memory.triples.holds_n((prog, drums_a, lead), held) {
+            if let Some(&l) = p
+                .leads
+                .iter()
+                .find(|&&l| !self.memory.triples.holds_n((prog, drums_a, l), held))
+            {
+                lead = l;
+            }
+        }
+        self.memory.leads.push(lead);
+        self.memory.triples.push((prog, drums_a, lead));
         let mut counter = *self.rng.pick(p.leads);
-        for _ in 0..8 {
-            if counter != lead {
+        for _ in 0..RETRIES {
+            if counter != lead && !self.memory.counters.holds(counter, leads) {
                 break;
             }
             counter = *self.rng.pick(p.leads);
@@ -1206,6 +1262,7 @@ impl Engine {
                 Inst::EPiano
             };
         }
+        self.memory.counters.push(counter);
         let inst = [
             keys,
             lead,
@@ -1214,14 +1271,6 @@ impl Engine {
             *self.rng.pick(p.basses),
         ];
         let patch = inst.map(|i| i.patch(&mut self.rng));
-
-        // Drums: a groove for the loop; section B may switch to another.
-        let drums_a = self.pick_groove();
-        let drums_b = if self.rng.chance(0.6) {
-            self.pick_groove()
-        } else {
-            drums_a
-        };
 
         let voicing = *self.rng.pick(p.voicings);
         // Bass line: a pattern for the loop; section B may switch.
@@ -1504,7 +1553,15 @@ impl Engine {
     /// and a closing variant of the last bar.
     fn write_hook(&mut self, h: &Harmony, key: i32, counter: bool) -> Hook {
         let n = self.motif_notes();
-        let motif = Motif::generate(&mut self.rng, n);
+        let mut motif = Motif::generate(&mut self.rng, n);
+        for _ in 0..RETRIES {
+            // A one-note motif has few rhythms: let it repeat.
+            if n < 2 || !self.memory.rhythms.holds(motif.rhythm(), usize::MAX) {
+                break;
+            }
+            motif = Motif::generate(&mut self.rng, n);
+        }
+        self.memory.rhythms.push(motif.rhythm());
         let form = self.pick_form(counter);
         let bars = FORMS[form].bars;
         let mut calls = [None; 4];
@@ -2598,6 +2655,65 @@ fn keys_pan(note: i32, i: usize, n: usize) -> f32 {
     spread * ((note - 43) as f32 / 12.0).clamp(0.0, 1.0)
 }
 
+/// Most redraws when a choice repeats one the memory holds.
+const RETRIES: usize = 8;
+
+/// The last few values of one kind of choice (docs/PLAN2.md V1), newest
+/// first: a fixed-size ring, nothing allocated.
+#[derive(Clone, Copy, Debug)]
+struct Ring<T: Copy + PartialEq, const N: usize> {
+    items: [Option<T>; N],
+}
+
+impl<T: Copy + PartialEq, const N: usize> Default for Ring<T, N> {
+    fn default() -> Self {
+        Self { items: [None; N] }
+    }
+}
+
+impl<T: Copy + PartialEq, const N: usize> Ring<T, N> {
+    fn push(&mut self, v: T) {
+        self.items.rotate_right(1);
+        self.items[0] = Some(v);
+    }
+
+    /// Whether `v` is among the newest entries, out of a pool of `pool`
+    /// choices: at most half the pool is held, so there is always room to
+    /// draw something else.
+    fn holds(&self, v: T, pool: usize) -> bool {
+        let n = N.min(pool / 2);
+        self.items[..n].contains(&Some(v))
+    }
+
+    /// Whether `v` is among the newest `n` entries.
+    fn holds_n(&self, v: T, n: usize) -> bool {
+        self.items[..N.min(n)].contains(&Some(v))
+    }
+}
+
+/// The no-repeat memory: progression over 8 tracks, hook rhythm 6, groove
+/// 4, lead instrument 2, key 2, keys and counter instruments 1; and no
+/// (progression, groove, lead) of the last 30 tracks.
+#[derive(Clone, Copy, Debug, Default)]
+struct Memory {
+    progs: Ring<usize, 8>,
+    rhythms: Ring<u16, 6>,
+    grooves: Ring<usize, 4>,
+    leads: Ring<Inst, 2>,
+    keys: Ring<i32, 2>,
+    keys_inst: Ring<Inst, 1>,
+    counters: Ring<Inst, 1>,
+    triples: Ring<(usize, usize, Inst), 30>,
+}
+
+/// How many different instruments a pool holds.
+fn distinct(pool: &[Inst]) -> usize {
+    pool.iter()
+        .enumerate()
+        .filter(|(i, x)| !pool[..*i].contains(x))
+        .count()
+}
+
 fn db_to_gain(db: f32) -> f32 {
     10f32.powf(db / 20.0)
 }
@@ -3230,9 +3346,20 @@ mod tests {
     #[test]
     fn instruments_added_later_play_as_if_loaded_at_once() {
         let sr = 11_025.0;
+        // A track whose only e-piano is the keys (the sampled stand-in
+        // could replace a lead or counter e-piano from the first note), and
+        // whose keys wait past the first second.
         let seed = (1..200)
             .find(|&s| {
-                Engine::new(sr, s, Mood::Focus).track.inst[Role::Keys as usize] == Inst::EPiano
+                let mut e = Engine::new(sr, s, Mood::Focus);
+                let inst = e.track.inst;
+                if inst[Role::Keys as usize] != Inst::EPiano
+                    || inst.iter().filter(|&&i| i == Inst::EPiano).count() != 1
+                {
+                    return false;
+                }
+                e.render(&mut vec![0.0; 2 * 11_025]);
+                e.chord_log.is_empty()
             })
             .unwrap();
         // At once: drums and keys together.

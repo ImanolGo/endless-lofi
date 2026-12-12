@@ -142,6 +142,13 @@ impl Motif {
     /// A new motif of about `count` notes on the 8th-note grid, starting
     /// on the anchor and moving mostly by step, with a leap now and then
     /// that the next note fills back in.
+    /// The motif's rhythm: one bit per 16th step that starts a note.
+    pub fn rhythm(&self) -> u16 {
+        self.notes[..self.len]
+            .iter()
+            .fold(0, |r, n| r | 1 << (n.step & 15))
+    }
+
     pub fn generate(rng: &mut Rng, count: usize) -> Motif {
         let count = count.clamp(1, 7);
         // Choose onsets among the 8 eighths. Lean on the first half of the
