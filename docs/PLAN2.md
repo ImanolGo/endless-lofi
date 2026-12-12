@@ -285,7 +285,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 2 | M1 dark keys, shaped noise | yes | 1 | The largest measured gap; mostly filters | done (#50) |
 | 3 | P1 played chords and phrases | yes | | The largest "MIDI" tell; small code | done (#51) |
 | 4 | M2 width | yes | 1 | The second measured gap | done (#52) |
-| 5 | M3 glue and breathing noise | yes | 2 | Needs the noise moved first | done (M3 PR) |
+| 5 | M3 glue and breathing noise | yes | 2 | Needs the noise moved first | done (#53) |
 | 6 | V1 pools and memory | yes | 1 | Stops "the same every time" before adding more | |
 | 7 | C1 a hook that develops | yes | | The owner's main musical wish | |
 | 8 | C3 forms | yes | | One form is audible within three tracks | |
