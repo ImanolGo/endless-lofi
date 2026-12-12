@@ -1,6 +1,8 @@
 //! Sampled melodic instruments (docs/PLAN.md S5): zones of recorded notes
-//! by key range and velocity layer, stored in the `LOFIINS2` format next to
-//! the drum kits. `cargo xtask assets` builds `data/keys.lofikit`.
+//! by key range and velocity layer, stored in the `LOFIINS3` format next to
+//! the drum kits, the recordings QOA-coded (docs/PLAN2.md I3, five times
+//! smaller than the 16-bit PCM of `LOFIINS2`, which still loads).
+//! `cargo xtask assets` builds `data/keys.lofikit`.
 //!
 //! Native apps embed it ([`KEYS`]). The web app fetches it after the engine
 //! starts and loads it a recording at a time between audio blocks
@@ -52,16 +54,49 @@ pub struct Zone {
     pub gain_db: f32,
 }
 
-const MAGIC: &[u8; 8] = b"LOFIINS2";
+/// How a `LOFIINS3` recording is stored.
+const CODEC_PCM: u8 = 0;
+const CODEC_QOA: u8 = 1;
+/// A recording is QOA-coded only if it comes back at least this clean
+/// (dB of SNR); otherwise it stays 16-bit PCM. Bright, noisy attacks (the
+/// nylon guitar's) are QOA's worst case.
+const QOA_MIN_SNR_DB: f64 = 35.0;
 
-/// Encode instruments. Samples are clamped to −1..1 and stored as 16-bit PCM.
+/// Whether the QOA file `q` keeps `pcm` clean enough.
+fn qoa_keeps(pcm: &[i16], q: &[u8]) -> bool {
+    let Ok((y, _)) = crate::qoa::decode(q) else {
+        return false;
+    };
+    let (mut sig, mut err) = (0.0f64, 0.0f64);
+    for (&x, &y) in pcm.iter().zip(&y) {
+        let x = x as f64 / i16::MAX as f64;
+        sig += x * x;
+        err += (x - y as f64).powi(2);
+    }
+    err == 0.0 || 10.0 * (sig / err).log10() >= QOA_MIN_SNR_DB
+}
+
+/// QOA frames (5120 samples each) a `KeysLoader` step decodes.
+#[cfg(feature = "engine")]
+const FRAMES_PER_STEP: usize = 2;
+
+/// The 16-bit PCM version, still read.
+const MAGIC_PCM: &[u8; 8] = b"LOFIINS2";
+const MAGIC: &[u8; 8] = b"LOFIINS3";
+
+/// Encode instruments. Samples are clamped to −1..1, rounded to 16 bits and
+/// QOA-coded.
 ///
-/// Layout, little-endian: `LOFIINS2`, instrument count (u16); per
+/// Layout, little-endian: `LOFIINS3`, instrument count (u16); per
 /// instrument: name and `replaces` (each a u8 length and UTF-8), rate
 /// (u32), release (u16 ms), layer count (u8), each layer's lowest velocity
 /// (u8) and level (f32), sample count (u16) and per sample its frame count
-/// (u32) and i16 samples, zone count (u16) and per zone lo, hi, layer (u8),
-/// sample (u16), root (i32 cents), gain (i16, hundredths of a dB).
+/// (u32), its codec (u8: 1 for QOA, then the QOA file's length (u32) and
+/// the file, mono at the instrument's rate; 0 for the i16 samples, kept for
+/// recordings QOA can't code within 35 dB; `LOFIINS2` has no codec byte
+/// and always the i16 samples), zone
+/// count (u16) and per zone lo, hi, layer (u8), sample (u16), root (i32
+/// cents), gain (i16, hundredths of a dB).
 pub fn encode(instruments: &[Instrument]) -> Vec<u8> {
     let mut out = MAGIC.to_vec();
     out.extend((instruments.len() as u16).to_le_bytes());
@@ -82,9 +117,20 @@ pub fn encode(instruments: &[Instrument]) -> Vec<u8> {
         out.extend((ins.samples.len() as u16).to_le_bytes());
         for s in &ins.samples {
             out.extend((s.len() as u32).to_le_bytes());
-            for &x in s {
-                let v = (x.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16;
-                out.extend(v.to_le_bytes());
+            let pcm: Vec<i16> = s
+                .iter()
+                .map(|&x| (x.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16)
+                .collect();
+            let q = crate::qoa::encode(&pcm, ins.rate);
+            if qoa_keeps(&pcm, &q) {
+                out.push(CODEC_QOA);
+                out.extend((q.len() as u32).to_le_bytes());
+                out.extend(q);
+            } else {
+                out.push(CODEC_PCM);
+                for v in pcm {
+                    out.extend(v.to_le_bytes());
+                }
             }
         }
         out.extend((ins.zones.len() as u16).to_le_bytes());
@@ -117,6 +163,11 @@ pub struct Stream<B> {
     bytes: B,
     at: usize,
     left: u16,
+    /// `LOFIINS3`: the recordings are QOA files.
+    qoa: bool,
+    /// A QOA recording being decoded in parts: its decoder, where its bytes
+    /// start and end, and its frame count.
+    pending: Option<(crate::qoa::Decoder, usize, usize, usize)>,
 }
 
 impl<B: AsRef<[u8]>> Stream<B> {
@@ -125,8 +176,12 @@ impl<B: AsRef<[u8]>> Stream<B> {
             bytes,
             at: 0,
             left: 0,
+            qoa: false,
+            pending: None,
         };
-        if s.read(|r| r.take(MAGIC.len()).map(|m| m == MAGIC))? {
+        let magic = s.read(|r| r.take(MAGIC.len()).map(|m| m.to_vec()))?;
+        s.qoa = magic == MAGIC;
+        if s.qoa || magic == MAGIC_PCM {
             s.left = s.read(|r| r.u16())?;
             Ok(s)
         } else {
@@ -178,13 +233,57 @@ impl<B: AsRef<[u8]>> Stream<B> {
 
     /// The next recording.
     pub fn sample(&mut self) -> Result<Vec<f32>, Error> {
-        self.read(|r| {
-            let frames = r.u32()? as usize;
-            Ok(r.take(frames.checked_mul(2).ok_or(Error::Truncated)?)?
-                .chunks_exact(2)
-                .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / i16::MAX as f32)
-                .collect())
-        })
+        loop {
+            if let Some(x) = self.sample_in_parts(usize::MAX)? {
+                return Ok(x);
+            }
+        }
+    }
+
+    /// The next recording, decoding at most `frames` QOA frames (5120
+    /// samples each) per call: `None` until it is complete. A PCM
+    /// recording comes back on the first call.
+    pub fn sample_in_parts(&mut self, frames: usize) -> Result<Option<Vec<f32>>, Error> {
+        if self.pending.is_none() {
+            let qoa = self.qoa;
+            let start = self.read(|r| {
+                let frames = r.u32()? as usize;
+                if qoa && r.u8()? == CODEC_QOA {
+                    let len = r.u32()? as usize;
+                    let at = r.at;
+                    r.take(len)?;
+                    return Ok(Err((at, at + len, frames)));
+                }
+                let pcm = r
+                    .take(frames.checked_mul(2).ok_or(Error::Truncated)?)?
+                    .chunks_exact(2)
+                    .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / i16::MAX as f32)
+                    .collect();
+                Ok(Ok(pcm))
+            })?;
+            match start {
+                Ok(pcm) => return Ok(Some(pcm)),
+                Err((from, to, n)) => {
+                    let d = crate::qoa::Decoder::new(&self.bytes.as_ref()[from..to])
+                        .map_err(|_| Error::BadAudio)?;
+                    self.pending = Some((d, from, to, n));
+                }
+            }
+        }
+        let (d, from, to, n) = self.pending.as_mut().expect("set above");
+        d.step(&self.bytes.as_ref()[*from..*to], frames)
+            .map_err(|_| Error::BadAudio)?;
+        if !d.is_done() {
+            return Ok(None);
+        }
+        let n = *n;
+        let (d, ..) = self.pending.take().expect("set above");
+        let (x, _) = d.finish();
+        if x.len() == n {
+            Ok(Some(x))
+        } else {
+            Err(Error::BadAudio)
+        }
     }
 
     /// The zones of the instrument whose recordings were just read.
@@ -284,8 +383,11 @@ impl<B: AsRef<[u8]>> KeysLoader<B> {
             return Ok(true);
         };
         if buffers.len() < h.samples as usize {
-            let data = self.stream.sample()?;
-            buffers.push(bank.add_note_sample(h.rate as f32, data));
+            // A few QOA frames a step, so no step overruns the web app's
+            // audio block.
+            if let Some(data) = self.stream.sample_in_parts(FRAMES_PER_STEP)? {
+                buffers.push(bank.add_note_sample(h.rate as f32, data));
+            }
             return Ok(true);
         }
         let zones = self.stream.zones(h)?;
@@ -321,7 +423,14 @@ mod tests {
             release_ms: 120,
             layers: vec![1, 64],
             levels: vec![0.8, f32::NAN],
-            samples: vec![vec![0.0, 0.5, -1.0], vec![0.25]],
+            // A decaying tone (QOA codes music, not single steps) and a
+            // one-sample recording.
+            samples: vec![
+                (0..2000)
+                    .map(|i| 0.5 * (i as f32 * 0.07).sin() * (-(i as f32) / 900.0).exp())
+                    .collect(),
+                vec![0.0],
+            ],
             zones: vec![Zone {
                 lo: 40,
                 hi: 50,
@@ -341,7 +450,43 @@ mod tests {
         assert_eq!(back[0].levels[0], 0.8);
         assert!(back[0].levels[1].is_nan());
         assert_eq!(back[0].replaces, "e-piano");
+        let (x, y) = (&example().samples[0], &back[0].samples[0]);
+        assert_eq!(x.len(), y.len());
+        assert!(x.iter().zip(y).all(|(a, b)| (a - b).abs() < 0.01));
+        assert_eq!(back[0].samples[1].len(), 1);
+    }
+
+    /// A `LOFIINS2` file (16-bit PCM recordings) still loads, exactly.
+    #[test]
+    fn the_pcm_version_still_loads() {
+        let ins = example();
+        let mut out = MAGIC_PCM.to_vec();
+        out.extend(1u16.to_le_bytes());
+        for text in [&ins.name, &ins.replaces] {
+            out.push(text.len() as u8);
+            out.extend(text.as_bytes());
+        }
+        out.extend(ins.rate.to_le_bytes());
+        out.extend(ins.release_ms.to_le_bytes());
+        out.push(2);
+        out.extend(&ins.layers);
+        for l in &ins.levels {
+            out.extend(l.to_le_bytes());
+        }
+        out.extend(1u16.to_le_bytes());
+        out.extend(3u32.to_le_bytes());
+        for v in [0i16, 16_384, -32_767] {
+            out.extend(v.to_le_bytes());
+        }
+        out.extend(1u16.to_le_bytes());
+        out.extend([40, 50, 1]);
+        out.extend(0u16.to_le_bytes());
+        out.extend(4_495i32.to_le_bytes());
+        out.extend((-470i16).to_le_bytes());
+        let back = decode(&out).unwrap();
+        assert_eq!(back[0].samples[0].len(), 3);
         assert!((back[0].samples[0][1] - 0.5).abs() < 1e-4);
+        assert_eq!(back[0].zones[0].root_cents, 4_495);
     }
 
     #[test]

@@ -127,7 +127,7 @@ A Rust `xtask` (`cargo xtask assets`), run offline, not shipped. It is done for 
 2. Mix the microphones, pitch down by resampling, trim to the onset, low-pass hats, saturate, soften the attack, fade out, quantize to 12 bits at 26.04 kHz.
 3. Write `crates/endless-lofi-assets/data/drums.lofikit` (16-bit mono PCM) and print the `CREDITS.md` table, so licensing can't drift from the files.
 
-For melodic instruments (S5) it reads the source's SFZ mapping (a subset), keeps the chosen velocity layers, resamples to 22–32 kHz, trims each note to its onset and to 3–5 s with a fade, scales the instrument as a whole and saturates it, works out each layer's level against the synth, and writes `keys.lofikit` (`LOFIINS2`).
+For melodic instruments (S5) it reads the source's SFZ mapping (a subset), keeps the chosen velocity layers, resamples to 22–32 kHz, trims each note to its onset and to 3–5 s with a fade, scales the instrument as a whole and saturates it, works out each layer's level against the synth, and writes `keys.lofikit` (`LOFIINS3`: QOA-coded recordings, PCM where QOA would fall under 35 dB of SNR).
 
 Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 8 MB initial web download.**
 

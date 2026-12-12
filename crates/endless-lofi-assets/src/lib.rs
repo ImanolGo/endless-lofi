@@ -14,6 +14,7 @@
 use std::fmt;
 
 mod instruments;
+pub mod qoa;
 #[cfg(feature = "engine")]
 pub use instruments::KeysLoader;
 pub use instruments::{default_instruments, Header, Instrument, Stream, Zone, KEYS};
@@ -127,6 +128,8 @@ pub enum Error {
     BadLane(u8),
     /// A zone names a sample or layer the instrument doesn't have.
     BadZone,
+    /// A recording's QOA data is broken or the wrong length.
+    BadAudio,
 }
 
 impl fmt::Display for Error {
@@ -136,6 +139,7 @@ impl fmt::Display for Error {
             Error::Truncated => write!(f, "the file ends early"),
             Error::BadLane(l) => write!(f, "unknown lane {l}"),
             Error::BadZone => write!(f, "a zone names a missing sample or layer"),
+            Error::BadAudio => write!(f, "a recording's audio data is broken"),
         }
     }
 }
