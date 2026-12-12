@@ -291,7 +291,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 8 | C3 forms | yes | | One form is audible within three tracks | done (#56) |
 | 9 | C2 counter-voices | yes | 7 | Builds on the developed hook | done (#57) |
 | 10 | C5 sleep as its own music | yes | 2, 13 | Sleep is the furthest from its references | |
-| 11 | M4 tape and vinyl | yes | 5 | Character, after balance | |
+| 11 | M4 tape and vinyl | yes | 5 | Character, after balance | done (M4 PR) |
 | 12 | P2 articulation | yes | 3 | Detail on top of P1 | |
 | 13 | M5 space | yes | 4 | Reverb and echo | |
 | 14 | I1 modal mallets, pickup e-piano | yes | 2 | New timbres, A/B each | |

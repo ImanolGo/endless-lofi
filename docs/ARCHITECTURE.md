@@ -51,8 +51,9 @@
 │             flute, polyBLEP pads, basses · kick, snare, hat          │
 │             sampled kits, keys (SampleBank, from endless-lofi-assets)│
 │      │      keys+pad (ducked) + lead ─► reverb ─► tape ─► wow        │
-│ FX          bass (ducked) ─► tape · drums ─► crunch ─► tape (hard)   │
-│             sum ─► master LPF ─► + vinyl, textures ─► glue (parallel)│
+│ FX          bass (ducked) ─► drive + harmonics · drums ─► one-sided  │
+│             clip ─► crunch ─► drive · sum ─► wear ─► tape stop ─►    │
+│             master LPF ─► + vinyl, textures ─► glue (parallel)       │
 │             ─► mono below 150 Hz ─► level ─► peak limiter (−1.5 dB)  │
 └──────────────────────────┬───────────────────────────────────────────┘
           cpal (desktop, Android/AAudio)  │  AudioWorklet + WASM (web)
@@ -68,7 +69,7 @@ Composing happens inside the audio callback, one 16th step at a time (each track
 | Bar | 1 bar | the hook plays its bar of the loop: the motif or a variation of it (sequence, inversion, fragment, new tail, displacement, ornaments, cadence), or a rest where the counter-melody answers. Fixed per track |
 | Loop | 4 or 8 bars | chords, bass line, the two-bar groove and the hook, written once per track; every section starts it afresh |
 | Section | 4–32 bars | layers enter or leave (keys, bass, kick, snare, hats, pad, lead, counter-melody); the hook may play an octave away in the breakdown and closes the return with a variant; the last bar marks the boundary with a fill, a one-beat drop or a filter dip; devices (C3): a filtered bridge, a pedal bass under a breakdown, drums back on the kick alone; bass walk-ups into some sections; the B section switches progression and may switch comping, groove and bass pattern |
-| Track | 130–170 s (36–60 bars) | key (usually ±4th/5th), tempo, progression (and one for the B section), harmonic rhythm, reharmonisation, the form (`song.rs`), textures (rain, tape hiss, room tone; usually carried over, faded over ~4 s), ensemble (keys, lead, counter, pad, bass) with per-track timbre variation, the hook and its answers, drum groove and which of its chance hits play, bass pattern and approach style, comping style, voicing style, wow, reverb, crackle |
+| Track | 130–170 s (36–60 bars) | key (usually ±4th/5th), tempo, progression (and one for the B section), harmonic rhythm, reharmonisation, the form (`song.rs`), textures (rain, tape hiss, room tone; usually carried over, faded over ~4 s), ensemble (keys, lead, counter, pad, bass) with per-track timbre variation, the hook and its answers, drum groove and which of its chance hits play, bass pattern and approach style, comping style, voicing style, reverb, crackle; tape age, wow and drift, head bump, tape stop and needle drop (the tape stream) |
 | Transition | outro and intro | the outro's music fades to −10 dB as the filter closes; in its last bar drums and melody drop and the filter reaches ~900 Hz; the next track's intro fades in from −8 dB, filtered, and opens up over its last bar. The textures keep playing throughout |
 | Session | hours | (planned) slow style-vector drift and a longer no-repeat memory |
 

@@ -1,7 +1,7 @@
 //! The lo-fi effects chain. All buffers are allocated in constructors,
 //! never inside `process` calls (those run on the audio thread).
 
-use crate::rng::Rng;
+use crate::rng::{Pink, Rng};
 use std::f32::consts::{PI, TAU};
 
 /// RBJ biquad low-pass, processed in stereo.
@@ -101,6 +101,26 @@ impl Biquad {
                 (1.0 - alpha * a) / a0,
             ],
             [-2.0 * c / a0, (1.0 - alpha / a) / a0],
+        )
+    }
+
+    /// A high shelf of `gain_db` above `corner` Hz (shelf slope 1).
+    pub fn high_shelf(sr: f32, corner: f32, gain_db: f32) -> Self {
+        let a = 10f32.powf(gain_db / 40.0);
+        let (s, c) = (TAU * corner.clamp(10.0, sr * 0.45) / sr).sin_cos();
+        let alpha = s / 2.0 * std::f32::consts::SQRT_2;
+        let k = 2.0 * a.sqrt() * alpha;
+        let a0 = (a + 1.0) - (a - 1.0) * c + k;
+        Self::with(
+            [
+                a * ((a + 1.0) + (a - 1.0) * c + k) / a0,
+                -2.0 * a * ((a - 1.0) + (a + 1.0) * c) / a0,
+                a * ((a + 1.0) + (a - 1.0) * c - k) / a0,
+            ],
+            [
+                2.0 * ((a - 1.0) - (a + 1.0) * c) / a0,
+                ((a + 1.0) - (a - 1.0) * c - k) / a0,
+            ],
         )
     }
 
@@ -434,9 +454,17 @@ pub struct WowFlutter {
     w: usize,
     wow_phase: f32,
     flutter_phase: f32,
+    /// The rotation (once per turn of the capstan or the record).
     pub wow_hz: f32,
     pub wow_depth_ms: f32,
+    pub flutter_hz: f32,
     pub flutter_depth_ms: f32,
+    /// Slow 1/f drift below about 2 Hz (M4), stepped every 64 samples and
+    /// smoothed.
+    drift: Pink,
+    drift_lp: f32,
+    drift_n: u32,
+    pub drift_depth_ms: f32,
 }
 
 impl WowFlutter {
@@ -451,17 +479,37 @@ impl WowFlutter {
             flutter_phase: 0.0,
             wow_hz: 0.5,
             wow_depth_ms: 1.6,
+            flutter_hz: 7.3,
             flutter_depth_ms: 0.08,
+            drift: Pink::new(0x000D_21F7),
+            drift_lp: 0.0,
+            drift_n: 0,
+            drift_depth_ms: 0.0,
         }
+    }
+
+    /// The rotation's phase (0..1), for what is locked to it.
+    pub fn rotation(&self) -> f32 {
+        self.wow_phase
     }
 
     pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
         let n = self.buf.len();
         self.buf[self.w] = x;
         self.wow_phase = (self.wow_phase + self.wow_hz / sr).fract();
-        self.flutter_phase = (self.flutter_phase + 7.3 / sr).fract();
+        self.flutter_phase = (self.flutter_phase + self.flutter_hz / sr).fract();
+        self.drift_n += 1;
+        if self.drift_n >= 64 {
+            self.drift_n = 0;
+            let target = self.drift.sample();
+            // About 2 Hz at the 64-sample step.
+            let k = 1.0 - (-TAU * 2.0 * 64.0 / sr).exp();
+            self.drift_lp += k * (target - self.drift_lp);
+        }
+        let drift = (self.drift_lp * self.drift_depth_ms).clamp(-2.5, 2.5);
         let delay_ms = Self::CENTRE_MS
             + self.wow_depth_ms * (self.wow_phase * TAU).sin()
+            + drift
             + self.flutter_depth_ms * (self.flutter_phase * TAU).sin();
         let d = delay_ms * 0.001 * sr;
         let pos = self.w as f32 - d + n as f32;
@@ -632,6 +680,268 @@ impl Default for Azimuth {
     }
 }
 
+/// The tape chain for the music bus (docs/PLAN2.md M4): pre-emphasis
+/// (a high shelf), an asymmetric soft clip (a small bias, its DC taken
+/// out), the matching de-emphasis, a head bump, and the tape's low-pass.
+/// The emphasis pair is flat for small signals, so the clip bends the
+/// highs first, as on tape.
+pub struct Tape {
+    pre: [Biquad; 2],
+    de: [Biquad; 2],
+    bump: [Biquad; 2],
+    lp: [Biquad; 2],
+    dc: [[f32; 2]; 2],
+    dc_k: f32,
+    /// How hard the clip is driven (1 = barely).
+    pub drive: f32,
+    pub bias: f32,
+}
+
+impl Tape {
+    pub fn new(sr: f32) -> Self {
+        let mut t = Self {
+            pre: [Biquad::default(); 2],
+            de: [Biquad::default(); 2],
+            bump: [Biquad::default(); 2],
+            lp: [Biquad::default(); 2],
+            dc: [[0.0; 2]; 2],
+            dc_k: 1.0 - (-TAU * 10.0 / sr).exp(),
+            drive: 1.0,
+            bias: 0.1,
+        };
+        t.set(sr, 5.0, 2.0, 80.0, 13_000.0);
+        t
+    }
+
+    /// Emphasis (dB above 3 kHz), head bump (dB at `bump_hz`), low-pass.
+    pub fn set(&mut self, sr: f32, emphasis_db: f32, bump_db: f32, bump_hz: f32, lp_hz: f32) {
+        self.pre = [Biquad::high_shelf(sr, 3000.0, emphasis_db); 2];
+        self.de = [Biquad::high_shelf(sr, 3000.0, -emphasis_db); 2];
+        self.bump = [Biquad::peaking(sr, bump_hz, 1.0, bump_db); 2];
+        self.lp = [Biquad::lowpass(sr, lp_hz, 0.707); 2];
+    }
+
+    pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
+        let d = self.drive.max(0.1);
+        let offset = (d * self.bias).tanh() / d;
+        let mut out = [0.0; 2];
+        for ch in 0..2 {
+            let y = self.pre[ch].process(x[ch]);
+            let y = (d * (y + self.bias)).tanh() / d - offset;
+            // DC blocker: the bias leaves an offset that moves with level.
+            self.dc[ch][0] += self.dc_k * (y - self.dc[ch][0]);
+            let y = y - self.dc[ch][0];
+            let y = self.de[ch].process(y);
+            let y = self.bump[ch].process(y);
+            out[ch] = self.lp[ch].process(y);
+        }
+        out
+    }
+}
+
+/// A harder, one-sided clip for the drums before the crunch: positive
+/// peaks bend, negative ones pass.
+pub fn one_sided(x: f32, drive: f32) -> f32 {
+    if x > 0.0 {
+        (x * drive).tanh() / drive
+    } else {
+        x
+    }
+}
+
+/// A bass harmonics generator for small speakers (M4): the bass between
+/// 60 and 150 Hz, saturated, and the overtones between 150 and 600 Hz
+/// mixed back in, so a phone hears the bass line it can't reproduce.
+pub struct BassHarmonics {
+    band: [Biquad; 2],
+    over: [Biquad; 2],
+    pub mix: f32,
+}
+
+impl BassHarmonics {
+    pub fn new(sr: f32) -> Self {
+        Self {
+            band: [
+                Biquad::highpass(sr, 60.0, 0.707),
+                Biquad::lowpass(sr, 150.0, 0.707),
+            ],
+            over: [
+                Biquad::highpass(sr, 150.0, 0.707),
+                Biquad::lowpass(sr, 600.0, 0.707),
+            ],
+            mix: 0.25,
+        }
+    }
+
+    /// The overtones of mono bass `x`, to add to it.
+    pub fn process(&mut self, x: f32) -> f32 {
+        let b = self.band[0].process(x);
+        let b = self.band[1].process(b);
+        let h = (b * 4.0).tanh() * 0.25;
+        let h = self.over[0].process(h);
+        self.mix * self.over[1].process(h)
+    }
+}
+
+/// Wear on an old tape (M4): a slow gain wobble and rare short dropouts
+/// that also darken. Off unless `on`.
+pub struct Wear {
+    rng: Rng,
+    phase: f32,
+    pub wobble_hz: f32,
+    pub wobble_db: f32,
+    /// Samples to the next dropout, and the dropout's envelope (0..1).
+    next: u32,
+    env: f32,
+    hold: u32,
+    lp: [f32; 2],
+    pub on: bool,
+}
+
+impl Wear {
+    const DROPOUT_DB: f32 = -7.0;
+    const MEAN_GAP_S: f32 = 25.0;
+
+    pub fn new(seed: u64) -> Self {
+        Self {
+            rng: Rng::new(seed),
+            phase: 0.0,
+            wobble_hz: 0.2,
+            wobble_db: 0.0,
+            next: 0,
+            env: 0.0,
+            hold: 0,
+            lp: [0.0; 2],
+            on: false,
+        }
+    }
+
+    pub fn reseed(&mut self, seed: u64) {
+        self.rng = Rng::new(seed);
+    }
+
+    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+        if !self.on {
+            self.lp = x;
+            return x;
+        }
+        self.phase = (self.phase + self.wobble_hz / sr).fract();
+        let wobble = self.wobble_db * 0.5 * (self.phase * TAU).sin();
+        if self.next == 0 {
+            // Exponential gaps: a dropout every `MEAN_GAP_S` on average,
+            // lasting 50 to 150 ms.
+            let u = self.rng.f32().max(1e-6);
+            self.next = (-u.ln() * Self::MEAN_GAP_S * sr) as u32 + 1;
+            self.hold = 0;
+        } else {
+            self.next -= 1;
+            if self.next == 0 {
+                self.hold = (self.rng.range(0.05, 0.15) * sr) as u32;
+            }
+        }
+        let target = if self.hold > 0 {
+            self.hold -= 1;
+            1.0
+        } else {
+            0.0
+        };
+        // 10 ms in and out.
+        self.env += (target - self.env) * (1.0 - (-1.0 / (0.01 * sr)).exp());
+        let g = 10f32.powf((wobble + Self::DROPOUT_DB * self.env) / 20.0);
+        // Darker while it drops: a one-pole from wide open to ~2 kHz.
+        let hz = 18_000.0 * (1.0 - self.env) + 2000.0 * self.env;
+        let a = 1.0 - (-TAU * hz.min(sr * 0.45) / sr).exp();
+        let mut out = [0.0; 2];
+        for ch in 0..2 {
+            self.lp[ch] += a * (x[ch] - self.lp[ch]);
+            out[ch] = self.lp[ch] * g;
+        }
+        out
+    }
+}
+
+/// A tape stop (M4): the whole mix slows to a halt over `seconds`, its
+/// pitch and brightness falling with the speed, then silence until
+/// `reset`. At normal speed it reads the input as written, so it adds no
+/// delay.
+pub struct TapeStop {
+    buf: Vec<[f32; 2]>,
+    w: usize,
+    /// Read position behind the write head (samples) and the speed.
+    lag: f32,
+    speed: f32,
+    rate: f32,
+    lp: [f32; 2],
+    gain: f32,
+    stopping: bool,
+}
+
+impl TapeStop {
+    pub fn new(sr: f32) -> Self {
+        Self {
+            buf: vec![[0.0; 2]; (sr * 1.5) as usize],
+            w: 0,
+            lag: 0.0,
+            speed: 1.0,
+            rate: 0.0,
+            lp: [0.0; 2],
+            gain: 1.0,
+            stopping: false,
+        }
+    }
+
+    /// Start slowing down to a stop over `seconds`.
+    pub fn stop(&mut self, sr: f32, seconds: f32) {
+        self.stopping = true;
+        // The speed s follows ds/dt = -rate (0.4 + s) from 1, which reaches
+        // 0 after ln(1.4 / 0.4) / rate.
+        self.rate = (1.4f32 / 0.4).ln() / (seconds.max(0.1) * sr);
+    }
+
+    /// Back to normal speed (between tracks, when it is silent).
+    pub fn reset(&mut self) {
+        self.stopping = false;
+        self.speed = 1.0;
+        self.lag = 0.0;
+        self.gain = 0.0;
+    }
+
+    pub fn is_stopping(&self) -> bool {
+        self.stopping
+    }
+
+    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+        let n = self.buf.len();
+        self.buf[self.w] = x;
+        self.w = (self.w + 1) % n;
+        // Fade back in after a reset (5 ms).
+        self.gain += (1.0 - self.gain) * (1.0 - (-1.0 / (0.005 * sr)).exp());
+        if !self.stopping {
+            self.lp = x;
+            return [x[0] * self.gain, x[1] * self.gain];
+        }
+        // The speed falls along a curve that slows quickly at first, like
+        // a motor losing power; the read head falls behind the write head.
+        self.speed = (self.speed - self.rate * (0.4 + self.speed)).max(0.0);
+        self.lag = (self.lag + 1.0 - self.speed).min((n - 2) as f32);
+        let pos = (self.w + n - 1) as f32 - self.lag;
+        let i = pos.floor() as usize;
+        let frac = pos - pos.floor();
+        let a = self.buf[i % n];
+        let b = self.buf[(i + 1) % n];
+        let hz = 200.0 + 12_000.0 * self.speed * self.speed;
+        let k = 1.0 - (-TAU * hz / sr).exp();
+        let g = self.speed.sqrt();
+        let mut out = [0.0; 2];
+        for ch in 0..2 {
+            let y = a[ch] + (b[ch] - a[ch]) * frac;
+            self.lp[ch] += k * (y - self.lp[ch]);
+            out[ch] = self.lp[ch] * g * self.gain;
+        }
+        out
+    }
+}
+
 struct Comb {
     buf: Vec<f32>,
     i: usize,
@@ -762,6 +1072,16 @@ pub struct Vinyl {
     res: [[f32; 2]; 2],
     res_f: f32,
     pub level: f32,
+    /// Three layers (M4): dense dust (tiny clicks that skip the
+    /// resonator), the pops above, and scratches at fixed places on the
+    /// record that come round once a rotation.
+    dust: f32,
+    pub pops_hz: f32,
+    pub scratches: [Option<f32>; 2],
+    last_rotation: f32,
+    scratch: f32,
+    /// A needle drop: a swell of crackle at the start of a track.
+    swell: f32,
 }
 
 impl Vinyl {
@@ -781,23 +1101,64 @@ impl Vinyl {
             res: [[0.0; 2]; 2],
             res_f: 0.3,
             level: 0.5,
+            dust: 0.0,
+            pops_hz: 6.0,
+            scratches: [None; 2],
+            last_rotation: 0.0,
+            scratch: 0.0,
+            swell: 0.0,
         }
     }
 
-    pub fn process(&mut self, sr: f32) -> [f32; 2] {
+    /// Drop the needle: a pop, then crackle that swells and settles over
+    /// about 1.5 s.
+    pub fn needle(&mut self) {
+        self.swell = 1.0;
+        self.pop = 0.5;
+        self.res_f = 0.2;
+    }
+
+    /// One sample of crackle; `rotation` is the record's phase (0..1), for
+    /// the scratches.
+    pub fn process(&mut self, sr: f32, rotation: f32) -> [f32; 2] {
         // Surface hiss: noise under a one-pole at 2.5 kHz.
         let n = self.rng.bipolar();
         self.hiss_lp += (1.0 - (-TAU * 2500.0 / sr).exp()) * (n - self.hiss_lp);
         let hiss = self.hiss_lp * 0.012;
-        // ~6 crackles per second on average, random amplitude, each with
-        // its own resonance.
-        if self.rng.chance(6.0 / sr) {
+        // A needle drop swells the crackle and settles.
+        let swell = 1.0 + 3.0 * self.swell;
+        self.swell *= (-1.0 / (0.5 * sr)).exp();
+        // Pops (`pops_hz` a second on average, more in a swell), random
+        // amplitude, each with its own resonance.
+        if self.rng.chance(self.pops_hz * swell / sr) {
             self.pop = self.rng.range(0.05, 0.35) * if self.rng.chance(0.5) { 1.0 } else { -1.0 };
             let hz = self.rng.range(1000.0, 3000.0);
             self.res_f = 2.0 * (PI * hz.min(sr * 0.2) / sr).sin();
         }
+        // Scratches: where the rotation passes one, a short burst.
+        for &p in self.scratches.iter().flatten() {
+            let crossed = if rotation >= self.last_rotation {
+                self.last_rotation < p && p <= rotation
+            } else {
+                self.last_rotation < p || p <= rotation
+            };
+            if crossed {
+                self.scratch = 1.0;
+            }
+        }
+        self.last_rotation = rotation;
+        if self.scratch > 0.01 && self.rng.chance(0.5) {
+            self.pop += self.rng.bipolar() * 0.25 * self.scratch;
+        }
+        self.scratch *= (-1.0 / (0.012 * sr)).exp();
         let pop = self.pop;
         self.pop *= (-PI * 2000.0 / sr).exp();
+        // Dust: about 40 tiny clicks a second, straight through.
+        if self.rng.chance(40.0 * swell / sr) {
+            self.dust = self.rng.range(0.01, 0.04) * if self.rng.chance(0.5) { 1.0 } else { -1.0 };
+        }
+        let dust = self.dust;
+        self.dust *= (-PI * 6000.0 / sr).exp();
         // The right channel hears the pop a little softer.
         let mut out = [0.0f32; 2];
         for (ch, (o, st)) in out.iter_mut().zip(&mut self.res).enumerate() {
@@ -805,7 +1166,7 @@ impl Vinyl {
             let hp = x - st[0] - Self::RES_DAMP * st[1];
             st[1] += self.res_f * hp;
             st[0] += self.res_f * st[1];
-            *o = (hiss + 1.2 * st[1] + 0.1 * x) * self.level;
+            *o = (hiss + 1.2 * st[1] + 0.1 * x + dust) * self.level;
         }
         out
     }
@@ -1271,5 +1632,78 @@ mod tests {
         for t in Texture::ALL {
             assert_eq!(Texture::from_name(t.name()), Some(t));
         }
+    }
+
+    /// The tape chain is about unity for a quiet sine, adds even
+    /// harmonics' DC-free bend for a loud one, and leaves no offset.
+    #[test]
+    fn tape_is_flat_when_quiet_and_has_no_dc() {
+        let sr = 48_000.0;
+        for (amp, lo, hi) in [(0.05f32, 0.85f32, 1.15f32), (0.8, 0.5, 1.1)] {
+            let mut t = Tape::new(sr);
+            t.drive = 2.0;
+            let (mut sum, mut sq_in, mut sq_out) = (0.0f64, 0.0f64, 0.0f64);
+            let n = sr as usize * 2;
+            for i in 0..n {
+                let x = amp * (TAU * 440.0 * i as f32 / sr).sin();
+                let y = t.process([x, x])[0];
+                if i > n / 2 {
+                    sum += y as f64;
+                    sq_in += (x * x) as f64;
+                    sq_out += (y * y) as f64;
+                }
+            }
+            let gain = (sq_out / sq_in).sqrt() as f32;
+            assert!((lo..hi).contains(&gain), "{amp}: gain {gain}");
+            assert!((sum / (n / 2) as f64).abs() < 1e-3, "{amp}: dc {}", sum);
+        }
+    }
+
+    /// A tape stop falls silent within its time and comes back on reset.
+    #[test]
+    fn a_tape_stop_halts_and_resets() {
+        let sr = 8_000.0;
+        let mut t = TapeStop::new(sr);
+        let tone = |i: usize| (TAU * 200.0 * i as f32 / sr).sin();
+        for i in 0..800 {
+            t.process(sr, [tone(i), tone(i)]);
+        }
+        t.stop(sr, 0.8);
+        let mut tail = 0.0f32;
+        for i in 0..(sr as usize) {
+            let y = t.process(sr, [tone(i), tone(i)])[0];
+            if i > (0.9 * sr) as usize {
+                tail = tail.max(y.abs());
+            }
+        }
+        assert!(tail < 0.05, "{tail}");
+        t.reset();
+        let mut peak = 0.0f32;
+        for i in 0..800 {
+            peak = peak.max(t.process(sr, [tone(i), tone(i)])[0].abs());
+        }
+        assert!(peak > 0.9, "{peak}");
+    }
+
+    /// The scratches come round once a rotation.
+    #[test]
+    fn scratches_return_every_rotation() {
+        let sr = 8_000.0;
+        let mut v = Vinyl::new(3);
+        v.pops_hz = 0.0;
+        v.scratches = [Some(0.25), None];
+        let mut hits = 0;
+        let mut phase = 0.0f32;
+        let mut was = false;
+        for _ in 0..(sr as usize * 4) {
+            phase = (phase + 0.5 / sr).fract();
+            v.process(sr, phase);
+            let now = v.scratch > 0.5;
+            if now && !was {
+                hits += 1;
+            }
+            was = now;
+        }
+        assert_eq!(hits, 2);
     }
 }
