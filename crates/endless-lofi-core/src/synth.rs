@@ -7,7 +7,7 @@
 //! sounds exactly the same twice.
 
 use crate::rng::Rng;
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Bus {
@@ -196,8 +196,50 @@ pub struct PickupPatch {
     pub reed: bool,
 }
 
+/// A Juno-style pad (I2): a saw and a pulse whose width swings slowly,
+/// a square sub an octave down, through one two-pole low-pass that opens
+/// with the attack. The pad bus adds the chorus.
+#[derive(Clone, Copy, Debug)]
+pub struct JunoPatch {
+    pub pulse: f32,
+    pub pwm_hz: f32,
+    pub pwm_depth: f32,
+    pub sub: f32,
+    pub cutoff: f32,
+    pub env: f32,
+    pub attack_s: f32,
+    pub release_s: f32,
+}
+
+/// A tape-replay pad after the Mellotron (I2): a flute (sines) or strings
+/// (three detuned saws), each note with its own wow, band-limited to 150
+/// Hz–6 kHz, a little hiss while the note sounds, and a tape that runs
+/// out at 8 s.
+#[derive(Clone, Copy, Debug)]
+pub struct TronPatch {
+    pub strings: bool,
+    pub wow_cents: f32,
+    pub hiss: f32,
+    pub attack_s: f32,
+    pub release_s: f32,
+}
+
+/// A vowel pad (I2): a saw and some noise through three formant
+/// band-passes morphing slowly between "oo" and "ah".
+#[derive(Clone, Copy, Debug)]
+pub struct VowelPatch {
+    pub noise: f32,
+    pub morph_hz: f32,
+    pub q: f32,
+    pub attack_s: f32,
+    pub release_s: f32,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Sound {
+    Juno(JunoPatch),
+    Tron(TronPatch),
+    Vowel(VowelPatch),
     Modal(ModalPatch),
     Pickup(PickupPatch),
     Fm(FmPatch),
@@ -245,6 +287,11 @@ pub enum Inst {
     /// Pickup-model electric pianos (I1).
     PickupEPiano,
     Wurli,
+    /// Pads (I2).
+    JunoPad,
+    TapeFlute,
+    TapeStrings,
+    VowelPad,
 }
 
 /// A modal preset without tremolo (`Inst::preset`).
@@ -279,7 +326,7 @@ const fn modal(
 }
 
 impl Inst {
-    pub const ALL: [Inst; 21] = [
+    pub const ALL: [Inst; 25] = [
         Inst::EPiano,
         Inst::Vibes,
         Inst::Bells,
@@ -301,6 +348,10 @@ impl Inst {
         Inst::MusicBox,
         Inst::PickupEPiano,
         Inst::Wurli,
+        Inst::JunoPad,
+        Inst::TapeFlute,
+        Inst::TapeStrings,
+        Inst::VowelPad,
     ];
 
     /// The instrument with this `name()`.
@@ -331,6 +382,10 @@ impl Inst {
             Inst::MusicBox => "music box",
             Inst::PickupEPiano => "pickup e-piano",
             Inst::Wurli => "wurlitzer",
+            Inst::JunoPad => "juno pad",
+            Inst::TapeFlute => "tape flute",
+            Inst::TapeStrings => "tape strings",
+            Inst::VowelPad => "vowel pad",
         }
     }
 
@@ -513,7 +568,7 @@ impl Inst {
                     attack_s: 2.2,
                     release_s: 1.8,
                 }),
-                1.4,
+                1.07,
             ),
             Inst::RoundBass => (Sound::Bass(ROUND), 1.0),
             Inst::SubBass => (
@@ -637,6 +692,49 @@ impl Inst {
                 }),
                 1.24,
             ),
+            Inst::JunoPad => (
+                Sound::Juno(JunoPatch {
+                    pulse: 0.6,
+                    pwm_hz: 0.4,
+                    pwm_depth: 0.6,
+                    sub: 0.35,
+                    cutoff: 900.0,
+                    env: 500.0,
+                    attack_s: 1.2,
+                    release_s: 1.5,
+                }),
+                1.0,
+            ),
+            Inst::TapeFlute => (
+                Sound::Tron(TronPatch {
+                    strings: false,
+                    wow_cents: 8.0,
+                    hiss: 0.03,
+                    attack_s: 0.12,
+                    release_s: 0.4,
+                }),
+                0.59,
+            ),
+            Inst::TapeStrings => (
+                Sound::Tron(TronPatch {
+                    strings: true,
+                    wow_cents: 6.0,
+                    hiss: 0.03,
+                    attack_s: 0.2,
+                    release_s: 0.5,
+                }),
+                1.0,
+            ),
+            Inst::VowelPad => (
+                Sound::Vowel(VowelPatch {
+                    noise: 0.15,
+                    morph_hz: 0.07,
+                    q: 0.15,
+                    attack_s: 1.4,
+                    release_s: 1.6,
+                }),
+                1.48,
+            ),
         };
         Patch { sound, gain }
     }
@@ -658,6 +756,9 @@ impl Inst {
             Inst::ModalVibes | Inst::Celesta => Some((2500.0, 4500.0)),
             Inst::Glockenspiel | Inst::MusicBox => Some((3000.0, 5000.0)),
             Inst::PickupEPiano | Inst::Wurli => Some((1800.0, 3500.0)),
+            Inst::JunoPad | Inst::TapeFlute | Inst::TapeStrings | Inst::VowelPad => {
+                Some((900.0, 2000.0))
+            }
         }
     }
 
@@ -717,6 +818,19 @@ impl Inst {
                     *x *= d;
                 }
                 m.trem_depth *= r(0.7, 1.3);
+            }
+            Sound::Juno(j) => {
+                j.cutoff *= r(0.8, 1.25);
+                j.pwm_hz *= r(0.7, 1.4);
+                j.sub *= r(0.6, 1.3);
+            }
+            Sound::Tron(t) => {
+                t.wow_cents *= r(0.6, 1.5);
+                t.hiss *= r(0.5, 1.5);
+            }
+            Sound::Vowel(v) => {
+                v.morph_hz *= r(0.6, 1.5);
+                v.noise *= r(0.6, 1.4);
             }
             Sound::Pickup(e) => {
                 e.drive *= r(0.85, 1.2);
@@ -788,6 +902,29 @@ pub enum Kind {
         c: [[f32; 3]; 4],
         w: f32,
         ready: bool,
+    },
+    Juno {
+        p: JunoPatch,
+        phases: [f32; 2],
+        lp: [f32; 2],
+        pwm_phase: f32,
+    },
+    /// `wow`: this note's rate (Hz) and phase; `bp`: high-pass and low-pass
+    /// states; `noise`: the hiss's generator.
+    Tron {
+        p: TronPatch,
+        phases: [f32; 3],
+        wow: [f32; 2],
+        bp: [f32; 3],
+        noise: u32,
+    },
+    /// State-variable formant filters (low, band) and the morph's phase.
+    Vowel {
+        p: VowelPatch,
+        phase: f32,
+        svf: [[f32; 2]; 3],
+        morph: f32,
+        noise: u32,
     },
     Pickup {
         p: PickupPatch,
@@ -892,6 +1029,26 @@ impl Kind {
                 p,
                 phase: 0.0,
                 breath_lp: 0.0,
+            },
+            Sound::Juno(p) => Kind::Juno {
+                p,
+                phases: [rng.f32(), rng.f32()],
+                lp: [0.0; 2],
+                pwm_phase: rng.f32(),
+            },
+            Sound::Tron(p) => Kind::Tron {
+                p,
+                phases: [rng.f32(), rng.f32(), rng.f32()],
+                wow: [rng.range(0.4, 1.0), rng.f32()],
+                bp: [0.0; 3],
+                noise: rng.below(1 << 30) as u32 | 1,
+            },
+            Sound::Vowel(p) => Kind::Vowel {
+                p,
+                phase: rng.f32(),
+                svf: [[0.0; 2]; 3],
+                morph: rng.f32(),
+                noise: rng.below(1 << 30) as u32 | 1,
             },
             Sound::Modal(p) => Kind::Modal {
                 p,
@@ -1230,6 +1387,120 @@ impl Voice {
                     self.done = true;
                 }
                 x * attack * decay * trem * rel * vel
+            }
+            Kind::Juno {
+                p,
+                phases,
+                lp,
+                pwm_phase,
+            } => {
+                let dt = f / sr;
+                *pwm_phase = (*pwm_phase + p.pwm_hz / sr).fract();
+                let width = 0.5 + 0.4 * p.pwm_depth * (*pwm_phase * TAU).sin();
+                // A pulse as the difference of two saws `width` apart.
+                let saw1 = saw(phases[0], dt);
+                let pulse = saw1 - saw((phases[0] + width).fract(), dt);
+                // The sub: a square an octave down, from two saws.
+                let sub = saw(phases[1], dt * 0.5) - saw((phases[1] + 0.5).fract(), dt * 0.5);
+                phases[0] = (phases[0] + dt).fract();
+                phases[1] = (phases[1] + dt * 0.5).fract();
+                let x = (1.0 - p.pulse) * saw1 + p.pulse * pulse * 0.5 + p.sub * sub * 0.5;
+                let open = (ts / p.attack_s).min(1.0);
+                let a = one_pole(p.cutoff + p.env * open, sr);
+                lp[0] += a * (x - lp[0]);
+                lp[1] += a * (lp[0] - lp[1]);
+                let attack = open;
+                let rel = release(p.release_s);
+                if released && rel < 1e-4 {
+                    self.done = true;
+                }
+                lp[1] * attack * rel * vel * 0.6
+            }
+            Kind::Tron {
+                p,
+                phases,
+                wow,
+                bp,
+                noise,
+            } => {
+                // This note's tape: a slow wow of its own.
+                wow[1] = (wow[1] + wow[0] / sr).fract();
+                let bend = 1.0 + p.wow_cents / 1731.0 * (wow[1] * TAU).sin();
+                let ff = f * bend;
+                let x = if p.strings {
+                    let mut x = 0.0;
+                    for (ph, d) in phases.iter_mut().zip([0.996, 1.0, 1.004]) {
+                        let dt = ff * d / sr;
+                        x += saw(*ph, dt);
+                        *ph = (*ph + dt).fract();
+                    }
+                    x / 3.0
+                } else {
+                    let x = (phases[0] * TAU).sin()
+                        + 0.3 * (phases[1] * TAU).sin()
+                        + 0.1 * (phases[2] * TAU).sin();
+                    for (ph, h) in phases.iter_mut().zip([1.0, 2.0, 3.0]) {
+                        *ph = (*ph + ff * h / sr).fract();
+                    }
+                    x / 1.4
+                };
+                // Hiss while the note sounds.
+                *noise ^= *noise << 13;
+                *noise ^= *noise >> 17;
+                *noise ^= *noise << 5;
+                let n = (*noise as f32 / u32::MAX as f32) * 2.0 - 1.0;
+                let x = x + p.hiss * n;
+                // 150 Hz to 6 kHz: one-pole high-pass, two-pole low-pass.
+                bp[0] += one_pole(150.0, sr) * (x - bp[0]);
+                let hp = x - bp[0];
+                let a = one_pole(6000.0, sr);
+                bp[1] += a * (hp - bp[1]);
+                bp[2] += a * (bp[1] - bp[2]);
+                let attack = (ts / p.attack_s).min(1.0);
+                // The tape runs out at 8 s (fading from 7 s).
+                let tape = ((8.0 - ts).clamp(0.0, 1.0)).powi(2);
+                let rel = release(p.release_s);
+                if (released && rel < 1e-4) || ts >= 8.0 {
+                    self.done = true;
+                }
+                bp[2] * attack * tape * rel * vel
+            }
+            Kind::Vowel {
+                p,
+                phase,
+                svf,
+                morph,
+                noise,
+            } => {
+                let dt = f / sr;
+                let s = saw(*phase, dt);
+                *phase = (*phase + dt).fract();
+                *noise ^= *noise << 13;
+                *noise ^= *noise >> 17;
+                *noise ^= *noise << 5;
+                let n = (*noise as f32 / u32::MAX as f32) * 2.0 - 1.0;
+                let x = s + p.noise * n;
+                *morph = (*morph + p.morph_hz / sr).fract();
+                let m = 0.5 - 0.5 * (*morph * TAU).cos();
+                // "oo" to "ah": formant centres and levels.
+                const OO: [f32; 3] = [300.0, 870.0, 2240.0];
+                const AH: [f32; 3] = [730.0, 1090.0, 2440.0];
+                const LEVELS: [f32; 3] = [1.0, 0.5, 0.25];
+                let mut out = 0.0;
+                for (i, st) in svf.iter_mut().enumerate() {
+                    let fc = OO[i] + (AH[i] - OO[i]) * m;
+                    let g = 2.0 * (PI * fc.min(sr * 0.2) / sr).sin();
+                    let high = x - st[0] - p.q * st[1];
+                    st[1] += g * high;
+                    st[0] += g * st[1];
+                    out += LEVELS[i] * st[1];
+                }
+                let attack = (ts / p.attack_s).min(1.0);
+                let rel = release(p.release_s);
+                if released && rel < 1e-4 {
+                    self.done = true;
+                }
+                out * p.q * attack * rel * vel
             }
             Kind::Modal { p, y, c, w, ready } => {
                 let ks = (261.6 / f).clamp(0.25, 4.0);
@@ -1920,11 +2191,16 @@ mod tests {
         let sr = 44_100.0;
         let level = |inst: Inst, midi: f32| {
             let f = 440.0 * 2f32.powf((midi - 69.0) / 12.0);
+            // Pads by their sustain (2 to 3 s in: their attacks differ a
+            // lot), everything else by its first 200 ms.
+            let pad = inst.tone_range() == Some((900.0, 2000.0));
+            let (seconds, from) = if pad { (3.0, 2.0) } else { (0.2, 0.0) };
             // Average power over several notes: a single note's start
             // depends on random phases and noise, by several dB for pads.
             let power: f32 = (1..=8)
                 .map(|seed| {
-                    let x = render_seeded(inst, f, sr, 0.2, 0.5, seed);
+                    let x = render_seeded(inst, f, sr, seconds, seconds + 0.5, seed);
+                    let x = &x[(from * sr) as usize..];
                     x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32
                 })
                 .sum::<f32>()
@@ -1953,7 +2229,17 @@ mod tests {
                 ],
                 72.0,
             ),
-            (&[Inst::WarmPad, Inst::StringPad], 60.0),
+            (
+                &[
+                    Inst::WarmPad,
+                    Inst::StringPad,
+                    Inst::JunoPad,
+                    Inst::TapeFlute,
+                    Inst::TapeStrings,
+                    Inst::VowelPad,
+                ],
+                60.0,
+            ),
             (&[Inst::RoundBass, Inst::SubBass, Inst::PluckBass], 40.0),
         ];
         for (group, midi) in groups {

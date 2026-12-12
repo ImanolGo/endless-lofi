@@ -1272,6 +1272,142 @@ impl TapeEcho {
     }
 }
 
+/// A frozen pad (docs/PLAN2.md I2): the spectrum of a held chord, given
+/// a new random phase in every FFT frame and overlap-added around a loop,
+/// so it becomes a still, smeared cloud of the chord that never repeats a
+/// waveform. The loop is built a frame at a time (`work`), spread over many
+/// blocks, and the overlap-add wraps around its end, so it loops without a
+/// seam. Every buffer is allocated in `new`.
+pub struct Freeze {
+    fft: crate::fft::Fft,
+    mag: Vec<f32>,
+    re: Vec<f32>,
+    im: Vec<f32>,
+    window: Vec<f32>,
+    buf: Vec<f32>,
+    rng: Rng,
+    hop: usize,
+    frame: usize,
+    frames: usize,
+    pos: usize,
+    ready: bool,
+    gain: f32,
+    pub target: f32,
+}
+
+impl Freeze {
+    pub const N: usize = 4096;
+    /// The loop's length (s).
+    pub const LOOP_S: f32 = 4.0;
+    /// The level it is normalized to (RMS).
+    const RMS: f32 = 0.05;
+
+    pub fn new(sr: f32, seed: u64) -> Self {
+        let n = Self::N;
+        let hop = n / 4;
+        let frames = ((Self::LOOP_S * sr) as usize / hop).max(4);
+        Self {
+            fft: crate::fft::Fft::new(n),
+            mag: vec![0.0; n / 2 + 1],
+            re: vec![0.0; n],
+            im: vec![0.0; n],
+            window: (0..n)
+                .map(|i| 0.5 - 0.5 * (TAU * i as f32 / n as f32).cos())
+                .collect(),
+            buf: vec![0.0; frames * hop],
+            rng: Rng::new(seed),
+            hop,
+            frame: 0,
+            frames,
+            pos: 0,
+            ready: false,
+            gain: 0.0,
+            target: 0.0,
+        }
+    }
+
+    pub fn is_ready(&self) -> bool {
+        self.ready
+    }
+
+    /// Start freezing the chord `notes` (Hz): saw-like partials (1/k) up to
+    /// `cutoff`, each spread over a few bins.
+    pub fn start(&mut self, sr: f32, notes: &[f32], cutoff: f32) {
+        self.mag.iter_mut().for_each(|m| *m = 0.0);
+        let bin_hz = sr / Self::N as f32;
+        for &f in notes {
+            let mut k = 1;
+            while f * k as f32 <= cutoff.min(sr * 0.45) {
+                let centre = f * k as f32 / bin_hz;
+                let amp = 1.0 / k as f32;
+                let lo = (centre - 3.0).max(0.0) as usize;
+                let hi = ((centre + 3.0) as usize).min(self.mag.len() - 1);
+                for (b, m) in self.mag.iter_mut().enumerate().take(hi + 1).skip(lo) {
+                    let d = b as f32 - centre;
+                    *m += amp * (-d * d / 2.0).exp();
+                }
+                k += 1;
+            }
+        }
+        self.buf.iter_mut().for_each(|x| *x = 0.0);
+        self.frame = 0;
+        self.ready = false;
+    }
+
+    /// Build up to `frames` more frames of the loop.
+    pub fn work(&mut self, frames: usize) {
+        if self.ready {
+            return;
+        }
+        let n = Self::N;
+        for _ in 0..frames {
+            if self.frame >= self.frames {
+                break;
+            }
+            for (b, &m) in self.mag.iter().enumerate() {
+                let ph = self.rng.f32() * TAU;
+                let (s, c) = ph.sin_cos();
+                self.re[b] = m * c;
+                self.im[b] = m * s;
+                if b > 0 && b < n / 2 {
+                    self.re[n - b] = m * c;
+                    self.im[n - b] = -m * s;
+                }
+            }
+            self.im[0] = 0.0;
+            self.im[n / 2] = 0.0;
+            self.fft.run(&mut self.re, &mut self.im, true);
+            let len = self.buf.len();
+            let at = self.frame * self.hop;
+            for i in 0..n {
+                self.buf[(at + i) % len] += self.re[i] * self.window[i];
+            }
+            self.frame += 1;
+        }
+        if self.frame >= self.frames {
+            let e = self.buf.iter().map(|x| x * x).sum::<f32>() / self.buf.len() as f32;
+            let k = Self::RMS / e.sqrt().max(1e-9);
+            self.buf.iter_mut().for_each(|x| *x *= k);
+            self.ready = true;
+        }
+    }
+
+    /// One stereo sample: the loop, and the same loop half a turn on for
+    /// the right channel. It follows `target` over about two seconds.
+    pub fn process(&mut self, sr: f32) -> [f32; 2] {
+        let target = if self.ready { self.target } else { 0.0 };
+        self.gain += (target - self.gain) / (2.0 * sr);
+        if self.gain < 1e-4 || !self.ready {
+            return [0.0; 2];
+        }
+        let len = self.buf.len();
+        let l = self.buf[self.pos];
+        let r = self.buf[(self.pos + len / 2) % len];
+        self.pos = (self.pos + 1) % len;
+        [l * self.gain, r * self.gain]
+    }
+}
+
 /// Vinyl surface: sparse crackle and a soft surface hiss. Each crackle is
 /// a click rung through a resonance between 1 and 3 kHz, drawn per pop,
 /// as a needle's impulse excites the cartridge and the groove wall; only
@@ -2006,5 +2142,45 @@ mod tests {
         assert!(peak(0.0, 0.35) < 1e-3);
         let (one, two) = (peak(0.38, 0.5), peak(0.78, 0.9));
         assert!(one > 0.3 && two < one && two > 0.02, "{one} {two}");
+    }
+
+    /// The frozen pad builds a seamless loop at its level, with the
+    /// chord's partials and nothing between them.
+    #[test]
+    fn freeze_builds_a_loop_of_the_chord() {
+        let sr = 22_050.0;
+        let mut f = Freeze::new(sr, 3);
+        f.start(sr, &[220.0], 2000.0);
+        let mut steps = 0;
+        while !f.is_ready() {
+            f.work(1);
+            steps += 1;
+            assert!(steps < 1000);
+        }
+        f.target = 1.0;
+        f.gain = 1.0;
+        let x: Vec<f32> = (0..f.buf.len() * 2).map(|_| f.process(sr)[0]).collect();
+        let rms = (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
+        assert!((rms / Freeze::RMS - 1.0).abs() < 0.05, "{rms}");
+        // At the seam no larger step than inside the loop.
+        let len = f.buf.len();
+        let seam = (f.buf[0] - f.buf[len - 1]).abs();
+        let biggest = f
+            .buf
+            .windows(2)
+            .map(|w| (w[1] - w[0]).abs())
+            .fold(0.0, f32::max);
+        assert!(seam <= biggest);
+        // Energy at the partial, little between partials.
+        let mag = |hz: f32| {
+            let w = TAU * hz / sr;
+            let (mut a, mut b) = (0.0f32, 0.0f32);
+            for (i, v) in x.iter().enumerate().take(16_384) {
+                a += v * (w * i as f32).cos();
+                b += v * (w * i as f32).sin();
+            }
+            (a * a + b * b).sqrt()
+        };
+        assert!(mag(440.0) > 4.0 * mag(330.0));
     }
 }

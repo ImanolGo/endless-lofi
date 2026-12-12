@@ -100,7 +100,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 
 **Instruments and samples:**
 - [x] I1 (#62) modal mallets (marimba, kalimba, glockenspiel, celesta, music box) and a pickup e-piano
-- [ ] I2 pads: Juno-style, tape flutes and strings, a vowel pad, a frozen pad
+- [x] I2 (I2 PR) pads: Juno-style, tape flutes and strings, a vowel pad, a frozen pad
 - [ ] B1 bass sound: a plucked electric bass model with a pickup, a ladder-filter synth bass, recorded CC0 electric basses (FreePats Yamaha RBX, Karoryfer Fashionbass, Growlybass or Swagbass)
 - [ ] B2 bass lines and grooves: about 25 patterns, lines locked to the kick, a walking-line generator, a riff per track, phrase-end fills, grooves that leave the bass room
 - [ ] I3 QOA-compressed kits, then a Rhodes Mark II, a jazz guitar, an electric bass, a kalimba, two more drum kits, percussion, a rare sax or trumpet lead
