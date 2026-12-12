@@ -10,19 +10,21 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
 | sleep | 55–65 | 0.50–0.55 | 4.5–6.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −1.9 dB, work −2.4, energize −3.2, relax −1.6, sleep −3.7 (with the sampled drum kits loaded). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.4 dB, work −4.7, energize −5.5, relax −3.5, sleep −5.0 (with the sampled drum kits loaded; lower since the glue in M3). See docs/SOUND.md and `cargo xtask loudness`.
 
 Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
 
 Width (M2): the keys of a share of tracks get a stereo tremolo (e-pianos, drawn first) or the chorus (`keys_tremolo`, `keys_chorus`); the pad always has the chorus.
 
-| Mood | Tone scale | Drum low-pass | Noise bed | Keys tremolo | Keys chorus |
-|---|---|---|---|---|---|
-| focus | 1.0 | 9–12 kHz | −6 dB | 35% | 55% |
-| work | 1.05 | 9–12 kHz | +0.5 dB | 35% | 55% |
-| energize | 1.1 | 6.5–9 kHz | −1.5 dB | 30% | 50% |
-| relax | 0.7 | 6.5–9 kHz | −6 dB | 40% | 55% |
-| sleep | 0.8 | — | −10 dB | 30% | 60% |
+Glue (M3): the reduction on the kicks and the wet share per track, the drums' parallel crush, and how much of the noise bed blooms with the drums. Sleep has a slow leveller instead.
+
+| Mood | Tone scale | Drum low-pass | Noise bed | Keys tremolo | Keys chorus | Glue | Glue wet | Crush | Bloom |
+|---|---|---|---|---|---|---|---|---|---|
+| focus | 1.0 | 9–12 kHz | −6 dB | 35% | 55% | 3.5–5.5 dB | 55–75% | 0.25 | 0.3 |
+| work | 1.05 | 9–12 kHz | +2 dB | 35% | 55% | 3.5–5.5 dB | 55–75% | 0.3 | 0.15 |
+| energize | 1.1 | 6.5–9 kHz | +0.5 dB | 30% | 50% | 3–4.5 dB | 45–60% | — | 0.15 |
+| relax | 0.7 | 6.5–9 kHz | −6 dB | 40% | 55% | 3–4.5 dB | 50–65% | 0.2 | 0.3 |
+| sleep | 0.8 | — | −10 dB | 30% | 60% | leveller, 2 dB | 100% | — | — |
 
 Progressions come from the library in `theory.rs` (29, each tagged with the moods that may use it): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, and 8-bar forms. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length (4-bar progressions only, so a loop never passes 8 bars). A track loops its progression (4 or 8 bars); the occasional B section (30% of tracks) plays a contrasting one. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before each new section becomes the dominant of the chord that starts it.
 

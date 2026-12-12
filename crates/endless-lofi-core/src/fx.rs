@@ -88,6 +88,22 @@ impl Biquad {
         Self::with([b0, -2.0 * b0, b0], [-2.0 * c / a0, (1.0 - alpha) / a0])
     }
 
+    /// A peaking bell of `gain_db` at `centre` Hz.
+    pub fn peaking(sr: f32, centre: f32, q: f32, gain_db: f32) -> Self {
+        let (s, c) = (TAU * centre.clamp(10.0, sr * 0.45) / sr).sin_cos();
+        let a = 10f32.powf(gain_db / 40.0);
+        let alpha = s / (2.0 * q);
+        let a0 = 1.0 + alpha / a;
+        Self::with(
+            [
+                (1.0 + alpha * a) / a0,
+                -2.0 * c / a0,
+                (1.0 - alpha * a) / a0,
+            ],
+            [-2.0 * c / a0, (1.0 - alpha / a) / a0],
+        )
+    }
+
     fn with(b: [f32; 3], a: [f32; 2]) -> Self {
         Self { b, a, z: [0.0; 2] }
     }
@@ -190,45 +206,76 @@ impl Default for Ducker {
     }
 }
 
-/// A slow feed-forward bus compressor for glue, not for loudness: soft knee
-/// around `threshold_db`, `ratio`, smoothed in dB with separate attack and
-/// release times. The detector is the RMS level of the mid channel over
-/// about 25 ms, high-passed at 150 Hz as on most bus compressors: it follows
-/// the body of the mix, and the kick's low end doesn't pump it.
-pub struct Compressor {
-    pub threshold_db: f32,
+/// The "vinyl sim" glue (docs/PLAN2.md M3): a peak compressor on the whole
+/// mix, mixed in parallel. The threshold follows the loudest recent peaks
+/// (a hold that falls `HOLD_FALL_DB` per second), set so that those peaks,
+/// the kicks, are turned down by `target_db`: the amount stays the same
+/// whatever the track's level. The wet path has a small bump near 1.4 kHz
+/// and a gentle clip, like a cutting lathe's chain. Also the drum bus's
+/// parallel crush, with no bump.
+pub struct Glue {
     pub ratio: f32,
+    /// Gain reduction asked for at the held peak (dB).
+    pub target_db: f32,
+    /// Share of the compressed signal in the output (0..1).
+    pub wet: f32,
     attack: f32,
     release: f32,
-    /// Current gain reduction (dB, ≥ 0).
+    /// Peak detector (linear) and its own fast decay.
+    peak: f32,
+    peak_fall: f32,
+    /// The peak hold (dB) and how far it falls per sample.
+    hold_db: f32,
+    hold_fall: f32,
     reduction: f32,
-    /// Mean-square level, smoothed over 25 ms.
-    power: f32,
-    detect: f32,
-    /// High-pass on the detector (150 Hz), so the kick doesn't pump it.
     key_hp: Biquad,
+    bump: [Biquad; 2],
+    bumped: bool,
+    clip: f32,
 }
 
-impl Compressor {
-    /// Width of the soft knee (dB).
+impl Glue {
     const KNEE_DB: f32 = 6.0;
+    const HOLD_FALL_DB: f32 = 1.5;
 
-    pub fn new(sr: f32, threshold_db: f32, ratio: f32, attack_s: f32, release_s: f32) -> Self {
-        Self {
-            threshold_db,
-            ratio,
-            attack: 1.0 - (-1.0 / (attack_s * sr)).exp(),
-            release: 1.0 - (-1.0 / (release_s * sr)).exp(),
+    pub fn new(sr: f32) -> Self {
+        let mut g = Self {
+            ratio: 4.0,
+            target_db: 0.0,
+            wet: 0.0,
+            attack: 0.0,
+            release: 0.0,
+            peak: 0.0,
+            peak_fall: (-1.0 / (0.01 * sr)).exp(),
+            hold_db: -60.0,
+            hold_fall: Self::HOLD_FALL_DB / sr,
             reduction: 0.0,
-            power: 0.0,
-            detect: 1.0 - (-1.0 / (0.025 * sr)).exp(),
-            key_hp: Biquad::highpass(sr, 150.0, 0.707),
-        }
+            key_hp: Biquad::highpass(sr, 30.0, 0.707),
+            bump: [Biquad::peaking(sr, 1400.0, 0.8, 0.0); 2],
+            bumped: false,
+            clip: 0.0,
+        };
+        g.set_times(sr, 0.01, 0.2);
+        g
     }
 
-    /// The gain reduction (dB) the static curve asks for at `level_db`.
-    fn curve(&self, level_db: f32) -> f32 {
-        let over = level_db - self.threshold_db;
+    pub fn set_times(&mut self, sr: f32, attack_s: f32, release_s: f32) {
+        self.attack = 1.0 - (-1.0 / (attack_s * sr)).exp();
+        self.release = 1.0 - (-1.0 / (release_s * sr)).exp();
+    }
+
+    /// The wet path's bump (dB at 1.4 kHz) and clip drive (0 = none).
+    pub fn set_colour(&mut self, sr: f32, bump_db: f32, clip: f32) {
+        self.bump = [Biquad::peaking(sr, 1400.0, 0.8, bump_db); 2];
+        self.bumped = bump_db != 0.0;
+        self.clip = clip;
+    }
+
+    pub fn reduction_db(&self) -> f32 {
+        self.reduction
+    }
+
+    fn curve(&self, over: f32) -> f32 {
         let slope = 1.0 - 1.0 / self.ratio;
         let half = Self::KNEE_DB / 2.0;
         if over <= -half {
@@ -240,15 +287,17 @@ impl Compressor {
         }
     }
 
-    pub fn reduction_db(&self) -> f32 {
-        self.reduction
-    }
-
     pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
-        let key = self.key_hp.process(0.5 * (x[0] + x[1]));
-        let power = key * key;
-        self.power += self.detect * (power - self.power);
-        let want = self.curve(10.0 * self.power.max(1e-12).log10());
+        let key = self.key_hp.process(0.5 * (x[0] + x[1])).abs();
+        self.peak = key.max(self.peak * self.peak_fall);
+        let level = 20.0 * self.peak.max(1e-6).log10();
+        self.hold_db = level.max(self.hold_db - self.hold_fall);
+        if self.wet <= 0.0 || self.target_db <= 0.0 {
+            return x;
+        }
+        let slope = 1.0 - 1.0 / self.ratio;
+        let threshold = self.hold_db - self.target_db / slope;
+        let want = self.curve(level - threshold);
         let k = if want > self.reduction {
             self.attack
         } else {
@@ -256,7 +305,18 @@ impl Compressor {
         };
         self.reduction += k * (want - self.reduction);
         let g = 10f32.powf(-self.reduction / 20.0);
-        [x[0] * g, x[1] * g]
+        let mut out = [0.0; 2];
+        for ch in 0..2 {
+            let mut y = x[ch] * g;
+            if self.bumped {
+                y = self.bump[ch].process(y);
+            }
+            if self.clip > 0.0 {
+                y = drive(y, self.clip);
+            }
+            out[ch] = x[ch] + self.wet * (y - x[ch]);
+        }
+        out
     }
 }
 
@@ -1042,6 +1102,31 @@ mod tests {
     }
 
     #[test]
+    fn glue_turns_the_peaks_down_by_its_target() {
+        let sr = 44_100.0;
+        // A kick-like burst every 0.6 s over a quieter bed, at two levels:
+        // the reduction on the bursts is about the target either way.
+        for level in [1.0f32, 0.1] {
+            let mut g = Glue::new(sr);
+            g.ratio = 6.0;
+            g.target_db = 5.0;
+            g.wet = 1.0;
+            g.set_times(sr, 0.005, 0.2);
+            let mut max_red = 0.0f32;
+            for i in 0..(sr as usize * 6) {
+                let t = (i as f32 / sr) % 0.6;
+                let burst = if t < 0.05 { 1.0 } else { 0.15 };
+                let x = level * burst * (TAU * 80.0 * i as f32 / sr).sin();
+                g.process([x, x]);
+                if i > sr as usize * 3 {
+                    max_red = max_red.max(g.reduction_db());
+                }
+            }
+            assert!((3.5..6.5).contains(&max_red), "{level}: {max_red}");
+        }
+    }
+
+    #[test]
     fn auto_pan_moves_between_the_sides() {
         let sr = 8_000.0;
         let mut p = AutoPan::new();
@@ -1143,30 +1228,6 @@ mod tests {
             peak = peak.max(l.abs()).max(r.abs());
         }
         assert!(peak <= ceiling * 1.0001, "{peak}");
-    }
-
-    #[test]
-    fn compressor_reduces_at_its_ratio_above_the_knee() {
-        let sr = 44_100.0;
-        let mut c = Compressor::new(sr, -20.0, 2.0, 0.03, 0.2);
-        // A 1 kHz sine at −6 dB RMS: 14 dB over, so 7 dB of reduction.
-        let amp = 10f32.powf(-6.0 / 20.0) * std::f32::consts::SQRT_2;
-        for x in sine(1000.0, sr, 44_100, amp) {
-            c.process([x, x]);
-        }
-        assert!((c.reduction_db() - 7.0).abs() < 0.3, "{}", c.reduction_db());
-        // Far below threshold: none.
-        let mut c = Compressor::new(sr, -20.0, 2.0, 0.03, 0.2);
-        for x in sine(1000.0, sr, 44_100, 0.01) {
-            c.process([x, x]);
-        }
-        assert!(c.reduction_db() < 0.01);
-        // A 50 Hz kick-like tone barely reaches the detector.
-        let mut c = Compressor::new(sr, -20.0, 2.0, 0.03, 0.2);
-        for x in sine(50.0, sr, 44_100, amp) {
-            c.process([x, x]);
-        }
-        assert!(c.reduction_db() < 2.0, "{}", c.reduction_db());
     }
 
     #[test]
