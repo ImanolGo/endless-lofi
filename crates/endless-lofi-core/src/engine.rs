@@ -10,8 +10,8 @@ use crate::bassline::{self, Approach, WalkUp, WALK_NOTES};
 use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS};
 use crate::fx::{
-    drive, Ambience, AutoPan, Azimuth, Biquad, Chorus, Crunch, Delay, Ducker, Glue, Limiter,
-    Lowpass, Reverb, Texture, Vinyl, WowFlutter,
+    drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
+    Ducker, Glue, Limiter, Lowpass, Reverb, Tape, TapeStop, Texture, Vinyl, Wear, WowFlutter,
 };
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
@@ -68,12 +68,32 @@ const DRUM_DRIVE: f32 = 1.3;
 /// Bass bus: a little warmth.
 const BASS_GAIN: f32 = 0.85;
 const BASS_DRIVE: f32 = 1.4;
-/// Keys, pads and melody: barely bent.
-const MUSIC_DRIVE: f32 = 1.0;
 /// Level into the master stage.
 const MASTER: f32 = 0.8;
 /// Seeds the hook-development stream (`Engine::hook_rng`).
 const HOOK_SEED: u64 = 0x40C1_DE7E_0005;
+
+/// Seeds the tape stream (`Engine::tape_rng`, M4).
+const TAPE_SEED: u64 = 0x7A9E_0A6E_0007;
+/// Tape age (0 new .. 1 worn) sets the wow, drift and flutter depths
+/// (ms at age 0 and 1) and the tape chain's drive; past `WORN` the tape
+/// wobbles and drops out.
+const WOW_MS: (f32, f32) = (0.6, 2.0);
+const WOW_DRIFT_MS: (f32, f32) = (0.3, 1.2);
+const FLUTTER_MS: (f32, f32) = (0.03, 0.1);
+const TAPE_DRIVE: (f32, f32) = (1.0, 2.2);
+const WORN: f32 = 0.7;
+/// Over a track the low-pass falls by up to this much (Hz, and at most 15%
+/// of the track's ceiling), and the drive
+/// rises by this share: the needle moving toward the inner groove.
+const INNER_GROOVE_HZ: f32 = 1000.0;
+const INNER_GROOVE_DRIVE: f32 = 0.3;
+/// Share of tracks that end in a tape stop (a beat tape, others), and of
+/// the rest that start with a needle drop.
+const TAPE_STOP: (f32, f32) = (0.6, 0.12);
+const NEEDLE: f32 = 0.3;
+/// The drums' one-sided clip before the crunch.
+const DRUM_CLIP: f32 = 1.4;
 
 /// Seeds the second-voice stream (`Engine::voice_rng`, C2).
 const VOICE_SEED: u64 = 0x5EC0_4D00_0006;
@@ -371,6 +391,11 @@ struct Track {
     side: f32,
     /// The doubled keys part's delay (ms), or `None`.
     double_ms: Option<f32>,
+    /// Tape (M4): the chain's drive before the inner-groove rise, how far
+    /// the low-pass falls over the track, and a tape stop at its end (s).
+    tape_drive: f32,
+    groove_drop_hz: f32,
+    tape_stop_s: Option<f32>,
 }
 
 /// How the band plays this track (`PERF_SEED`'s stream): fixed per track
@@ -674,6 +699,12 @@ pub struct Engine {
     /// and doubling.
     hook_rng: Rng,
     voice_rng: Rng,
+    /// Tape and vinyl (M4).
+    tape: Tape,
+    wear: Wear,
+    bass_harm: BassHarmonics,
+    tape_stop: TapeStop,
+    tape_rng: Rng,
     /// The drum bus's envelope, its slow mean, and their coefficients.
     bloom_env: f32,
     bloom_mean: f32,
@@ -778,6 +809,9 @@ impl Engine {
                 hat_pan: -0.25,
                 side: 1.0,
                 double_ms: None,
+                tape_drive: 1.0,
+                groove_drop_hz: 0.0,
+                tape_stop_s: None,
             },
             track_count: 0,
             memory: Memory::default(),
@@ -804,6 +838,11 @@ impl Engine {
             glue_rng: Rng::new(seed ^ GLUE_SEED),
             hook_rng: Rng::new(seed ^ HOOK_SEED),
             voice_rng: Rng::new(seed ^ VOICE_SEED),
+            tape: Tape::new(sample_rate),
+            wear: Wear::new(seed ^ TAPE_SEED ^ 0x3A),
+            bass_harm: BassHarmonics::new(sample_rate),
+            tape_stop: TapeStop::new(sample_rate),
+            tape_rng: Rng::new(seed ^ TAPE_SEED),
             bloom_env: 0.0,
             bloom_mean: 0.0,
             bloom_k: [0.0, 0.0],
@@ -1262,6 +1301,8 @@ impl Engine {
             self.glue_rng = Rng::new(seed ^ GLUE_SEED);
             self.hook_rng = Rng::new(seed ^ HOOK_SEED);
             self.voice_rng = Rng::new(seed ^ VOICE_SEED);
+            self.tape_rng = Rng::new(seed ^ TAPE_SEED);
+            self.wear.reseed(seed ^ TAPE_SEED ^ 0x3A);
             self.voice_seed = seed.wrapping_mul(31);
             self.vinyl.reseed(seed ^ 0xABCD);
             self.ambience.reseed(seed ^ 0x7E87_0001);
@@ -1503,9 +1544,14 @@ impl Engine {
             hat_pan: -0.25,
             side: 1.0,
             double_ms: None,
+            tape_drive: 1.0,
+            groove_drop_hz: 0.0,
+            tape_stop_s: None,
         };
-        self.wow.wow_hz = self.rng.range(0.3, 0.9);
-        self.wow.wow_depth_ms = self.rng.range(0.8, 2.2);
+        // Kept so the main stream doesn't move; the wow comes from the tape
+        // stream since M4 (`roll_tape`).
+        let _ = self.rng.range(0.3, 0.9);
+        let _ = self.rng.range(0.8, 2.2);
         // Keep the main stream's draw so the music of a seed doesn't move;
         // the decay itself comes from the kit stream.
         let _ = self.rng.range(0.78, 0.86);
@@ -1556,6 +1602,7 @@ impl Engine {
         self.perf.tempo = 1.0;
         self.roll_width();
         self.roll_glue();
+        self.roll_tape();
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
@@ -1614,6 +1661,60 @@ impl Engine {
         self.keys_pan.depth = if tremolo { trem_depth } else { 0.0 };
         self.azimuth.max_us = if mono { 0.0 } else { az_us };
         self.azimuth.rate_hz = az_hz;
+    }
+
+    /// This track's tape and vinyl, from the tape stream (always the same
+    /// draws): its age sets the wow, drift, flutter and drive; worn tape
+    /// wobbles and drops out; some tracks end in a tape stop, and the
+    /// next one may start with a needle drop.
+    fn roll_tape(&mut self) {
+        let sr = self.sr;
+        let r = &mut self.tape_rng;
+        let age = r.f32();
+        let wow_hz = r.range(0.5, 1.0);
+        let flutter_hz = r.range(6.0, 12.0);
+        let lp_hz = if r.chance(0.5) { 10_000.0 } else { 13_000.0 };
+        let bump_hz = r.range(60.0, 100.0);
+        let bump_db = r.range(1.5, 3.0);
+        let emphasis = r.range(4.0, 6.0);
+        let groove_drop = r.range(0.0, INNER_GROOVE_HZ);
+        let stop_roll = r.f32();
+        let stop_s = r.range(0.6, 1.2);
+        let needle = r.chance(NEEDLE);
+        let scratches = r.below(3);
+        let scratch_at = [r.f32(), r.f32()];
+        let wobble_hz = r.range(0.1, 0.3);
+        let wobble_db = r.range(0.5, 1.5);
+        let pops_hz = r.range(3.0, 8.0);
+
+        let lerp = |(a, b): (f32, f32)| a + (b - a) * age;
+        self.wow.wow_hz = wow_hz;
+        self.wow.wow_depth_ms = lerp(WOW_MS);
+        self.wow.drift_depth_ms = lerp(WOW_DRIFT_MS);
+        self.wow.flutter_hz = flutter_hz;
+        self.wow.flutter_depth_ms = lerp(FLUTTER_MS);
+        self.track.tape_drive = lerp(TAPE_DRIVE);
+        self.tape.drive = self.track.tape_drive;
+        self.tape.set(sr, emphasis, bump_db, bump_hz, lp_hz);
+        self.track.groove_drop_hz = groove_drop;
+        self.wear.on = age > WORN;
+        self.wear.wobble_hz = wobble_hz;
+        self.wear.wobble_db = wobble_db;
+        self.vinyl.pops_hz = pops_hz;
+        for (i, slot) in self.vinyl.scratches.iter_mut().enumerate() {
+            *slot = (i < scratches).then_some(scratch_at[i]);
+        }
+        let beat_tape = form::FORMS[self.track.song.form].name == "beat tape";
+        let share = if beat_tape { TAPE_STOP.0 } else { TAPE_STOP.1 };
+        self.track.tape_stop_s = (stop_roll < share).then_some(stop_s);
+        // After a tape stop the next track starts on a needle drop, and
+        // so do some others.
+        if self.tape_stop.is_stopping() || needle {
+            self.vinyl.needle();
+        }
+        if self.tape_stop.is_stopping() {
+            self.tape_stop.reset();
+        }
     }
 
     /// This track's glue, crush and bloom, from the glue stream (always the
@@ -1947,18 +2048,22 @@ impl Engine {
         let keys = [music[0] * duck + lead[0], music[1] * duck + lead[1]];
         let rev = self.reverb.process(keys);
         let send = self.params.reverb;
-        let keys = [
-            drive(keys[0] + rev[0] * send, MUSIC_DRIVE),
-            drive(keys[1] + rev[1] * send, MUSIC_DRIVE),
-        ];
+        // The tape chain (M4) in place of a plain soft clip.
+        let keys = self
+            .tape
+            .process([keys[0] + rev[0] * send, keys[1] + rev[1] * send]);
         let keys = self.wow.process(self.sr, keys);
 
         // Bass: ducked, a little warmth. Drums: sampler crunch, then tape
         // driven hardest. Both wait for the wow line's delay.
         let bass = bass.map(|x| drive(x * duck * BASS_GAIN, BASS_DRIVE));
+        // Overtones of the bass for small speakers.
+        let h = self.bass_harm.process(0.5 * (bass[0] + bass[1]));
+        let bass = [bass[0] + h, bass[1] + h];
+        // Drums: a one-sided clip, the sampler crunch, then tape.
         let drums = self
             .crunch
-            .process(self.sr, drums)
+            .process(self.sr, drums.map(|x| one_sided(x, DRUM_CLIP)))
             .map(|x| drive(x * DRUM_GAIN, DRUM_DRIVE));
         let drums = self.drum_lpf.process(drums);
         // Parallel crush, blended under the dry drums.
@@ -1988,6 +2093,9 @@ impl Engine {
             stems.music[0] + stems.drums[0],
             stems.music[1] + stems.drums[1],
         ];
+        // Worn tape, then the tape stop (the noise bed below carries on).
+        mix = self.wear.process(self.sr, mix);
+        mix = self.tape_stop.process(self.sr, mix);
         mix = self.lpf.process(mix);
         // The fade follows its target over about 50 ms (updates come every
         // 256 samples).
@@ -1998,7 +2106,7 @@ impl Engine {
         // the fade), under a low-pass of their own at the track's ceiling
         // (the master filter's open value), so the noise stops where the
         // music does. A share of the bed blooms with each drum hit.
-        let vin = self.vinyl.process(self.sr);
+        let vin = self.vinyl.process(self.sr, self.wow.rotation());
         let amb = self.ambience.process(self.sr);
         let rise = (self.bloom_env / self.bloom_mean.max(1e-6)).min(3.0);
         let bloom = 1.0 - self.params.bloom + self.params.bloom * rise;
@@ -2025,7 +2133,13 @@ impl Engine {
 
     fn update_filter(&mut self) {
         let sec = *self.section();
-        let open = self.track.lpf_hz;
+        // The inner groove: the ceiling falls and the drive rises over the
+        // track.
+        let progress = (self.bar as f32 / self.track.song.bars.max(1) as f32).min(1.0);
+        // At most 15% of the ceiling, so dark tracks don't go dull.
+        let drop = self.track.groove_drop_hz.min(0.15 * self.track.lpf_hz);
+        let open = self.track.lpf_hz - drop * progress;
+        self.tape.drive = self.track.tape_drive * (1.0 + INNER_GROOVE_DRIVE * progress);
         let closed = (open * 0.3).clamp(700.0_f32.min(open), open);
         let into =
             (self.bar.saturating_sub(sec.start)) as f32 + self.step as f32 / STEPS_PER_BAR as f32;
@@ -2148,6 +2262,11 @@ impl Engine {
         }
         self.mark = Mark::None;
         self.walk = None;
+        if self.bar == self.last_bar() && !self.tape_stop.is_stopping() {
+            if let Some(s) = self.track.tape_stop_s {
+                self.tape_stop.stop(self.sr, s);
+            }
+        }
         let sec = *self.section();
         // The last bar of a section (not of the track) marks the boundary:
         // with a fill, a one-beat drop or a filter dip.
