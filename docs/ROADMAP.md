@@ -95,7 +95,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [ ] C6 texture layers and chops: a 3-bar or 5-beat layer, ostinato cells, stutters and reverse swells
 
 **Variety:**
-- [x] V1 pools and memory (V1 PR): re-weighted instrument pools, a no-repeat memory, per-track sound draws (replaces "a longer no-repeat memory" below)
+- [x] V1 pools and memory (#54): re-weighted instrument pools, a no-repeat memory, per-track sound draws (replaces "a longer no-repeat memory" below)
 - [ ] V2 a session with a shape: a drifting state, an energy arc, related keys between tracks (replaces "session-level style drift" below)
 
 **Instruments and samples:**
