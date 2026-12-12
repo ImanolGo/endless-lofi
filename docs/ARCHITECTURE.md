@@ -35,8 +35,9 @@
 │ COMPOSERS   harmony: the loop's chords (progression library, B       │
 │             progression, harmonic rhythm, tritone subs, approach     │
 │             chords into sections) (→ ML)                             │
-│             hook: a motif through a phrase form, written once to     │
-│             fixed pitches · counter-melody: answers in its rests     │
+│             hook: a motif through a phrase form, written to fixed    │
+│             pitches, with up to 3 variants planned per 4-bar pass    │
+│             · counter-melody: answers in its rests                   │
 │             bass (patterns, walk-ups) · drums (a two-bar groove,     │
 │             fixed per track, and fills)                              │
 │      │                                                               │
@@ -61,7 +62,7 @@ Composing happens inside the audio callback, one 16th step at a time (each track
 
 | Level | Length | What changes |
 |---|---|---|
-| Note | ms | drums and bass: a fixed offset per instrument per track (`drums::Feel`) with ±2 ms jitter; keys and melody (since PLAN2 P1, `Performance` in `engine.rs`, from its own random stream): swing on odd 16ths (the hook 0.8 of it), ±1.5–2.5 ms of white jitter, and a pink-noise drift shared by the band (0.6 shared, 0.4 own, 6–10 ms and ±0.04 velocity per track; the bass half that); chords voiced with the top note 1.25–1.35× louder and 15–25 ms early, the lowest 1.1× (anticipating on one downbeat in ten), inner voices spread ±5–10 ms, rolled 10–25 ms per note at phrase starts and after rests; muted guitar alternating down- and up-strokes; the hook shaped by its phrase (a ±0.08 velocity arch peaking at 60%, the last note softer and 30–40 ms late, louder when higher or outside the chord, a breath before leaps over a fourth) and laid back 15–35 ms on the beat. Tempo drifts ±1.5% over a track and slows to 85–90% over the outro's last two bars. Everything is scheduled 30 ms behind its step so parts can sit ahead of it |
+| Note | ms | drums and bass: a fixed offset per instrument per track (`drums::Feel`) with ±2 ms jitter; keys and melody (since PLAN2 P1, `Performance` in `engine.rs`, from its own random stream): swing on odd 16ths (the hook 0.8 of it), ±1.5–2.5 ms of white jitter, and a pink-noise drift shared by the band (0.6 shared, 0.4 own, 6–10 ms and ±0.04 velocity per track; the bass half that); chords voiced with the top note 1.25–1.35× louder and 15–25 ms early, the lowest 1.1× (anticipating on one downbeat in ten), inner voices spread ±5–10 ms, rolled 10–25 ms per note at phrase starts and after rests; muted guitar alternating down- and up-strokes; the hook shaped by its phrase (a ±0.08 velocity arch peaking at 60%, the last note softer and 30–40 ms late, louder when higher or outside the chord, a breath before leaps over a fourth) and laid back 15–35 ms on the beat. Since C1 the jitter and each voice's random state come from the performance stream too, so the composition never depends on how many notes play. Tempo drifts ±1.5% over a track and slows to 85–90% over the outro's last two bars. Everything is scheduled 30 ms behind its step so parts can sit ahead of it |
 | Bar | 1 bar | the hook plays its bar of the loop: the motif or a variation of it (sequence, inversion, fragment, new tail, displacement, ornaments, cadence), or a rest where the counter-melody answers. Fixed per track |
 | Loop | 4 or 8 bars | chords, bass line, the two-bar groove and the hook, written once per track; every section starts it afresh |
 | Section | 4–32 bars | layers enter or leave (keys, bass, kick, snare, hats, pad, lead, counter-melody); the hook may play an octave away in the breakdown and closes the return with a variant; the last bar marks the boundary with a fill, a one-beat drop or a filter dip; bass walk-ups into some sections; the B section switches progression and may switch comping, groove and bass pattern |

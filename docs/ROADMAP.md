@@ -87,7 +87,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [ ] P2 articulation: note lengths, bass ghosts and slides, grace notes, scoops, vibrato
 
 **Composition:**
-- [ ] C1 a hook that develops: variation operators, sentence and period forms, one change per pass, note-by-note build and take-down
+- [x] C1 a hook that develops (C1 PR): variation operators, sentence and period forms, one change per pass, note-by-note build and take-down
 - [ ] C2 counter-voices: a counterpoint filter, guide-tone lines, line clichés, a pad top line
 - [ ] C3 forms: six to eight song forms, loop lengths of 4, 6+2 and 8 bars, section devices
 - [ ] C4 harmony colour: neo-soul voicings, side-slips, a reharmonised last pass, royal-road and vamp progressions

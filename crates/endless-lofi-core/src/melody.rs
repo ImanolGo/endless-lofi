@@ -50,6 +50,25 @@ pub enum Dev {
     Ornament,
     /// The opening, then a long note on a chord tone.
     Cadence,
+    // Development operators for later passes of the hook (docs/PLAN2.md
+    // C1): each changes either the pitches or the rhythm, not both.
+    /// Every note a scale step higher: a diatonic sequence.
+    SeqUp,
+    /// Every note a scale step lower.
+    SeqDown,
+    /// Each interval from the first note widened by a step.
+    Expand,
+    /// The first half at half speed (outros, sleep).
+    Augment,
+    /// One upper-neighbour grace note before the longest note.
+    Grace,
+}
+
+impl Dev {
+    /// True if the variation keeps the motif's rhythm.
+    pub fn keeps_rhythm(self) -> bool {
+        matches!(self, Repeat | Invert | SeqUp | SeqDown | Expand)
+    }
 }
 
 /// What the lead does in one bar of a phrase.
@@ -268,8 +287,93 @@ impl Motif {
                 });
                 m.fit_lengths(8);
             }
+            SeqUp | SeqDown => {
+                let d = if dev == SeqUp { 1 } else { -1 };
+                for n in &mut m.notes[..m.len] {
+                    n.degree = (n.degree + d).clamp(-5, 8);
+                }
+            }
+            Expand => {
+                let first = self.notes().first().map_or(0, |n| n.degree);
+                for n in &mut m.notes[..m.len] {
+                    let iv = n.degree - first;
+                    n.degree = (first + iv + iv.signum()).clamp(-5, 8);
+                }
+            }
+            Augment => {
+                m = Motif::EMPTY;
+                for n in self.notes().iter().filter(|n| n.step < 8) {
+                    m.push(Note {
+                        step: n.step * 2,
+                        len: n.len * 2,
+                        ..*n
+                    });
+                }
+                m.fit_lengths(8);
+            }
+            Grace => {
+                // Before the longest note with room for a 16th ahead that leaves
+                // the note before it at least an 8th.
+                let notes = self.notes();
+                let target = (0..notes.len())
+                    .filter(|&i| {
+                        let n = notes[i];
+                        if n.step == 0 {
+                            return false;
+                        }
+                        let Some(prev) = i.checked_sub(1).map(|j| notes[j]) else {
+                            return true;
+                        };
+                        // Shortened, the note before keeps at least an 8th,
+                        // and stays strong (on the beat or 4 steps long) if
+                        // it was, so `realize` gives it the same pitch.
+                        let room = n.step - 1 - prev.step;
+                        let strong = prev.step % 4 == 0 || room >= 4 || prev.len < 4;
+                        room >= 2 && strong
+                    })
+                    .max_by_key(|&i| (notes[i].len, std::cmp::Reverse(i)));
+                if let Some(t) = target {
+                    m = Motif::EMPTY;
+                    for (i, n) in notes.iter().enumerate() {
+                        if i == t {
+                            m.push(Note {
+                                step: n.step - 1,
+                                degree: n.degree + 1,
+                                len: 1,
+                            });
+                        }
+                        m.push(*n);
+                    }
+                    // Only the note before the grace gives up its tail.
+                    for i in 0..m.len {
+                        let end = m
+                            .notes
+                            .get(i + 1)
+                            .filter(|_| i + 1 < m.len)
+                            .map_or(STEPS, |n| n.step);
+                        let room = end - m.notes[i].step;
+                        m.notes[i].len = m.notes[i].len.clamp(1, room.max(1));
+                    }
+                }
+            }
         }
         m
+    }
+
+    /// The direction of each move from note to note (−1, 0 or 1), leaving
+    /// out 16th-note graces and passing notes.
+    pub fn contour(&self) -> ([i8; MAX_NOTES], usize) {
+        let mut out = [0i8; MAX_NOTES];
+        let mut len = 0;
+        let mut last: Option<i8> = None;
+        for n in self.notes().iter().filter(|n| n.len > 1) {
+            if let Some(l) = last {
+                out[len] = (n.degree - l).signum();
+                len += 1;
+            }
+            last = Some(n.degree);
+        }
+        (out, len)
     }
 }
 
@@ -470,6 +574,65 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Every development operator keeps the motif's rhythm or its contour
+    /// (as a prefix, for those that keep only the first half), and stays a
+    /// well-formed bar.
+    #[test]
+    fn operators_keep_the_rhythm_or_the_contour() {
+        let mut rng = Rng::new(11);
+        for _ in 0..300 {
+            let count = 2 + rng.below(3);
+            let m = Motif::generate(&mut rng, count);
+            for dev in [SeqUp, SeqDown, Expand, Augment, Grace, Displace, Fragment] {
+                let v = m.develop(dev, &mut rng);
+                check(&v);
+                let (c0, n0) = m.contour();
+                let (c1, n1) = v.contour();
+                let n = n0.min(n1);
+                let contour = n1 > 0 && c0[..n] == c1[..n];
+                let rhythm = v.rhythm() == m.rhythm();
+                assert!(
+                    rhythm || contour || n1 == 0,
+                    "{dev:?}: {:?} -> {:?}",
+                    m.notes(),
+                    v.notes()
+                );
+                if dev.keeps_rhythm() {
+                    assert_eq!(v.rhythm(), m.rhythm(), "{dev:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn each_operator_does_what_it_says() {
+        let mut m = Motif::EMPTY;
+        for (step, degree, len) in [(0, 0, 4), (4, 2, 2), (8, 1, 4), (12, 4, 4)] {
+            m.push(Note { step, degree, len });
+        }
+        let mut rng = Rng::new(1);
+        let up = m.develop(SeqUp, &mut rng);
+        assert!(up
+            .notes()
+            .iter()
+            .zip(m.notes())
+            .all(|(a, b)| a.degree == b.degree + 1));
+        let wide = m.develop(Expand, &mut rng);
+        let degrees: Vec<i8> = wide.notes().iter().map(|n| n.degree).collect();
+        assert_eq!(degrees, [0, 3, 2, 5]);
+        let slow = m.develop(Augment, &mut rng);
+        let steps: Vec<u8> = slow.notes().iter().map(|n| n.step).collect();
+        assert_eq!(steps, [0, 8]);
+        let grace = m.develop(Grace, &mut rng);
+        assert_eq!(grace.notes().len(), 5);
+        let g = grace.notes().iter().find(|n| n.len == 1).unwrap();
+        assert_eq!(
+            (g.step, g.degree),
+            (7, 2),
+            "a grace from above before the third note"
+        );
     }
 
     #[test]

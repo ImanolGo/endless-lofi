@@ -27,6 +27,17 @@ use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
 const STEPS_PER_BAR: u32 = 16;
 /// Most bars in a loop.
 const MAX_LOOP_BARS: usize = 8;
+/// Developed versions of the hook per track, and most 4-bar passes planned.
+const VARIANTS: usize = 3;
+const MAX_PASSES: usize = 32;
+/// Share of keys-only intros that reveal the hook note by note, and of
+/// returns that double it.
+const REVEAL: f32 = 0.6;
+const DOUBLE: f32 = 0.4;
+/// The doubling's level against the hook: a third or sixth below, an
+/// octave above on another instrument.
+const DOUBLE_BELOW_VEL: f32 = 0.15;
+const DOUBLE_ABOVE_VEL: f32 = 0.25;
 /// The music fades in over the intro from this level (dB), and out over
 /// the outro to `OUTRO_DB`, over the steady noise bed.
 const INTRO_DB: f32 = -8.0;
@@ -61,6 +72,9 @@ const BASS_DRIVE: f32 = 1.4;
 const MUSIC_DRIVE: f32 = 1.0;
 /// Level into the master stage.
 const MASTER: f32 = 0.8;
+/// Seeds the hook-development stream (`Engine::hook_rng`).
+const HOOK_SEED: u64 = 0x40C1_DE7E_0005;
+
 /// Seeds the glue stream (`Engine::glue_rng`) from the engine seed.
 const GLUE_SEED: u64 = 0x6C0E_A11B_0004;
 // The glue (docs/PLAN2.md M3), drawn per track from the glue stream.
@@ -472,6 +486,19 @@ struct Hook {
     form: usize,
     /// Semitones for a section that plays it an octave away.
     octave: i32,
+    /// Developed versions of `lines` (docs/PLAN2.md C1): one operator on
+    /// one bar of the phrase each, and whether it keeps the rhythm.
+    variants: [[Line; MAX_LOOP_BARS]; VARIANTS],
+    variant_ops: [Dev; VARIANTS],
+    variant_count: usize,
+    /// Which version plays on each 4-bar pass of the track: 0 the hook as
+    /// written, `v` the variant `v - 1`.
+    plan: [u8; MAX_PASSES],
+    /// A keys-only intro reveals the hook note by note.
+    reveal: bool,
+    /// The return doubles the hook: 0 not, 1 a third below, 2 a sixth
+    /// below, 3 an octave above on the counter-melody's instrument.
+    double: u8,
 }
 
 impl Hook {
@@ -481,7 +508,58 @@ impl Hook {
         ending: Line::EMPTY,
         form: 0,
         octave: 12,
+        variants: [[Line::EMPTY; MAX_LOOP_BARS]; VARIANTS],
+        variant_ops: [Dev::Repeat; VARIANTS],
+        variant_count: 0,
+        plan: [0; MAX_PASSES],
+        reveal: false,
+        double: 0,
     };
+
+    /// The bar of the hook that pass `pass` plays at loop bar `bar`.
+    fn line(&self, pass: usize, bar: usize) -> &Line {
+        match self.plan[pass.min(MAX_PASSES - 1)] {
+            0 => &self.lines[bar],
+            v => &self.variants[v as usize - 1][bar],
+        }
+    }
+
+    /// Plan the passes over `song`: the hook as written first, in every
+    /// pass of the return and the B section (which changes the harmony),
+    /// and every third or fourth pass; a variant otherwise, the ones that
+    /// change the rhythm at most once in four passes.
+    fn plan_passes(&mut self, song: &Song, rng: &mut Rng) {
+        let passes = (song.bars as usize).div_ceil(4).min(MAX_PASSES);
+        let mut since = 0;
+        let mut gap = 3 + rng.below(2);
+        let mut next = rng.below(VARIANTS);
+        let mut last_rhythm: Option<usize> = None;
+        for p in 0..passes {
+            let part = song.at(p as u32 * 4).part;
+            let plain = p == 0 || matches!(part, Part::Return | Part::B) || since + 1 >= gap;
+            if plain || self.variant_count == 0 {
+                self.plan[p] = 0;
+                since = 0;
+                gap = 3 + rng.below(2);
+                continue;
+            }
+            let rhythm_ok = last_rhythm.map_or(true, |l| p >= l + 4);
+            let mut pick = 0;
+            for k in 0..self.variant_count {
+                let v = (next + k) % self.variant_count;
+                if rhythm_ok || self.variant_ops[v].keeps_rhythm() {
+                    pick = v + 1;
+                    next = v + 1;
+                    break;
+                }
+            }
+            if pick > 0 && !self.variant_ops[pick - 1].keeps_rhythm() {
+                last_rhythm = Some(p);
+            }
+            self.plan[p] = pick as u8;
+            since += 1;
+        }
+    }
 
     fn has_answers(&self) -> bool {
         self.answers.iter().any(|l| !l.is_empty())
@@ -564,6 +642,9 @@ pub struct Engine {
     glue: Glue,
     crush: Glue,
     glue_rng: Rng,
+    /// The hook's development (C1): variants, the plan of passes, reveal
+    /// and doubling.
+    hook_rng: Rng,
     /// The drum bus's envelope, its slow mean, and their coefficients.
     bloom_env: f32,
     bloom_mean: f32,
@@ -692,6 +773,7 @@ impl Engine {
             glue: Glue::new(sample_rate),
             crush: Glue::new(sample_rate),
             glue_rng: Rng::new(seed ^ GLUE_SEED),
+            hook_rng: Rng::new(seed ^ HOOK_SEED),
             bloom_env: 0.0,
             bloom_mean: 0.0,
             bloom_k: [0.0, 0.0],
@@ -1148,6 +1230,7 @@ impl Engine {
             self.perf = Performance::new(seed);
             self.width_rng = Rng::new(seed ^ WIDTH_SEED);
             self.glue_rng = Rng::new(seed ^ GLUE_SEED);
+            self.hook_rng = Rng::new(seed ^ HOOK_SEED);
             self.voice_seed = seed.wrapping_mul(31);
             self.vinyl.reseed(seed ^ 0xABCD);
             self.ambience.reseed(seed ^ 0x7E87_0001);
@@ -1302,7 +1385,7 @@ impl Engine {
 
         // The loop: the hook over its chords, then the form around it.
         let counter = self.rng.chance(p.counter);
-        let hook = self.write_hook(&harmony[0], key.rem_euclid(12), counter);
+        let mut hook = self.write_hook(&harmony[0], key.rem_euclid(12), counter);
         let seconds = self.rng.range(TRACK_SECONDS.0, TRACK_SECONDS.1);
         let target = (seconds * bpm / 240.0) as u32;
         let song = Song::plan(
@@ -1312,6 +1395,7 @@ impl Engine {
             target,
             hook.has_answers(),
         );
+        hook.plan_passes(&song, &mut self.hook_rng);
         let keep = [drums_a, drums_b].map(|g| self.roll_groove(g));
         let mut restab = 0u8;
         for bar in 0..MAX_LOOP_BARS {
@@ -1619,6 +1703,63 @@ impl Engine {
             .max()
             .unwrap_or(72);
         hook.octave = if top + 12 <= 91 { 12 } else { -12 };
+
+        // Variants: one operator on one bar of the phrase, realized over the
+        // same chords; one that leaps or spreads too far is dropped.
+        let ops: &[Dev] = if self.mood == Mood::Sleep {
+            &[
+                Dev::SeqUp,
+                Dev::SeqDown,
+                Dev::Expand,
+                Dev::Augment,
+                Dev::Grace,
+            ]
+        } else {
+            &[
+                Dev::SeqUp,
+                Dev::SeqDown,
+                Dev::Expand,
+                Dev::Grace,
+                Dev::Displace,
+                Dev::Fragment,
+            ]
+        };
+        let mut playing = [0usize; 4];
+        let mut count = 0;
+        for i in (0..4).filter(|&i| calls[i].is_some()) {
+            playing[count] = i;
+            count += 1;
+        }
+        let playing = &playing[..count];
+        for _ in 0..4 * VARIANTS {
+            if hook.variant_count == VARIANTS || playing.is_empty() {
+                break;
+            }
+            let op = *self.hook_rng.pick(ops);
+            let j = *self.hook_rng.pick(playing);
+            let n = hook.variant_count;
+            if hook.variant_ops[..n].contains(&op) {
+                continue;
+            }
+            let mut varied = calls;
+            varied[j] = calls[j].map(|m| m.develop(op, &mut self.hook_rng));
+            let lines = hook_lines(h, key, &varied, scale, home);
+            let ok = (0..loop_bars).filter(|i| i % 4 == j).all(|i| {
+                let changed = lines[i].notes() != hook.lines[i].notes();
+                changed && singable(&lines[i]) && near(&lines[i], &hook.lines[i])
+            });
+            if ok {
+                hook.variants[n] = lines;
+                hook.variant_ops[n] = op;
+                hook.variant_count += 1;
+            }
+        }
+        hook.reveal = self.hook_rng.chance(REVEAL);
+        hook.double = if self.hook_rng.chance(DOUBLE) {
+            1 + self.hook_rng.below(3) as u8
+        } else {
+            0
+        };
         hook
     }
 
@@ -1909,7 +2050,7 @@ impl Engine {
             self.chords(s, layers, swing_delay);
         }
         if !is_transition_bar {
-            if layers.has(Layers::LEAD) {
+            if layers.has(Layers::LEAD) || self.revealing() {
                 self.melody(s, swing_delay);
             }
             if layers.has(Layers::COUNTER) {
@@ -2078,10 +2219,10 @@ impl Engine {
         vel: f32,
         vel_var: f32,
     ) -> (i64, f32) {
-        let jitter = self.rng.bipolar() * jitter_ms;
+        let jitter = self.perf.rng.bipolar() * jitter_ms;
         let ms = LOOKAHEAD_MS + offset_ms + jitter;
         let d = (grid as f32 + ms * 0.001 * self.sr).max(0.0) as i64;
-        let v = (vel + self.rng.bipolar() * vel_var).clamp(0.05, 1.0);
+        let v = (vel + self.perf.rng.bipolar() * vel_var).clamp(0.05, 1.0);
         (d, v)
     }
 
@@ -2106,8 +2247,10 @@ impl Engine {
             Kind::from_patch(&patch, &mut Rng::new(seed))
         } else {
             // Drawn even when a sample plays the note, so the random
-            // stream, and with it the music, is the same either way.
-            Kind::from_patch(&patch, &mut self.rng)
+            // stream is the same either way; from the performance stream
+            // (C1), so the composition doesn't depend on how many notes
+            // play.
+            Kind::from_patch(&patch, &mut self.perf.rng)
         };
         let bus = match role {
             Role::Keys => Bus::Keys,
@@ -2611,21 +2754,38 @@ impl Engine {
         self.play(Role::Counter, note as f32, v, d, step_s * len as f32, pan);
     }
 
-    /// The hook, as written: the same pitches on every pass of the loop. The
-    /// return ends on its closing variant, and some sections play it an
-    /// octave away.
+    /// True in a keys-only intro that reveals the hook.
+    fn revealing(&self) -> bool {
+        let sec = self.section();
+        sec.part == Part::Intro && self.track.hook.reveal && !sec.layers.has(Layers::LEAD)
+    }
+
+    /// The hook: the version planned for this 4-bar pass (as written, or a
+    /// variant). The return ends on its closing variant, and some sections
+    /// play it an octave away. A revealing intro adds one note every two
+    /// bars, strongest first; a breakdown with the hook takes them away
+    /// the same way.
     fn melody(&mut self, s: u32, swing: f64) {
         let sec = *self.section();
         let hook = &self.track.hook;
         let line = if sec.part == Part::Return && self.bar + 1 == sec.end() {
             hook.ending
         } else {
-            hook.lines[self.loop_bar()]
+            *hook.line((self.bar / 4) as usize, self.loop_bar())
         };
         let shift = if sec.hook_octave { hook.octave } else { 0 };
         let Some((note, len)) = line.at(s) else {
             return;
         };
+        let into = (self.bar - sec.start) as usize / 2;
+        let allowed = match sec.part {
+            Part::Intro if self.revealing() => into + 1,
+            Part::Breakdown => line.notes().len().saturating_sub(into).max(1),
+            _ => usize::MAX,
+        };
+        if metric_rank(&line, s as u8) >= allowed {
+            return;
+        }
         let note = note + shift;
         let step_s = 15.0 / self.track.bpm;
         // Slightly legato, with a small accent on the beat.
@@ -2644,6 +2804,40 @@ impl Engine {
         self.note_log.push((Role::Lead, self.bar, s, note));
         let pan = self.track.lead_pan;
         self.play(Role::Lead, note as f32, v, d, gate, pan);
+        if sec.part == Part::Return && self.track.hook.double != 0 {
+            self.double_hook(note, v, d, gate, sec.layers);
+        }
+    }
+
+    /// The return's doubling of the hook note `note`: a third or a sixth
+    /// below on the lead, or an octave above on the counter-melody's
+    /// instrument when the counter isn't playing.
+    fn double_hook(&mut self, note: i32, vel: f32, delay: i64, gate: f32, layers: Layers) {
+        let pan = self.track.lead_pan;
+        let chord = self.current_chord();
+        let scale = PROGRESSIONS[self.track.harmony[0].progression].scale;
+        let sc = theory::chord_scale(chord, scale);
+        let key = self.track.key;
+        let below = |steps| {
+            theory::scale_walk(
+                theory::snap_to_scale(note, key, sc.pcs()),
+                key,
+                sc.pcs(),
+                steps,
+            )
+        };
+        match self.track.hook.double {
+            1 | 2 => {
+                let n = below(if self.track.hook.double == 1 { -2 } else { -5 });
+                let v = (vel - DOUBLE_BELOW_VEL).max(0.05);
+                self.play(Role::Lead, n as f32, v, delay, gate, pan);
+            }
+            _ if !layers.has(Layers::COUNTER) && note + 12 <= 96 => {
+                let v = (vel - DOUBLE_ABOVE_VEL).max(0.05);
+                self.play(Role::Counter, (note + 12) as f32, v, delay, gate, -pan);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -2653,6 +2847,82 @@ impl Engine {
 fn keys_pan(note: i32, i: usize, n: usize) -> f32 {
     let spread = (i as f32 / n as f32 - 0.5) * KEYS_SPREAD;
     spread * ((note - 43) as f32 / 12.0).clamp(0.0, 1.0)
+}
+
+/// The hook's lines for the phrase's bar motifs `calls` (`None` rests),
+/// realized over the loop `h` as `write_hook` does: each bar from the
+/// anchor of the bar before it, back home every four bars.
+fn hook_lines(
+    h: &Harmony,
+    key: i32,
+    calls: &[Option<Motif>; 4],
+    scale: &[i32],
+    home: i32,
+) -> [Line; MAX_LOOP_BARS] {
+    let mut lines = [Line::EMPTY; MAX_LOOP_BARS];
+    let mut anchor = home;
+    for (i, line) in lines.iter_mut().enumerate().take(h.bars() as usize) {
+        if i % 4 == 0 {
+            anchor = home;
+        }
+        if let Some(m) = calls[i % 4] {
+            let chords = [h.chord(2 * i), h.chord(2 * i + 1)];
+            anchor = melody::anchor(key, chords[0], anchor, 67, 81);
+            *line = melody::realize(&m, key, chords, scale, anchor, 65, 86);
+        }
+    }
+    lines
+}
+
+/// A bar of hook the rules allow (docs/RESEARCH2.md section 3): within a
+/// ninth, and no leap over a sixth.
+fn singable(line: &Line) -> bool {
+    let notes = line.notes();
+    let hi = notes.iter().map(|n| n.1).max().unwrap_or(0);
+    let lo = notes.iter().map(|n| n.1).min().unwrap_or(0);
+    hi - lo <= 14 && notes.windows(2).all(|w| (w[1].1 - w[0].1).abs() <= 9)
+}
+
+/// True if the variant `v` of the bar `orig` keeps its notes (graces left
+/// out) within a fourth of the ones they stand for, in order: no octave
+/// jumps from `realize` fitting the bar into range.
+fn near(v: &Line, orig: &Line) -> bool {
+    let main = |l: &Line| -> [i32; MAX_NOTES_PER_BAR] {
+        let mut out = [i32::MIN; MAX_NOTES_PER_BAR];
+        for (o, n) in out.iter_mut().zip(l.notes().iter().filter(|n| n.2 > 1)) {
+            *o = n.1;
+        }
+        out
+    };
+    main(v)
+        .iter()
+        .zip(main(orig).iter())
+        .filter(|(a, b)| **a != i32::MIN && **b != i32::MIN)
+        .all(|(a, b)| (a - b).abs() <= 5)
+}
+
+const MAX_NOTES_PER_BAR: usize = melody::MAX_NOTES;
+
+/// How strong a 16th step of the bar is: the downbeat, then beat 3, the
+/// other beats, the 8ths, the 16ths.
+fn metric_weight(step: u8) -> u8 {
+    match step {
+        0 => 4,
+        8 => 3,
+        s if s % 4 == 0 => 2,
+        s if s % 2 == 0 => 1,
+        _ => 0,
+    }
+}
+
+/// The rank of the note at `step` in `line` by metric weight (0 the
+/// strongest; longer first on a tie, then earlier).
+fn metric_rank(line: &Line, step: u8) -> usize {
+    let key = |n: &(u8, i32, u8)| (metric_weight(n.0), n.2, std::cmp::Reverse(n.0));
+    let Some(me) = line.notes().iter().find(|n| n.0 == step) else {
+        return usize::MAX;
+    };
+    line.notes().iter().filter(|n| key(n) > key(me)).count()
 }
 
 /// Most redraws when a choice repeats one the memory holds.
@@ -3017,6 +3287,77 @@ mod tests {
             .sum::<f32>()
             / n as f32;
         assert!(mean_ms.abs() < 0.5, "{mean_ms}");
+    }
+
+    /// The hook develops (C1): across a track at least three versions play,
+    /// each variant keeps the hook's rhythm or its contour, the return and
+    /// the B section play it as written, and at most one pass in four
+    /// changes its rhythm.
+    #[test]
+    fn the_hook_develops_and_comes_back() {
+        let contour = |l: &Line| -> Vec<i32> {
+            let n: Vec<i32> = l.notes().iter().filter(|n| n.2 > 1).map(|n| n.1).collect();
+            n.windows(2).map(|w| (w[1] - w[0]).signum()).collect()
+        };
+        // Onsets from the first, so a displaced rhythm is still the rhythm.
+        let onsets = |l: &Line| -> Vec<u8> {
+            let first = l.notes().first().map_or(0, |n| n.0);
+            l.notes().iter().map(|n| n.0 - first).collect()
+        };
+        let (mut long, mut developed) = (0, 0);
+        for mood in Mood::ALL {
+            for seed in 1..30 {
+                let e = Engine::new(11_025.0, seed, mood);
+                let hook = &e.track.hook;
+                let song = &e.track.song;
+                let passes = (song.bars as usize).div_ceil(4).min(MAX_PASSES);
+                for v in 0..hook.variant_count {
+                    for (a, b) in hook.lines.iter().zip(&hook.variants[v]) {
+                        let (ca, cb) = (contour(a), contour(b));
+                        let n = ca.len().min(cb.len());
+                        let (oa, mut ob) = (onsets(a), onsets(b));
+                        if hook.variant_ops[v] == Dev::Augment {
+                            // The same rhythm at half speed.
+                            ob.iter_mut().for_each(|o| *o /= 2);
+                        }
+                        let m = oa.len().min(ob.len());
+                        assert!(
+                            oa[..m] == ob[..m] || ca[..n] == cb[..n],
+                            "{seed} {mood:?} {:?}: {:?} -> {:?}",
+                            hook.variant_ops[v],
+                            a.notes(),
+                            b.notes()
+                        );
+                    }
+                }
+                assert_eq!(hook.plan[0], 0);
+                for p in 0..passes {
+                    if matches!(song.at(p as u32 * 4).part, Part::Return | Part::B) {
+                        assert_eq!(hook.plan[p], 0, "{seed} {mood:?} pass {p}");
+                    }
+                }
+                let changes: Vec<usize> = (0..passes)
+                    .filter(|&p| {
+                        let v = hook.plan[p] as usize;
+                        v > 0 && !hook.variant_ops[v - 1].keeps_rhythm()
+                    })
+                    .collect();
+                assert!(changes.windows(2).all(|w| w[1] >= w[0] + 4), "{changes:?}");
+                if passes >= 8 {
+                    long += 1;
+                    let mut seen: Vec<u8> = hook.plan[..passes].to_vec();
+                    seen.sort_unstable();
+                    seen.dedup();
+                    if seen.len() >= 3 {
+                        developed += 1;
+                    }
+                }
+            }
+        }
+        assert!(
+            developed * 10 >= long * 8,
+            "{developed} of {long} tracks develop"
+        );
     }
 
     #[test]
@@ -3494,37 +3835,44 @@ mod tests {
             .collect()
     }
 
+    /// Every bar of the hook and return sections plays the version of the
+    /// hook planned for its pass (C1), and the return plays it as written.
     #[test]
-    fn the_hook_repeats_as_written() {
+    fn the_hook_plays_its_planned_versions() {
         let mut checked = 0;
         for mood in [Mood::Focus, Mood::Work, Mood::Energize, Mood::Relax] {
             for seed in 1..4 {
                 let first = Engine::new(8_000.0, seed, mood);
                 let song = first.track.song;
+                let hook = first.track.hook;
                 let loop_bars = first.track.harmony[0].bars();
                 let e = first_track(mood, seed);
                 for sec in song.sections() {
-                    if !matches!(sec.part, Part::Hook | Part::Return) || sec.bars < 8 {
+                    if !matches!(sec.part, Part::Hook | Part::Return) {
                         continue;
                     }
-                    // Bars 1–4 and 5–8 of the section (or 1–8 and 9–16 of
-                    // an 8-bar loop) play the same pitches, the closing bar
-                    // of the return aside.
-                    let passes = sec.bars / loop_bars;
-                    for pass in 1..passes {
-                        for i in 0..loop_bars {
-                            let a = sec.start + i;
-                            let b = sec.start + pass * loop_bars + i;
-                            if sec.part == Part::Return && b + 1 == sec.end() {
-                                continue;
-                            }
-                            assert_eq!(
-                                lead_bar(&e, Role::Lead, a),
-                                lead_bar(&e, Role::Lead, b),
-                                "{mood:?} seed {seed}: bar {a} vs {b}"
-                            );
-                            checked += 1;
+                    let shift = if sec.hook_octave { hook.octave } else { 0 };
+                    for b in sec.start..sec.end() {
+                        if sec.part == Part::Return && b + 1 == sec.end() {
+                            continue;
                         }
+                        let lb = ((b - sec.start) % loop_bars) as usize;
+                        let line = if sec.part == Part::Return {
+                            hook.lines[lb]
+                        } else {
+                            *hook.line((b / 4) as usize, lb)
+                        };
+                        let want: Vec<(u32, i32)> = line
+                            .notes()
+                            .iter()
+                            .map(|n| (n.0 as u32, n.1 + shift))
+                            .collect();
+                        assert_eq!(
+                            lead_bar(&e, Role::Lead, b),
+                            want,
+                            "{mood:?} seed {seed}: bar {b} of {sec:?}"
+                        );
+                        checked += 1;
                     }
                     let notes: usize = (sec.start..sec.end())
                         .map(|b| lead_bar(&e, Role::Lead, b).len())
@@ -3534,6 +3882,42 @@ mod tests {
             }
         }
         assert!(checked > 50, "{checked}");
+    }
+
+    /// A keys-only intro that reveals the hook plays one of its notes in
+    /// the first two bars, two in the next two, the strongest first.
+    #[test]
+    fn a_revealing_intro_adds_a_note_every_two_bars() {
+        let mut seen = 0;
+        for seed in 1..60 {
+            let first = Engine::new(8_000.0, seed, Mood::Focus);
+            let (song, hook) = (first.track.song, first.track.hook);
+            let intro = song.sections()[0];
+            if intro.part != Part::Intro || intro.layers.has(Layers::LEAD) || !hook.reveal {
+                continue;
+            }
+            // Only the intro of the first track (the next track's bars
+            // count from 0 again).
+            let mut e = Engine::new(8_000.0, seed, Mood::Focus);
+            let mut buf = vec![0.0; 256];
+            while e.bar < intro.end().min(4) && e.status().track == 1 {
+                e.render(&mut buf);
+            }
+            for b in intro.start..intro.end().min(4) {
+                let played = lead_bar(&e, Role::Lead, b);
+                let line = *hook.line(0, b as usize % first.track.harmony[0].bars() as usize);
+                let allowed = (b - intro.start) as usize / 2 + 1;
+                assert!(
+                    played.len() <= allowed.min(line.notes().len()),
+                    "{seed} bar {b}: {played:?}"
+                );
+                for (step, _) in &played {
+                    assert!(metric_rank(&line, *step as u8) < allowed);
+                }
+            }
+            seen += 1;
+        }
+        assert!(seen >= 3, "{seen}");
     }
 
     #[test]
