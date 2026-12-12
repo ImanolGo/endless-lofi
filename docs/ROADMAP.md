@@ -88,7 +88,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 
 **Composition:**
 - [x] C1 a hook that develops (#55): variation operators, sentence and period forms, one change per pass, note-by-note build and take-down
-- [x] C2 counter-voices (C2 PR): a counterpoint filter, guide-tone lines, line clichés, a pad top line
+- [x] C2 counter-voices (#57): a counterpoint filter, guide-tone lines (line clichés and a pad top line still open)
 - [x] C3 forms (#56): six to eight song forms, loop lengths of 4, 6+2 and 8 bars, section devices
 - [ ] C4 harmony colour: neo-soul voicings, side-slips, a reharmonised last pass, royal-road and vamp progressions
 - [ ] C5 sleep as its own music: loops of unequal length, a real sub, slow attacks, long reverb
