@@ -10,7 +10,7 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
 | sleep | 55–65 | 0.50–0.55 | 4.5–6.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.4 dB, work −4.7, energize −6.0, relax −2.9, sleep −5.3 (with the sampled drum kits loaded; lower since the glue in M3). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.1 dB, work −4.6, energize −5.6, relax −2.4, sleep −0.3 (with the sampled drum kits loaded; recalibrated after each sound step, last for C5). See docs/SOUND.md and `cargo xtask loudness`.
 
 Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
 
@@ -68,7 +68,7 @@ Each track also picks an ensemble from the mood's instrument pools (`keys`, `lea
 | work | e-piano, vibraphone, organ, muted guitar, nylon | e-piano, nylon, vibraphone, flute, bells, harp | warm, string | round, pluck, sub |
 | energize | e-piano, organ, muted guitar, nylon, vibraphone | nylon, bells, vibraphone, flute, e-piano | warm, string | pluck, round |
 | relax | e-piano, vibraphone, nylon, harp | flute, vibraphone, nylon, e-piano, harp | warm, string | sub, round, pluck |
-| sleep | e-piano, vibraphone, harp, nylon | vibraphone, flute, harp, bells, e-piano | warm, string | sub, round |
+| sleep | e-piano, vibraphone, harp, nylon | vibraphone, flute, harp, bells, e-piano | warm, string | sub (synthesized) |
 
 **No-repeat memory** (`Memory` in `engine.rs`, fixed-size rings): a draw that repeats a recent one is drawn again from the same stream (up to 8 times). It remembers the progression over 8 tracks, the hook's rhythm over 6, the groove over 4, the lead instrument and the key over 2, and the keys and counter instruments over 1, each holding at most half of the mood's pool so there is always something left to draw. The (progression, groove, lead) triple is kept for 30 tracks: if the redraws fail, the first lead in the pool that makes a new triple plays.
 
@@ -107,6 +107,17 @@ The intro is 4 bars (keys or the hook alone, filtered, fading in over the noise 
 - **Brightness is a mood control.** A darker master low-pass is calmer.
 - **Predictability is calming.** Sleep changes chords every 2 bars and has no transients. Energize changes sections more audibly.
 - **Sleep must never surprise.** No drums, no sudden events, and gradual loudness changes. The sleep timer (`Command::SleepTimer`) fades the session out.
+
+## Sleep's own music (PLAN2 C5)
+
+Sleep is not a slow beat track. The hook, counter-melody, comping and bass line give way to loops of unequal length, after Eno's *Music for Airports* (`MoodParams::loops`, from the loops stream; `Engine::roll_loops`).
+
+- **Loop voices:** five to seven, each a phrase of one to four notes, two to six beats long and one to three beats apart. The notes come from one set per track: the key's pentatonic or its ninth chord, major or minor with the progression's scale, between C4 and A5 (lower notes would widen the plate's tail below 250 Hz).
+- **Loop lengths:** each voice repeats on its own length, drawn from 17, 19, 23, 29, 31, 37 and 41 beats. No two lengths share a factor, so the whole does not repeat within a track.
+- **Instruments and placement:** the voices take turns on the keys, lead and counter instruments. They sit evenly across ±0.6, at velocities 0.22–0.3, with low notes drawn toward the centre, and every note fades in over 50–400 ms.
+- **Sections:** voices enter one by one through the intro, half of them drop out in a breakdown, and they leave through the outro.
+- **Under the loops:** the pad keeps its slow chords (two bars each) with the long tail of M5. The bass is a synthesized sine sub an octave under the root, 35–60 Hz, held for the chord and faded in over 0.5 s.
+- **Not done:** the vowel and frozen pads, which wait for I2.
 
 ## Evidence (short)
 

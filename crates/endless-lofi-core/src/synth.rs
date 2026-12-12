@@ -716,6 +716,8 @@ pub struct Voice {
     vib_hz: f32,
     vib_delay_s: f32,
     detune_cents: f32,
+    /// A slow fade in over this many samples (0 = none, C5).
+    attack: f32,
 }
 
 /// How long vibrato takes to reach its depth once it starts (s).
@@ -760,6 +762,22 @@ impl Voice {
             vib_hz: 0.0,
             vib_delay_s: 0.0,
             detune_cents: 0.0,
+            attack: 0.0,
+        }
+    }
+
+    /// Fade the note in over `seconds`, whatever its instrument (C5).
+    pub fn set_attack(&mut self, sr: f32, seconds: f32) {
+        self.attack = seconds * sr;
+    }
+
+    /// The fade-in's gain at sample `t` of the note.
+    fn fade_in(&self, t: i64) -> f32 {
+        if self.attack > 0.0 {
+            let x = (t as f32 / self.attack).min(1.0);
+            x * x * (3.0 - 2.0 * x)
+        } else {
+            1.0
         }
     }
 
@@ -876,8 +894,8 @@ impl Voice {
         } else {
             1.0
         };
+        let out = s * env * self.vel * self.gain * self.fade_in(self.t);
         self.t += 1;
-        let out = s * env * self.vel * self.gain;
         self.tone(out, sr)
     }
 
@@ -1216,7 +1234,8 @@ impl Voice {
             self.done = true;
             return 0.0;
         }
-        let out = out * self.gain;
+        // `t` has already moved past this sample.
+        let out = out * self.gain * self.fade_in(self.t - 1);
         self.tone(out, sr)
     }
 }

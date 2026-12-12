@@ -121,6 +121,26 @@ const ROOM_MS: [f32; 4] = [7.1, 9.7, 11.3, 13.9];
 const ROOM_RT60: f32 = 0.3;
 const ROOM_WET: f32 = 0.3;
 
+/// Seeds the loops stream (`Engine::loop_rng`, C5).
+const LOOP_SEED: u64 = 0x100B_5EED_0009;
+/// Sleep's loops (after Eno's *Music for Airports*): five to seven voices,
+/// each a phrase of one to four notes, on loop lengths in beats that share
+/// no factor, so the whole never repeats within a track.
+const LOOP_BEATS: [u32; 7] = [17, 19, 23, 29, 31, 37, 41];
+const LOOP_VOICES: (usize, usize) = (5, 7);
+/// From C4: lower notes feed the plate's wide tail below 250 Hz.
+const LOOP_REGISTER: (i32, i32) = (60, 81);
+/// Each voice's level, a little apart, and its notes' slow fade-in (s).
+const LOOP_VEL: (f32, f32) = (0.22, 0.3);
+const LOOP_ATTACK_S: (f32, f32) = (0.05, 0.4);
+/// The sub under the loops: a sine an octave under the root, 35 to 60 Hz
+/// (MIDI 26 to 34), faded in.
+const SUB_RANGE: (i32, i32) = (26, 34);
+const SUB_VEL: f32 = 0.3;
+const SUB_ATTACK_S: f32 = 0.5;
+/// The most notes in a loop voice's phrase.
+const LOOP_NOTES: usize = 4;
+
 /// Seeds the second-voice stream (`Engine::voice_rng`, C2).
 const VOICE_SEED: u64 = 0x5EC0_4D00_0006;
 /// Share of tracks with a counter-melody whose second voice is a
@@ -461,6 +481,9 @@ struct Track {
     tape_drive: f32,
     groove_drop_hz: f32,
     tape_stop_s: Option<f32>,
+    /// Sleep's loop voices (C5), the first `loop_count` of them.
+    loops: [LoopVoice; LOOP_VOICES.1],
+    loop_count: usize,
 }
 
 /// How the band plays this track (`PERF_SEED`'s stream): fixed per track
@@ -632,6 +655,43 @@ struct Hook {
     tenth_bar: Option<u32>,
 }
 
+/// One of sleep's loop voices (C5): its phrase, `(beat in the loop, midi
+/// note, length in beats)`, repeating every `beats` beats from `offset`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct LoopVoice {
+    beats: u32,
+    offset: u32,
+    notes: [(u32, i32, u32); LOOP_NOTES],
+    len: usize,
+    role: Role,
+    vel: f32,
+    attack_s: f32,
+    pan: f32,
+}
+
+impl LoopVoice {
+    const SILENT: LoopVoice = LoopVoice {
+        beats: 17,
+        offset: 0,
+        notes: [(0, 60, 1); LOOP_NOTES],
+        len: 0,
+        role: Role::Keys,
+        vel: 0.0,
+        attack_s: 0.1,
+        pan: 0.0,
+    };
+
+    fn notes(&self) -> &[(u32, i32, u32)] {
+        &self.notes[..self.len]
+    }
+
+    /// The note starting at track beat `beat`, if any.
+    fn at(&self, beat: u32) -> Option<(i32, u32)> {
+        let pos = (beat + self.offset) % self.beats;
+        self.notes().iter().find(|n| n.0 == pos).map(|n| (n.1, n.2))
+    }
+}
+
 /// The source of a track's second voice (docs/PLAN2.md C2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Second {
@@ -789,6 +849,7 @@ pub struct Engine {
     /// and doubling.
     hook_rng: Rng,
     voice_rng: Rng,
+    loop_rng: Rng,
     /// Tape and vinyl (M4).
     tape: Tape,
     wear: Wear,
@@ -917,6 +978,8 @@ impl Engine {
                 tape_drive: 1.0,
                 groove_drop_hz: 0.0,
                 tape_stop_s: None,
+                loops: [LoopVoice::SILENT; LOOP_VOICES.1],
+                loop_count: 0,
             },
             track_count: 0,
             memory: Memory::default(),
@@ -943,6 +1006,7 @@ impl Engine {
             glue_rng: Rng::new(seed ^ GLUE_SEED),
             hook_rng: Rng::new(seed ^ HOOK_SEED),
             voice_rng: Rng::new(seed ^ VOICE_SEED),
+            loop_rng: Rng::new(seed ^ LOOP_SEED),
             tape: Tape::new(sample_rate),
             wear: Wear::new(seed ^ TAPE_SEED ^ 0x3A),
             bass_harm: BassHarmonics::new(sample_rate),
@@ -1430,6 +1494,7 @@ impl Engine {
             self.hook_rng = Rng::new(seed ^ HOOK_SEED);
             self.voice_rng = Rng::new(seed ^ VOICE_SEED);
             self.space_rng = Rng::new(seed ^ SPACE_SEED);
+            self.loop_rng = Rng::new(seed ^ LOOP_SEED);
             self.tape_rng = Rng::new(seed ^ TAPE_SEED);
             self.wear.reseed(seed ^ TAPE_SEED ^ 0x3A);
             self.voice_seed = seed.wrapping_mul(31);
@@ -1676,6 +1741,8 @@ impl Engine {
             tape_drive: 1.0,
             groove_drop_hz: 0.0,
             tape_stop_s: None,
+            loops: [LoopVoice::SILENT; LOOP_VOICES.1],
+            loop_count: 0,
         };
         // Kept so the main stream doesn't move; the wow comes from the tape
         // stream since M4 (`roll_tape`).
@@ -1733,6 +1800,7 @@ impl Engine {
         self.roll_glue();
         self.roll_tape();
         self.roll_space();
+        self.roll_loops();
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
@@ -1791,6 +1859,89 @@ impl Engine {
         self.keys_pan.depth = if tremolo { trem_depth } else { 0.0 };
         self.azimuth.max_us = if mono { 0.0 } else { az_us };
         self.azimuth.rate_hz = az_hz;
+    }
+
+    /// Sleep's loops for this track, from the loops stream (drawn for every
+    /// mood, so the stream doesn't depend on the mood): five to seven
+    /// voices on distinct loop lengths, each a short phrase from one set,
+    /// the key's pentatonic or its ninth chord (major or minor with the
+    /// progression's scale), spread across the stereo field.
+    fn roll_loops(&mut self) {
+        let key = self.track.key;
+        let scale = PROGRESSIONS[self.track.harmony[0].progression].scale;
+        let minor = scale.contains(&3);
+        let r = &mut self.loop_rng;
+        let pentatonic = r.chance(0.5);
+        let set: [i32; 5] = match (pentatonic, minor) {
+            (true, false) => [0, 2, 4, 7, 9],
+            (true, true) => [0, 3, 5, 7, 10],
+            (false, false) => [0, 4, 7, 11, 14],
+            (false, true) => [0, 3, 7, 10, 14],
+        };
+        // The set's notes in the register, low to high.
+        let mut pool = [0i32; 16];
+        let mut n = 0;
+        for oct in -1..3 {
+            for &iv in &set {
+                let m = key + 48 + 12 * oct + iv;
+                if (LOOP_REGISTER.0..=LOOP_REGISTER.1).contains(&m) && n < pool.len() {
+                    pool[n] = m;
+                    n += 1;
+                }
+            }
+        }
+        pool[..n].sort_unstable();
+        let count = LOOP_VOICES.0 + r.below(LOOP_VOICES.1 - LOOP_VOICES.0 + 1);
+        // Loop lengths: a shuffle of the primes, the first `count`.
+        let mut beats = LOOP_BEATS;
+        for i in (1..beats.len()).rev() {
+            beats.swap(i, r.below(i + 1));
+        }
+        let roles = [Role::Keys, Role::Lead, Role::Counter];
+        let mut loops = [LoopVoice::SILENT; LOOP_VOICES.1];
+        for (i, v) in loops.iter_mut().enumerate() {
+            // Always the same draws per voice.
+            let k = [1usize, 2, 2, 3, 3, 4][r.below(6)];
+            let start = r.below(n);
+            let mut steps = [0i32; LOOP_NOTES];
+            let mut gaps = [0u32; LOOP_NOTES];
+            let mut lens = [0u32; LOOP_NOTES];
+            for j in 0..LOOP_NOTES {
+                steps[j] = [-1, 1, -2, 2][r.below(4)];
+                gaps[j] = 1 + r.below(3) as u32;
+                lens[j] = 2 + r.below(5) as u32;
+            }
+            let offset = r.below(LOOP_BEATS[6] as usize) as u32;
+            let vel = r.range(LOOP_VEL.0, LOOP_VEL.1);
+            let attack = r.range(LOOP_ATTACK_S.0, LOOP_ATTACK_S.1);
+            // Spread evenly across ±0.6 over the voices that play.
+            let pan = ((i as f32 + 0.5) / count as f32 - 0.5) * 1.2;
+            if i >= count {
+                continue;
+            }
+            let mut idx = start as i32;
+            let mut beat = 0;
+            let mut notes = [(0u32, 0i32, 1u32); LOOP_NOTES];
+            for j in 0..k {
+                if j > 0 {
+                    idx = (idx + steps[j]).clamp(0, n as i32 - 1);
+                    beat += gaps[j];
+                }
+                notes[j] = (beat, pool[idx as usize], lens[j]);
+            }
+            *v = LoopVoice {
+                beats: beats[i],
+                offset: offset % beats[i],
+                notes,
+                len: k,
+                role: roles[i % roles.len()],
+                vel,
+                attack_s: attack,
+                pan,
+            };
+        }
+        self.track.loops = loops;
+        self.track.loop_count = count;
     }
 
     /// This track's space, from the space stream (always the same draws):
@@ -2436,7 +2587,9 @@ impl Engine {
             }
             self.chords(s, layers, swing_delay);
         }
-        if !is_transition_bar {
+        if !is_transition_bar && self.params.loops {
+            self.loops(s);
+        } else if !is_transition_bar {
             if layers.has(Layers::LEAD) || self.revealing() {
                 self.melody(s, swing_delay);
             }
@@ -2890,6 +3043,27 @@ impl Engine {
         let beat = 60.0 / self.track.bpm;
         let step_s = beat / 4.0;
         let chord_start = self.chord_starts(s);
+        // Under sleep's loops: a sine an octave under the root, held for the
+        // chord and faded in (C5).
+        if self.params.loops {
+            if chord_start {
+                let (_, slots) = self.span_at(self.slot());
+                let len = (slots as f32 * 8.0 * step_s).min(32.0 * step_s);
+                let mut n = bassline::root(key, chord);
+                while n > SUB_RANGE.1 {
+                    n -= 12;
+                }
+                while n < SUB_RANGE.0 {
+                    n += 12;
+                }
+                let (d, v) = self.bass_time(SUB_VEL);
+                self.play(Role::Bass, n as f32, v, d, len, 0.0);
+                if let Some(voice) = self.voices.last_mut() {
+                    voice.set_attack(self.sr, SUB_ATTACK_S);
+                }
+            }
+            return;
+        }
         // One bar in eight the bass follows the hook's long notes a tenth
         // below (C2).
         if !transition
@@ -3063,7 +3237,8 @@ impl Engine {
                 self.play(Role::Pad, n as f32, vel, 0, pad_gate, 0.0);
             }
         }
-        if !layers.has(Layers::KEYS) {
+        // Sleep's loops take the keys' place (C5).
+        if !layers.has(Layers::KEYS) || self.params.loops {
             return;
         }
 
@@ -3387,6 +3562,41 @@ impl Engine {
         }
         if sec.part == Part::Return && self.track.hook.double != 0 {
             self.double_hook(note, v, d, gate, sec.layers);
+        }
+    }
+
+    /// Sleep's loops (C5): on each beat, every active voice whose phrase
+    /// has a note there plays it, faded in. Voices enter one by one through
+    /// the intro, half drop out in a breakdown, and they leave through the
+    /// outro.
+    fn loops(&mut self, s: u32) {
+        if s % 4 != 0 {
+            return;
+        }
+        let sec = *self.section();
+        let into = (self.bar - sec.start) as usize;
+        let n = self.track.loop_count;
+        let active = match sec.part {
+            Part::Intro => (2 + into / 2).min(n),
+            Part::Breakdown => n.div_ceil(2),
+            Part::Outro => n.saturating_sub(into / 2).max(1),
+            _ => n,
+        };
+        let beat = self.bar * 4 + s / 4;
+        let beat_s = 60.0 / self.track.bpm;
+        for i in 0..active {
+            let v = self.track.loops[i];
+            if let Some((note, len)) = v.at(beat) {
+                let (d, vel) = self.played(v.role, 0.0, 0.0, v.vel, 10.0);
+                // Low notes drawn to the centre, so the lows stay mono.
+                let pan = v.pan * ((note - 55) as f32 / 12.0).clamp(0.0, 1.0);
+                self.play(v.role, note as f32, vel, d, len as f32 * beat_s, pan);
+                if let Some(voice) = self.voices.last_mut() {
+                    voice.set_attack(self.sr, v.attack_s);
+                }
+                #[cfg(test)]
+                self.note_log.push((v.role, self.bar, s, note));
+            }
         }
     }
 
@@ -4026,6 +4236,54 @@ mod tests {
             developed * 10 >= long * 8,
             "{developed} of {long} tracks develop"
         );
+    }
+
+    /// Sleep's loops (C5): five to seven voices on loop lengths that share
+    /// no factor, phrases of one to four notes in the register, levels
+    /// close together; and every note sleep plays above the bass and pad
+    /// is one of them.
+    #[test]
+    fn sleep_plays_loops_of_unequal_length() {
+        fn gcd(a: u32, b: u32) -> u32 {
+            if b == 0 {
+                a
+            } else {
+                gcd(b, a % b)
+            }
+        }
+        for seed in 1..20 {
+            let e = Engine::new(8_000.0, seed, Mood::Sleep);
+            let t = &e.track;
+            assert!((LOOP_VOICES.0..=LOOP_VOICES.1).contains(&t.loop_count));
+            let voices = &t.loops[..t.loop_count];
+            for (i, a) in voices.iter().enumerate() {
+                assert!((1..=LOOP_NOTES).contains(&a.len));
+                assert!((LOOP_VEL.0..=LOOP_VEL.1).contains(&a.vel));
+                for &(beat, note, len) in a.notes() {
+                    assert!(beat < a.beats && len >= 2);
+                    assert!(
+                        (LOOP_REGISTER.0..=LOOP_REGISTER.1).contains(&note),
+                        "{note}"
+                    );
+                }
+                for b in &voices[i + 1..] {
+                    assert_eq!(gcd(a.beats, b.beats), 1, "{} {}", a.beats, b.beats);
+                }
+            }
+            if seed > 5 {
+                continue;
+            }
+            let e = first_track(Mood::Sleep, seed);
+            let loop_notes: Vec<i32> = voices
+                .iter()
+                .flat_map(|v| v.notes().iter().map(|n| n.1))
+                .collect();
+            assert!(!e.note_log.is_empty());
+            for &(_, _, s, note) in &e.note_log {
+                assert_eq!(s % 4, 0);
+                assert!(loop_notes.contains(&note), "{seed}: {note}");
+            }
+        }
     }
 
     /// A guide-tone line (C2) passes the counterpoint filter against the
