@@ -78,8 +78,8 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 | `src/song.rs` | Song form: a track's sections (intro, groove, hook, B, breakdown, return, outro), their layers and lengths |
 | `src/mood.rs` | `Mood` enum and the per-mood parameter ranges (keep in sync with `docs/MOODS.md`) |
 | `src/theory.rs` | Chord qualities, progression library (tagged by mood), scales, chord scales |
-| `src/voicing.rs` | Chord voicings: styles (close, drop 2, rootless, shell, spread), voice leading, registers |
-| `src/harmony.rs` | Harmony: the chords of a track's loop per half bar (harmonic rhythm, tritone subs), and approach chords into sections |
+| `src/voicing.rs` | Chord voicings: styles (close, drop 2, rootless, shell, spread, colour), voice leading, registers |
+| `src/harmony.rs` | Harmony: the chords of a track's loop per half bar (harmonic rhythm, tritone subs, side-slips, planing), and approach chords into sections |
 | `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: e-piano (3 FM pairs), FM vibraphone and bells, organ, Karplus-Strong plucks (pick position, body), flute, polyBLEP pads, basses, an 808-style drum kit (kick, snare, hats) varied per track, rimshot, shaker |
 | `src/control.rs` | `Command`: every control a UI has (play, pause, mood, textures, skip, seed, sleep timer, volume), applied with `Engine::apply`; `Words`: a command as five numbers, for shells across a language boundary |
 | `src/fx.rs` | Filters, saturation (`drive`), chorus, stereo tremolo (`AutoPan`), azimuth drift, sidechain ducker, glue (parallel peak compressor), lookahead limiter, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |

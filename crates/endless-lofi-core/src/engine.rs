@@ -150,6 +150,9 @@ const POP_VEL: f32 = 0.68;
 const POP_STEPS: f32 = 1.5;
 /// Seeds the frozen pad's stream (`Engine::freeze_rng`, I2).
 const FREEZE_SEED: u64 = 0xF2EE_2E00_000A;
+/// Seeds the harmony colour stream (`Engine::colour_rng`, C4): side-slips,
+/// planing, last-bar events and the last pass's reharmonised chord.
+const COLOUR_SEED: u64 = 0xC0_10C4_000C;
 /// The frozen pad's level under the chords, times the mood's pad level.
 const FREEZE_LEVEL: f32 = 0.5;
 /// Its partials stop here (Hz): a dark cloud.
@@ -467,6 +470,12 @@ struct Track {
     bass: [usize; 2],
     /// How the bass leads into chord changes.
     approach: Approach,
+    /// Harmony colour (C4): per 4-bar pass, the chord of its last half
+    /// bar when that pass ends on a last-bar event (a backdoor ♭VII9 or a
+    /// borrowed iv into the tonic); and the one chord the last full pass
+    /// reharmonises, as (first half bar, half bars, chord).
+    events: [Option<theory::Chord>; MAX_PASSES],
+    pass_reharm: Option<(usize, usize, theory::Chord)>,
     /// Per-instrument timing and velocity shape of drums and bass.
     feel: Feel,
     /// Drums: the 808 voices, or a sampled kit. `kit_pick` chooses among
@@ -883,6 +892,7 @@ pub struct Engine {
     loop_rng: Rng,
     freeze_rng: Rng,
     bass_rng: Rng,
+    colour_rng: Rng,
     /// This track's bass plan (B2) and the bar it is playing.
     bass_lock: Lock,
     bass_riff: Option<[u8; 32]>,
@@ -1003,6 +1013,8 @@ impl Engine {
                 voicing: Style::Close,
                 bass: [0; 2],
                 approach: Approach::Below,
+                events: [None; MAX_PASSES],
+                pass_reharm: None,
                 feel: Feel::STRAIGHT,
                 use_808: true,
                 kit_pick: 0,
@@ -1054,6 +1066,7 @@ impl Engine {
             loop_rng: Rng::new(seed ^ LOOP_SEED),
             freeze_rng: Rng::new(seed ^ FREEZE_SEED),
             bass_rng: Rng::new(seed ^ BASS_SEED),
+            colour_rng: Rng::new(seed ^ COLOUR_SEED),
             bass_lock: Lock::Pattern,
             bass_riff: None,
             bass_bar: [b'.'; 16],
@@ -1498,8 +1511,9 @@ impl Engine {
         (current != a && current != target).then_some(a)
     }
 
-    /// The chord in half bar `h` of the track.
-    fn chord_at(&self, h: usize) -> theory::Chord {
+    /// The chord in half bar `h` of the loop as planned, with the approach
+    /// chords but none of the per-pass colour.
+    fn planned_chord_at(&self, h: usize) -> theory::Chord {
         if let Some(a) = self.approach_at(h) {
             return a;
         }
@@ -1507,16 +1521,43 @@ impl Engine {
         hm.chord(h - sec.start as usize * 2)
     }
 
+    /// The last-bar event in half bar `h`, if its pass has one there.
+    fn event_at(&self, h: usize) -> Option<theory::Chord> {
+        if h % 2 == 0 || (h / 2) % 4 != 3 {
+            return None;
+        }
+        *self.track.events.get(h / 8)?
+    }
+
+    /// A chord that sounds for one half bar of its own: an approach chord
+    /// or a last-bar event.
+    fn single_at(&self, h: usize) -> Option<theory::Chord> {
+        self.approach_at(h).or_else(|| self.event_at(h))
+    }
+
+    /// The chord in half bar `h` of the track.
+    fn chord_at(&self, h: usize) -> theory::Chord {
+        if let Some(c) = self.single_at(h) {
+            return c;
+        }
+        if let Some((start, len, c)) = self.track.pass_reharm {
+            if (start..start + len).contains(&h) {
+                return c;
+            }
+        }
+        self.planned_chord_at(h)
+    }
+
     /// True if a chord starts in half bar `h` of the track.
     fn onset_at(&self, h: usize) -> bool {
         let (hm, sec) = self.harmony_of((h / 2) as u32);
-        hm.is_onset(h - sec.start as usize * 2) || self.approach_at(h).is_some()
+        hm.is_onset(h - sec.start as usize * 2) || self.single_at(h).is_some()
     }
 
     /// First half bar and length (half bars) of the chord sounding in half
     /// bar `h`. Chords end with their section.
     fn span_at(&self, h: usize) -> (usize, usize) {
-        if self.approach_at(h).is_some() {
+        if self.single_at(h).is_some() {
             return (h, 1);
         }
         let (hm, sec) = self.harmony_of((h / 2) as u32);
@@ -1524,7 +1565,7 @@ impl Engine {
         let (start, len) = hm.span(h - base);
         let start = start + base;
         let mut end = (start + len).min(sec.end() as usize * 2);
-        if self.approach_at(end - 1).is_some() {
+        if self.single_at(end - 1).is_some() {
             end -= 1;
         }
         (start, end - start)
@@ -1558,6 +1599,7 @@ impl Engine {
             self.loop_rng = Rng::new(seed ^ LOOP_SEED);
             self.freeze_rng = Rng::new(seed ^ FREEZE_SEED);
             self.bass_rng = Rng::new(seed ^ BASS_SEED);
+            self.colour_rng = Rng::new(seed ^ COLOUR_SEED);
             self.tape_rng = Rng::new(seed ^ TAPE_SEED);
             self.wear.reseed(seed ^ TAPE_SEED ^ 0x3A);
             self.voice_seed = seed.wrapping_mul(31);
@@ -1591,8 +1633,11 @@ impl Engine {
         let reharm = Reharm {
             tritone: self.rng.chance(p.reharm),
             approach: self.rng.chance(p.reharm),
+            slip: p.slip,
+            planing: self.colour_rng.chance(p.planing),
         };
-        let harmony = [prog, prog_b].map(|q| Harmony::plan(&mut self.rng, q, rate, reharm));
+        let harmony = [prog, prog_b]
+            .map(|q| Harmony::plan(&mut self.rng, q, rate, reharm, &mut self.colour_rng));
 
         // Key: usually move by a fourth or fifth, sometimes jump.
         let mut key = if self.track_count == 0 || self.rng.chance(0.25) {
@@ -1784,6 +1829,8 @@ impl Engine {
             voicing,
             bass: [bass_a, bass_b],
             approach,
+            events: [None; MAX_PASSES],
+            pass_reharm: None,
             feel: Feel::STRAIGHT,
             use_808: true,
             kit_pick: 0,
@@ -1866,6 +1913,7 @@ impl Engine {
         self.roll_loops();
         self.roll_freeze();
         self.roll_bass();
+        self.roll_colour();
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
@@ -2020,6 +2068,128 @@ impl Engine {
     /// This track's space, from the space stream (always the same draws):
     /// the plate's pre-delay and damping, how far its return ducks, the
     /// pad tail, and the tape echo.
+    /// This track's harmony colour per pass (C4), from the colour stream
+    /// (always the same draws): the last-bar events, and the chord its last
+    /// full pass reharmonises. Each is kept only where the hook's notes fit
+    /// the new chord, and the reharmonised pass is one that plays the hook
+    /// as written, never a variant.
+    fn roll_colour(&mut self) {
+        let p = self.params;
+        let passes = (self.track.song.bars as usize).div_ceil(4).min(MAX_PASSES);
+        let mut events = [None; MAX_PASSES];
+        for (pass, slot) in events.iter_mut().enumerate() {
+            let on = self.colour_rng.chance(p.last_bar);
+            let backdoor = self.colour_rng.chance(0.5);
+            if !on || pass >= passes {
+                continue;
+            }
+            let h = pass * 8 + 7;
+            let bar = (h / 2) as u32;
+            // The loop's last bar, leading into the tonic within the track.
+            let (hm, sec) = self.harmony_of(bar);
+            let at_loop_end = (bar - sec.start + 1) % hm.bars() == 0;
+            if !at_loop_end || bar + 1 >= self.last_bar() || self.approach_at(h).is_some() {
+                continue;
+            }
+            let next = self.planned_chord_at(h + 1);
+            if next.root != 0 || !next.quality.is_major() {
+                continue;
+            }
+            let chord = if backdoor {
+                theory::Chord {
+                    root: 10,
+                    quality: theory::Quality::Dom9,
+                }
+            } else {
+                theory::Chord {
+                    root: 5,
+                    quality: theory::Quality::Min7,
+                }
+            };
+            if self.planned_chord_at(h) != chord && self.hook_fits(h, 1, chord) {
+                *slot = Some(chord);
+            }
+        }
+        self.track.events = events;
+
+        // The last full pass: the last one before the outro, if it plays
+        // the hook as written.
+        let on = self.colour_rng.chance(p.pass_reharm);
+        let first = self.colour_rng.below(8);
+        self.track.pass_reharm = None;
+        let last = (0..passes).rev().find(|&q| {
+            let bar = q as u32 * 4;
+            bar + 4 <= self.track.song.bars && self.track.song.at(bar).part != Part::Outro
+        });
+        let Some(pass) = last.filter(|&q| on && self.track.hook.plan[q] == 0) else {
+            return;
+        };
+        for k in 0..8 {
+            let h = pass * 8 + (first + k) % 8;
+            let (start, len) = self.span_at(h);
+            if start != h || start + len > pass * 8 + 8 || self.single_at(h).is_some() {
+                continue;
+            }
+            let c = self.planned_chord_at(h);
+            let next = self.planned_chord_at(start + len);
+            // A dominant into its tonic: the tritone substitute. A major IV:
+            // the minor iv, borrowed from the parallel minor.
+            let sub = if c.quality.is_dominant() && (c.root + 5) % 12 == next.root {
+                theory::Chord {
+                    root: (c.root + 6) % 12,
+                    quality: theory::Quality::Dom9,
+                }
+            } else if c.root == 5 && c.quality.is_major() {
+                theory::Chord {
+                    root: 5,
+                    quality: theory::Quality::Min7,
+                }
+            } else {
+                continue;
+            };
+            if self.hook_fits(start, len, sub) {
+                self.track.pass_reharm = Some((start, len, sub));
+                events[pass] = None;
+                self.track.events = events;
+                return;
+            }
+        }
+    }
+
+    /// True if the hook's notes sounding in half bars `h..h + len` all fit
+    /// `chord`: in its chord scale and not a half step above a chord tone.
+    fn hook_fits(&self, h: usize, len: usize, chord: theory::Chord) -> bool {
+        let key = self.track.key;
+        let scale = PROGRESSIONS[self.harmony_of((h / 2) as u32).0.progression].scale;
+        let sc = theory::chord_scale(chord, scale);
+        let tone = |pc: i32| {
+            chord
+                .quality
+                .intervals()
+                .iter()
+                .any(|&iv| (chord.root + iv).rem_euclid(12) == pc)
+        };
+        let half = STEPS_PER_BAR as usize / 2;
+        for slot in h..h + len {
+            let bar = (slot / 2) as u32;
+            let (hm, sec) = self.harmony_of(bar);
+            let loop_bar = ((bar - sec.start) % hm.bars()) as usize;
+            let line = self.track.hook.line(slot / 8, loop_bar);
+            let from = (slot % 2) * half;
+            for &(step, note, steps) in line.notes() {
+                let (a, b) = (step as usize, step as usize + steps as usize);
+                if b <= from || a >= from + half {
+                    continue;
+                }
+                let pc = (note - key).rem_euclid(12);
+                if !sc.pcs().contains(&pc) || (!tone(pc) && tone((pc + 11) % 12)) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
     /// This track's bass plan (B2), from the bass stream: locked to the
     /// kick, filling its gaps, or the pattern; and on some of the pattern
     /// tracks a riff for the A sections.
@@ -2905,16 +3075,26 @@ impl Engine {
         self.track.drums[usize::from(self.section().is_b())]
     }
 
-    /// A progression tagged for the mood `bit`, chosen uniformly.
+    /// A progression tagged for the mood `bit`, weighted by how much the
+    /// mood leans to its mode (`theory::mode_weight`, C4).
     fn pick_progression(&mut self, bit: u8) -> usize {
-        let n = PROGRESSIONS.iter().filter(|p| p.moods & bit != 0).count();
-        let k = self.rng.below(n);
-        PROGRESSIONS
-            .iter()
-            .enumerate()
-            .filter(|(_, p)| p.moods & bit != 0)
-            .nth(k)
-            .map_or(0, |(i, _)| i)
+        let tagged = || {
+            PROGRESSIONS
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| p.moods & bit != 0)
+        };
+        let total: f32 = tagged().map(|(_, p)| theory::mode_weight(bit, p)).sum();
+        let mut x = self.rng.f32() * total;
+        let mut last = 0;
+        for (i, p) in tagged() {
+            x -= theory::mode_weight(bit, p);
+            last = i;
+            if x < 0.0 {
+                return i;
+            }
+        }
+        last
     }
 
     /// Delay (samples) and velocity of a pitched note: its swing, and
@@ -4127,6 +4307,7 @@ fn level_instruments(bank: &mut SampleBank, first: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::theory::Quality;
 
     #[test]
     fn renders_finite_audio_for_every_mood() {
@@ -4510,6 +4691,68 @@ mod tests {
     /// The bass plan (B2): a kick-locked bass plays only with the kick (or
     /// on chord changes, walk-ups, fills and ghosts); a gap-filling one
     /// never lands next to a kick; riffs repeat; walking bars change.
+    #[test]
+    fn harmony_colour_resolves_and_fits_the_hook() {
+        let (mut events, mut reharms, mut slips) = (0, 0, 0);
+        for seed in 1..80 {
+            let e = Engine::new(8_000.0, seed, Mood::Focus);
+            let t = &e.track;
+            for (pass, ev) in t.events.iter().enumerate() {
+                let Some(c) = *ev else { continue };
+                events += 1;
+                let h = pass * 8 + 7;
+                // bVII9 or iv, in the last half bar of a loop, into I.
+                assert!(
+                    (c.root, c.quality) == (10, Quality::Dom9)
+                        || (c.root, c.quality) == (5, Quality::Min7),
+                    "{c:?}"
+                );
+                assert_eq!(e.chord_at(h), c);
+                assert!(e.onset_at(h) && e.span_at(h) == (h, 1));
+                let next = e.chord_at(h + 1);
+                assert!(next.root == 0 && next.quality.is_major(), "{next:?}");
+                assert!(e.hook_fits(h, 1, c));
+            }
+            if let Some((start, len, c)) = t.pass_reharm {
+                reharms += 1;
+                let pass = start / 8;
+                assert_eq!(t.hook.plan[pass], 0, "{seed}: not on a hook variant");
+                assert_ne!(t.song.at(start as u32 / 2).part, Part::Outro);
+                assert!(t.events[pass].is_none());
+                assert_eq!(e.chord_at(start), c);
+                assert_ne!(e.planned_chord_at(start), c);
+                assert!(e.hook_fits(start, len, c));
+                // No later pass but the outro.
+                let later = (pass as u32 + 1) * 4;
+                assert!(later >= t.song.bars || t.song.at(later).part == Part::Outro);
+            }
+            // Side-slips: a half-bar chord a half step off the next one.
+            let h = &t.harmony[0];
+            for slot in 0..h.slots {
+                let next = h.chord((slot + 1) % h.slots);
+                let c = h.chord(slot);
+                let d = (c.root - next.root).rem_euclid(12);
+                if h.is_onset(slot)
+                    && h.span(slot).1 == 1
+                    && (d == 1 || d == 11)
+                    && c.quality == next.quality
+                {
+                    slips += 1;
+                }
+            }
+        }
+        assert!(
+            events > 5 && reharms > 5 && slips > 5,
+            "{events} {reharms} {slips}"
+        );
+        // Sleep stays plain.
+        for seed in 1..20 {
+            let e = Engine::new(8_000.0, seed, Mood::Sleep);
+            assert!(e.track.events.iter().all(Option::is_none));
+            assert!(e.track.pass_reharm.is_none());
+        }
+    }
+
     #[test]
     fn bass_lines_follow_their_plan() {
         let mut seen = [false; 3];

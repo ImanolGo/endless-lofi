@@ -102,9 +102,19 @@ impl Mood {
                 crunch: (0.3, 0.7),
                 level_db: -2.2,
                 reharm: 0.3,
+                slip: 0.15,
+                planing: 0.15,
+                last_bar: 0.25,
+                pass_reharm: 0.5,
                 walk_ups: 0.5,
                 comping: &[0, 1, 3, 4, 6],
-                voicings: &[Style::Rootless, Style::Drop2, Style::Close, Style::Shell],
+                voicings: &[
+                    Style::Rootless,
+                    Style::Drop2,
+                    Style::Close,
+                    Style::Shell,
+                    Style::Colour,
+                ],
                 counter: 0.5,
                 keys: &[
                     Inst::EPiano,
@@ -185,9 +195,13 @@ impl Mood {
                 crunch: (0.2, 0.6),
                 level_db: -3.5,
                 reharm: 0.4,
+                slip: 0.15,
+                planing: 0.15,
+                last_bar: 0.25,
+                pass_reharm: 0.5,
                 walk_ups: 0.6,
                 comping: &[1, 2, 3, 5, 7],
-                voicings: &[Style::Rootless, Style::Drop2, Style::Close],
+                voicings: &[Style::Rootless, Style::Drop2, Style::Close, Style::Colour],
                 counter: 0.6,
                 keys: &[
                     Inst::EPiano,
@@ -268,6 +282,10 @@ impl Mood {
                 crunch: (0.1, 0.5),
                 level_db: -3.5,
                 reharm: 0.35,
+                slip: 0.1,
+                planing: 0.1,
+                last_bar: 0.2,
+                pass_reharm: 0.4,
                 walk_ups: 0.5,
                 comping: &[1, 2, 5, 7],
                 voicings: &[Style::Close, Style::Drop2, Style::Shell],
@@ -344,9 +362,13 @@ impl Mood {
                 crunch: (0.4, 0.8),
                 level_db: -1.2,
                 reharm: 0.3,
+                slip: 0.15,
+                planing: 0.2,
+                last_bar: 0.25,
+                pass_reharm: 0.5,
                 walk_ups: 0.4,
                 comping: &[0, 3, 4, 6],
-                voicings: &[Style::Spread, Style::Rootless, Style::Drop2],
+                voicings: &[Style::Spread, Style::Rootless, Style::Drop2, Style::Colour],
                 counter: 0.6,
                 keys: &[Inst::EPiano, Inst::Vibes, Inst::Nylon, Inst::Harp],
                 leads: &[
@@ -410,6 +432,10 @@ impl Mood {
                 crunch: (0.0, 0.0),
                 level_db: 0.9,
                 reharm: 0.0,
+                slip: 0.0,
+                planing: 0.0,
+                last_bar: 0.0,
+                pass_reharm: 0.0,
                 walk_ups: 0.2,
                 comping: &[0, 4, 6],
                 voicings: &[Style::Spread, Style::Close],
@@ -532,6 +558,16 @@ pub struct MoodParams {
     /// substitutes for dominants, and an approach chord into each section.
     /// Progressions come from `theory::PROGRESSIONS`, by their mood tags.
     pub reharm: f32,
+    /// Harmony colour (docs/PLAN2.md C4): the share of chord changes
+    /// side-slipped into (`harmony::Reharm::slip`), the share of tracks
+    /// whose loop planes into its first chord, the chance per 4-bar pass
+    /// of a last-bar event (a backdoor ♭VII9 or a borrowed iv before the
+    /// tonic), and the share of tracks that reharmonise one chord on their
+    /// last full pass.
+    pub slip: f32,
+    pub planing: f32,
+    pub last_bar: f32,
+    pub pass_reharm: f32,
     /// Chance (0..1) that the bass walks up into a new section.
     pub walk_ups: f32,
     /// Indices into `arrange::COMPS`: how the keys may accompany.

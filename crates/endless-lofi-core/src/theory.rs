@@ -20,11 +20,15 @@ pub enum Quality {
     Sus9,
     /// Diminished 7th, as a passing chord.
     Dim7,
+    /// Plain major and minor triads, for sleep's simplest loops.
+    Maj,
+    Min,
 }
 
 impl Quality {
-    pub const ALL: [Quality; 13] = [
-        Maj7, Maj9, Maj69, Min7, Min9, Min11, Min7b5, Dom7, Dom9, Dom13, Dom7b9, Sus9, Dim7,
+    pub const ALL: [Quality; 15] = [
+        Maj7, Maj9, Maj69, Min7, Min9, Min11, Min7b5, Dom7, Dom9, Dom13, Dom7b9, Sus9, Dim7, Maj,
+        Min,
     ];
 
     pub fn intervals(self) -> &'static [i32] {
@@ -42,12 +46,19 @@ impl Quality {
             Dom7b9 => &[0, 4, 7, 10, 13],
             Sus9 => &[0, 5, 7, 10, 14],
             Dim7 => &[0, 3, 6, 9],
+            Maj => &[0, 4, 7],
+            Min => &[0, 3, 7],
         }
     }
 
     /// A dominant-function chord (major third and minor seventh).
     pub fn is_dominant(self) -> bool {
         matches!(self, Dom7 | Dom9 | Dom13 | Dom7b9)
+    }
+
+    /// A major-third chord without a minor seventh: a tonic or a IV.
+    pub fn is_major(self) -> bool {
+        matches!(self, Maj7 | Maj9 | Maj69 | Maj)
     }
 }
 
@@ -144,7 +155,7 @@ pub const PROGRESSIONS: &[Progression] = &[
         "IV-iii-ii-I",
         &[c(5, Maj7), c(4, Min7), c(2, Min9), c(0, Maj9)],
         MAJOR,
-        F | WK | E,
+        F | WK | E | S,
     ),
     p(
         "vi-IV-I-V",
@@ -205,7 +216,7 @@ pub const PROGRESSIONS: &[Progression] = &[
         "IV-ii/vi-V/vi-vi",
         &[c(5, Maj9), h(11, Min7b5), h(4, Dom7b9), w(9, Min9)],
         MAJOR,
-        F | WK | R,
+        F | WK | R | S,
     ),
     p(
         "ii-V-I + turnaround",
@@ -225,7 +236,7 @@ pub const PROGRESSIONS: &[Progression] = &[
         "IV-ivm-iii-vi",
         &[c(5, Maj7), c(5, Min7), c(4, Min7), c(9, Min9)],
         MAJOR,
-        F | WK | R,
+        F | WK | R | S,
     ),
     p(
         "I-iii-IV-ivm",
@@ -268,7 +279,7 @@ pub const PROGRESSIONS: &[Progression] = &[
         "i-bIII-iv-v",
         &[c(0, Min9), c(3, Maj7), c(5, Min9), c(7, Min7)],
         AEOLIAN,
-        F | E | R,
+        F | E | R | S,
     ),
     p(
         "minor ii-V-i",
@@ -334,7 +345,171 @@ pub const PROGRESSIONS: &[Progression] = &[
         AEOLIAN,
         F | E,
     ),
+    // Round 2 (docs/PLAN2.md C4): the royal road and its III7 variant,
+    // tonic-avoiding loops, a two-chord vamp with a quicker turnaround in
+    // its fourth bar (after "Aruarian Dance"), secondary dominants.
+    p(
+        "IV-V-iii-vi royal road",
+        &[c(5, Maj7), c(7, Dom7), c(4, Min7), c(9, Min7)],
+        MAJOR,
+        F | WK | E,
+    ),
+    p(
+        "IV-V-III7-vi royal road",
+        &[c(5, Maj9), c(7, Dom9), c(4, Dom7b9), c(9, Min9)],
+        MAJOR,
+        WK | E | R,
+    ),
+    p(
+        "IV-iii-vi tonic-avoiding",
+        &[c(5, Maj7), c(4, Min7), w(9, Min9)],
+        MAJOR,
+        F | WK | R | S,
+    ),
+    p(
+        "IV-iii-vi-Vsus tonic-avoiding",
+        &[c(5, Maj9), c(4, Min7), c(9, Min9), c(7, Sus9)],
+        MAJOR,
+        F | WK | E | R,
+    ),
+    p(
+        "ii9-V13 vamp",
+        &[
+            c(2, Min9),
+            c(7, Dom13),
+            c(2, Min9),
+            h(9, Dom7b9),
+            h(7, Dom13),
+        ],
+        MAJOR,
+        F | WK | E | R,
+    ),
+    p(
+        "I-III7-vi-II7",
+        &[c(0, Maj9), c(4, Dom7b9), c(9, Min9), c(2, Dom9)],
+        MAJOR,
+        WK | E,
+    ),
+    p(
+        "I-VI7-II7-V7",
+        &[c(0, Maj7), c(9, Dom7b9), c(2, Dom9), c(7, Dom13)],
+        MAJOR,
+        WK | E,
+    ),
+    p(
+        "IV-V-vi-I",
+        &[c(5, Maj9), c(7, Dom9), c(9, Min9), c(0, Maj9)],
+        MAJOR,
+        F | WK | E,
+    ),
+    p(
+        "vi-ii-V-I",
+        &[c(9, Min9), c(2, Min9), c(7, Dom13), c(0, Maj9)],
+        MAJOR,
+        F | WK | E | R,
+    ),
+    // Sleep's plain triads (its loop voices give them slow attacks) and
+    // two more floats.
+    p(
+        "I-IV-V-IV triads",
+        &[c(0, Maj), c(5, Maj), c(7, Maj), c(5, Maj)],
+        MAJOR,
+        R | S,
+    ),
+    p(
+        "I-V-vi-IV triads",
+        &[c(0, Maj), c(7, Maj), c(9, Min), c(5, Maj)],
+        MAJOR,
+        E | R | S,
+    ),
+    p("I-IV triads", &[w(0, Maj), w(5, Maj)], MAJOR, S),
+    p(
+        "vi-IV-I-V triads",
+        &[c(9, Min), c(5, Maj), c(0, Maj), c(7, Maj)],
+        MAJOR,
+        E | S,
+    ),
+    p(
+        "I-iii-vi-IV triads",
+        &[c(0, Maj), c(4, Min), c(9, Min), c(5, Maj)],
+        MAJOR,
+        R | S,
+    ),
+    p(
+        "I-vi-IV-I triads",
+        &[c(0, Maj), c(9, Min), c(5, Maj), c(0, Maj)],
+        MAJOR,
+        S,
+    ),
+    p(
+        "Imaj7-II lydian triad",
+        &[w(0, Maj7), w(2, Maj)],
+        LYDIAN,
+        R | S,
+    ),
+    p(
+        "Imaj9-iii-IVmaj9 float",
+        &[c(0, Maj9), c(4, Min7), w(5, Maj9)],
+        MAJOR,
+        F | R | S,
+    ),
 ];
+
+/// How much a mood likes a progression, as a weight for the pick
+/// (docs/PLAN2.md C4): a mode per mood as a leaning, not a rule. Focus
+/// leans to Dorian and major-seventh tonics, work to Dorian and to
+/// dominants on the tonic's side (Mixolydian colour), energize to major
+/// keys with secondary dominants, relax to Lydian and 6/9, sleep to
+/// Lydian and to loops without a dominant's tritone.
+pub fn mode_weight(mood: u8, p: &Progression) -> f32 {
+    let has = |f: &dyn Fn(Chord) -> bool| p.chords.iter().any(|&(c, _)| f(c));
+    let dorian = p.scale == DORIAN;
+    let lydian = p.scale == LYDIAN;
+    let maj7_tonic = has(&|c| c.root == 0 && matches!(c.quality, Maj7 | Maj9));
+    let six_nine = has(&|c| c.quality == Maj69);
+    let tritone = has(&|c| c.quality.is_dominant() || matches!(c.quality, Dim7 | Min7b5));
+    // A dominant that isn't the V: a secondary dominant (or a backdoor).
+    let secondary = has(&|c| c.quality.is_dominant() && c.root != 7);
+    let mut w = 1.0;
+    match mood {
+        FOCUS => {
+            if dorian {
+                w *= 2.0;
+            }
+            if maj7_tonic {
+                w *= 1.5;
+            }
+        }
+        WORK => {
+            if dorian {
+                w *= 2.0;
+            }
+            if secondary {
+                w *= 1.5;
+            }
+        }
+        ENERGIZE => {
+            if p.scale == MAJOR && secondary {
+                w *= 2.0;
+            }
+        }
+        RELAX => {
+            if lydian || six_nine {
+                w *= 2.0;
+            }
+        }
+        SLEEP => {
+            if lydian {
+                w *= 2.0;
+            }
+            if tritone {
+                w *= 0.5;
+            }
+        }
+        _ => {}
+    }
+    w
+}
 
 /// The scale a melody uses over `chord`: the progression's scale, with
 /// each chord tone that falls outside it replacing the scale note it alters
@@ -495,6 +670,15 @@ mod tests {
             let n = PROGRESSIONS.iter().filter(|p| p.moods & bit != 0).count();
             assert!(n >= 6, "mood {bit} has {n} progressions");
         }
+        // docs/PLAN2.md C4: more than 20 for work, energize and sleep.
+        for bit in [WORK, ENERGIZE, SLEEP] {
+            let n = PROGRESSIONS.iter().filter(|p| p.moods & bit != 0).count();
+            assert!(n > 20, "mood {bit} has {n} progressions");
+        }
+        let names: Vec<&str> = PROGRESSIONS.iter().map(|p| p.name).collect();
+        for (i, n) in names.iter().enumerate() {
+            assert!(!names[..i].contains(n), "{n} twice");
+        }
     }
 
     #[test]
@@ -525,6 +709,25 @@ mod tests {
                 for &iv in c.quality.intervals() {
                     assert!(sc.pcs().contains(&(c.root + iv).rem_euclid(12)));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn moods_lean_toward_their_modes() {
+        let by = |name: &str| PROGRESSIONS.iter().find(|p| p.name == name).unwrap();
+        let vamp = by("i-IV dorian vamp");
+        let plain = by("I-vi-ii-V");
+        assert!(mode_weight(FOCUS, vamp) > mode_weight(FOCUS, plain));
+        assert!(mode_weight(RELAX, by("I-II lydian float")) > mode_weight(RELAX, plain));
+        assert!(mode_weight(SLEEP, by("I-IV triads")) > mode_weight(SLEEP, plain));
+        assert!(
+            mode_weight(ENERGIZE, by("I-VI7-II7-V7")) > mode_weight(ENERGIZE, by("IV-iii-ii-I"))
+        );
+        for p in PROGRESSIONS {
+            for bit in [FOCUS, WORK, ENERGIZE, RELAX, SLEEP] {
+                let w = mode_weight(bit, p);
+                assert!((0.25..=4.0).contains(&w), "{} {bit}: {w}", p.name);
             }
         }
     }

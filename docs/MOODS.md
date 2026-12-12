@@ -26,16 +26,24 @@ Glue (M3): the reduction on the kicks and the wet share per track, the drums' pa
 | relax | 0.7 | 6.5–9 kHz | −6 dB | 40% | 55% | 3–4.5 dB | 50–65% | 0.2 | 0.3 |
 | sleep | 0.8 | — | −10 dB | 30% | 60% | leveller, 2 dB | 100% | — | — |
 
-Progressions come from the library in `theory.rs` (29, each tagged with the moods that may use it): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, and 8-bar forms. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length (4-bar progressions only, so a loop never passes 8 bars). A track loops its progression (4 or 8 bars); the occasional B section (30% of tracks) plays a contrasting one. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before each new section becomes the dominant of the chord that starts it.
+Progressions come from the library in `theory.rs` (47, each tagged with the moods that may use it; at least 21 each for work, energize and sleep): diatonic staples, secondary dominants, passing diminished chords, a tritone substitute, chords borrowed from the parallel minor, minor and modal vamps, 8-bar forms, and since PLAN2 C4 the royal road (IVmaj7–V7–iii7–vi7, and with III7), tonic-avoiding loops, a ii9–V13 vamp with a quicker turnaround in its fourth bar, and plain triads for sleep. Each mood picks them weighted by mode (`theory::mode_weight`), a leaning and not a rule: Dorian and major-seventh tonics for focus, Dorian and secondary dominants for work, major keys with secondary dominants for energize, Lydian and 6/9 for relax, Lydian and no dominant's tritone for sleep. Chords last a bar, half a bar or two bars as written; a "slow" track doubles every length (4-bar progressions only, so a loop never passes 8 bars). A track loops its progression (4 or 8 bars); the occasional B section (30% of tracks) plays a contrasting one. Each track may also reharmonise (focus 30%, work 40%, energize 35%, relax 30%, sleep never, each rolled separately): dominants that resolve down a fifth get tritone substitutes, and the half bar before each new section becomes the dominant of the chord that starts it.
 
-The keys voice chords in one style per track, and every chord takes the inversion and octave that moves least from the one before (voice leading). Pads always use the open spread voicing. Rootless voicings fall back to drop 2 while the bass is out.
+Harmony colour (PLAN2 C4, its own random stream):
+- **Side-slips:** on 15% of chord changes (10% in energize, none in sleep), the half bar before the change holds the next chord a half step above (70%) or below. They are written into the loop, so every pass plays them the same, and the hook is written over them.
+- **Planing:** on 15% of tracks (20% in relax, 10% in energize), the loop's last bar slides into its first chord in parallel, a whole step and a half step above it, unless that bar is a closing dominant.
+- **Last-bar events:** on a quarter of the 4-bar passes that end a loop before the tonic (a fifth in energize), the last half bar becomes a backdoor ♭VII9 or a borrowed iv, at most one per pass.
+- **The last full pass:** on half the tracks (40% in energize), the last pass before the outro reharmonises one chord, a dominant into its tritone substitute or a major IV into the minor iv, and the outro returns to the original. Only on a pass that plays the hook as written, never a variant.
+
+The events and the reharmonised chord are kept only where every hook note in that half bar fits the new chord (in its chord scale, and not a half step above a chord tone).
+
+The keys voice chords in one style per track, and every chord takes the inversion and octave that moves least from the one before (voice leading). Pads always use the open spread voicing. Rootless voicings fall back to drop 2 while the bass is out. The colour style (C4) uses fixed shapes with the root in the bass: a minor chord in stacked fourths (1 4 ♭7 ♭3 5) or as 1 | ♭7 ♭3 5 11, a major chord with its 9th beside the 3rd in an inner voice (1 5 9 3 and the 6th or 7th), a dominant as 1 ♭7 3 13, and a 9sus as the triad a whole step below over the root (13sus).
 
 | Mood | Keys voicing styles |
 |---|---|
-| focus | rootless, drop 2, close, shell |
-| work | rootless, drop 2, close |
+| focus | rootless, drop 2, close, shell, colour |
+| work | rootless, drop 2, close, colour |
 | energize | close, drop 2, shell |
-| relax | spread, rootless, drop 2 |
+| relax | spread, rootless, drop 2, colour |
 | sleep | spread, close |
 
 The bass plays a pattern of chord degrees from `bassline.rs` while the kick is in, and long roots while it is out. Each track picks a pattern for its mood (the B section, when there is one, switches 60% of the time) and an approach style: a semitone below, a semitone above, or the next chord's dominant. Approach notes lead into chord changes. Sections end with a walk-up into the next one with the chance below.
