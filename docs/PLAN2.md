@@ -287,7 +287,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 4 | M2 width | yes | 1 | The second measured gap | done (#52) |
 | 5 | M3 glue and breathing noise | yes | 2 | Needs the noise moved first | done (#53) |
 | 6 | V1 pools and memory | yes | 1 | Stops "the same every time" before adding more | done (#54) |
-| 7 | C1 a hook that develops | yes | | The owner's main musical wish | done (C1 PR) |
+| 7 | C1 a hook that develops | yes | | The owner's main musical wish | done (#55) |
 | 8 | C3 forms | yes | | One form is audible within three tracks | |
 | 9 | C2 counter-voices | yes | 7 | Builds on the developed hook | |
 | 10 | C5 sleep as its own music | yes | 2, 13 | Sleep is the furthest from its references | |
