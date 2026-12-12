@@ -472,3 +472,35 @@ vl = [""]
 lovel = [1]
 keys = [40, 43, 47, 50, 53, 56, 60, 62, 65, 69, 72, 75, 79, 81, 84]
 octave_offset = 0
+
+[[source]]
+id = "freepats-jazz-guitar"
+title = "FreePats FSBS Electric Guitar Clean #2 (Jazz) (2026-08-07)"
+author = "FreePats project"
+license = "CC0-1.0"
+url = "https://freepats.zenvoid.org/ElectricGuitar/clean-electric-guitar.html"
+archive = "https://github.com/freepats/electric-guitar-FSBS-jazz/releases/download/2026-08-07/EGuitarFSBS-jazz-SFZ+FLAC-20260807.7z"
+sha256 = "c584f2e176575ba78c2ae8f45e04309badd0c912e654582880dba3146715c688"
+
+# A clean jazz electric guitar: a Fender recorded direct from its bridge
+# pickup, then through an amplifier and effects rack for a warm jazz tone.
+# Roots every 2 to 4 semitones from C2 to C#6; in the source a soft layer
+# up to velocity 92 and a loud one from 93 to E4, one recording for every
+# velocity above; the first of four round robins. It comps in place of the palm-muted synth
+# guitar, so the engine still strums it up and down.
+[[instrument]]
+name = "jazz guitar"
+source = "freepats-jazz-guitar"
+replaces = "muted guitar"
+sfz = "EGuitarFSBS-jazz SFZ+FLAC-20260807/EGuitarFSBS-jazz bridge 20260807.sfz"
+# The soft layer only (it covers every key; loud notes get their brightness
+# from the engine's velocity filter): from F#4 up the processed tone codes
+# at 20-30 dB in QOA, so those recordings stay PCM, and one layer halves
+# them. 16 kHz: the engine low-passes guitars at 2-3.5 kHz anyway.
+layers = [1]
+rate = 16000
+length = 2.5
+fade = 1.0
+drive = 1.2
+release_ms = 150
+even = 0.8

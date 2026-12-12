@@ -502,22 +502,30 @@ mod tests {
                 "upright bass",
                 "electric bass",
                 "vibraphone",
-                "nylon guitar"
+                "nylon guitar",
+                "jazz guitar"
             ]
         );
         for ins in &all {
             let bass = ["round bass", "finger bass"].contains(&ins.replaces.as_str());
             assert!(
-                bass || ["e-piano", "vibraphone", "nylon pluck"].contains(&ins.replaces.as_str()),
+                bass || ["e-piano", "vibraphone", "nylon pluck", "muted guitar"]
+                    .contains(&ins.replaces.as_str()),
                 "{}",
                 ins.replaces
             );
-            // Two layers, but the guitar source has only one.
-            let layers = if ins.replaces == "nylon pluck" { 1 } else { 2 };
+            // Two layers, but the guitars keep one.
+            let guitar = ["nylon pluck", "muted guitar"].contains(&ins.replaces.as_str());
+            let layers = if guitar { 1 } else { 2 };
             assert_eq!(ins.layers.len(), layers, "{}", ins.name);
             // Every key from A1 to C7 (the EP200's range; for the bass, C1 to
-            // C4) has a zone in every layer; others use the nearest one.
-            let keys = if bass { 24..=60 } else { 33..=96 };
+            // C4; for the jazz guitar its own, B1 to D6) has a zone in every
+            // layer; others use the nearest one.
+            let keys = match ins.replaces.as_str() {
+                _ if bass => 24..=60,
+                "muted guitar" => 35..=86,
+                _ => 33..=96,
+            };
             for layer in 0..layers as u8 {
                 for key in keys.clone() {
                     assert!(
