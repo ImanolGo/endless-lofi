@@ -317,7 +317,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 14 | I1 modal mallets, pickup e-piano | yes | 2 | New timbres, A/B each | done (#62) |
 | 15 | I2 pads | yes | 4 | Needs the chorus | done (#64) |
 | 15b | B2 bass lines and grooves | yes | | Code only; next after I2 | done (#65) |
-| 15c | B1 a better bass sound | yes | 14 | Synth models first; recorded basses after I3 | synth done (B1 PR); recordings with I3 |
+| 15c | B1 a better bass sound | yes | 14 | Synth models first; recorded basses after I3 | synth done (#66); recordings with I3 |
 | 16 | C4 harmony colour, C6 layers and chops | yes | 7 | Colour and events | |
 | 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR | |
 | 18 | I4 recorded textures | yes | 17 | With the scenes that show them | |
