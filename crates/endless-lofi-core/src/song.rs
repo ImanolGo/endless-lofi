@@ -9,6 +9,11 @@
 //! or bass) → return (everything, sometimes a second layer) → outro (4 bars,
 //! closing filter).
 //!
+//! Since PLAN2 C3 that is one of several form templates (`FORMS`), each
+//! tagged with the moods that use it: a cold open on the hook, a long
+//! filtered bridge instead of the breakdown, two short breakdowns, a build
+//! one layer per 8 bars, A–B–A, and a short beat tape.
+//!
 //! Every section starts the loop from its first bar, so each pass of a
 //! section plays the same chords and the same hook pitches. The plan is
 //! fixed-size: it is made on the audio thread at every new track.
@@ -16,8 +21,65 @@
 use crate::arrange::Layers;
 use crate::mood::MoodParams;
 use crate::rng::Rng;
+use crate::theory::{ENERGIZE, FOCUS, RELAX, SLEEP, WORK};
 
-pub const MAX_SECTIONS: usize = 7;
+pub const MAX_SECTIONS: usize = 9;
+
+/// A form template: its name and the moods (bits) that use it.
+pub struct FormKind {
+    pub name: &'static str,
+    pub moods: u8,
+}
+
+/// The form templates, in `Song::form` order.
+pub const FORMS: [FormKind; 7] = [
+    FormKind {
+        name: "classic",
+        moods: FOCUS | WORK | ENERGIZE | RELAX | SLEEP,
+    },
+    FormKind {
+        name: "cold open",
+        moods: FOCUS | WORK | ENERGIZE,
+    },
+    FormKind {
+        name: "bridge",
+        moods: FOCUS | WORK | RELAX | SLEEP,
+    },
+    FormKind {
+        name: "two breakdowns",
+        moods: FOCUS | WORK | ENERGIZE,
+    },
+    FormKind {
+        name: "build",
+        // Not sleep: without drums its stages would repeat each other.
+        moods: FOCUS | ENERGIZE | RELAX,
+    },
+    FormKind {
+        name: "A-B-A",
+        moods: FOCUS | WORK | ENERGIZE | RELAX | SLEEP,
+    },
+    FormKind {
+        name: "beat tape",
+        moods: FOCUS | WORK | ENERGIZE,
+    },
+];
+
+/// How many form templates mood `bit` uses.
+pub fn forms_for(bit: u8) -> usize {
+    FORMS.iter().filter(|f| f.moods & bit != 0).count()
+}
+
+/// Something a section does beyond its layers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Device {
+    None,
+    /// The master filter stays closed and opens over the last bar.
+    Filtered,
+    /// The bass holds the tonic under the first half (a breakdown).
+    Pedal,
+    /// The drums come back on the kick alone for the first bar.
+    KickIn,
+}
 
 /// What a section does in the form.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +116,7 @@ pub struct Section {
     pub layers: Layers,
     /// The hook plays an octave away in this section.
     pub hook_octave: bool,
+    pub device: Device,
 }
 
 impl Section {
@@ -74,6 +137,8 @@ pub struct Song {
     len: usize,
     /// Total bars of the track.
     pub bars: u32,
+    /// Index into `FORMS`.
+    pub form: usize,
 }
 
 const K: u8 = Layers::KEYS;
@@ -108,25 +173,37 @@ impl Song {
             bars: 4,
             layers: Layers(K),
             hook_octave: false,
+            device: Device::None,
         };
         Song {
             sections: [s; MAX_SECTIONS],
             len: 1,
             bars: 4,
+            form: 0,
         }
     }
 
     /// Plan a track around a loop of `loop_bars` (4 or 8), about
-    /// `target_bars` long. `counter` says whether the track has a
-    /// counter-melody (answers in the hook's rests) to bring in.
+    /// `target_bars` long, on one of mood `bit`'s form templates. `counter`
+    /// says whether the track has a counter-melody (answers in the hook's
+    /// rests) to bring in.
     pub fn plan(
         rng: &mut Rng,
         p: &MoodParams,
+        bit: u8,
         loop_bars: u32,
         target_bars: u32,
         counter: bool,
     ) -> Song {
         let unit = loop_bars.clamp(4, 8);
+        let n = forms_for(bit).max(1);
+        let k = rng.below(n);
+        let form = FORMS
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.moods & bit != 0)
+            .nth(k)
+            .map_or(0, |(i, _)| i);
         // Intro: the keys alone, or the hook alone, over the noise bed.
         let intro = if rng.chance(0.4) { L } else { K };
         let mut with_b = rng.chance(0.3);
@@ -134,6 +211,7 @@ impl Song {
         // counter's answers, over the pad.
         let brk_hook = rng.chance(0.5);
         let breakdown = if brk_hook { K | L | P } else { K | C | P };
+        let other_breakdown = if brk_hook { K | C | P } else { K | L | P };
         let brk_bars = if unit == 4 && rng.chance(0.5) { 4 } else { 8 };
         // The return sometimes adds a second layer.
         let second = if rng.chance(0.6) {
@@ -146,55 +224,171 @@ impl Song {
             0
         };
         let outro = if rng.chance(0.4) { K | L } else { K };
+        // Devices: a pedal under the breakdown, the drums back on the kick.
+        let pedal = if rng.chance(0.4) {
+            Device::Pedal
+        } else {
+            Device::None
+        };
+        let kick_in = if rng.chance(0.3) {
+            Device::KickIn
+        } else {
+            Device::None
+        };
 
-        let mut parts = [
-            (Part::Intro, 4, intro, false),
-            (Part::Groove, 8, K | BS | DR, false),
-            (Part::Hook, 8, K | BS | DR | L, false),
-            (Part::B, 8, K | BS | DR | P, false),
-            (Part::Breakdown, brk_bars, breakdown, brk_hook),
-            (Part::Return, 8, K | BS | DR | L | second, false),
-            (Part::Outro, 4, outro, false),
-        ];
-        // Grow the return, then the hook, then the groove, a loop at a time,
-        // toward the target length.
-        let mut total: u32 = parts
-            .iter()
-            .filter(|s| s.0 != Part::B || with_b)
-            .map(|s| s.1)
-            .sum();
-        // At slow tempos, shrink instead: no B, a 4-bar breakdown and a
-        // single pass of a 4-bar loop before the hook.
-        if total > target_bars && with_b {
-            with_b = false;
-            total -= parts[3].1;
+        let full = K | BS | DR;
+        let hook = full | L;
+        let ret = full | L | second;
+        type Row = (Part, u32, u8, bool, Device);
+        let row = |part, bars, bits, octave| -> Row { (part, bars, bits, octave, Device::None) };
+        let mut parts = [row(Part::Outro, 0, 0, false); MAX_SECTIONS];
+        // The sections, which of them may go (the B section), and the
+        // order to grow them in (index, most bars).
+        let (rows, optional, grow): (&[Row], Option<usize>, &[(usize, u32)]) = match form {
+            // Cold open: straight in on the hook.
+            1 => (
+                &[
+                    row(Part::Hook, 8, hook, false),
+                    row(Part::Groove, 8, full, false),
+                    (Part::Breakdown, brk_bars, breakdown, brk_hook, pedal),
+                    (Part::Return, 8, ret, false, kick_in),
+                    row(Part::Outro, 4, outro, false),
+                ],
+                None,
+                &[(3, 24), (0, 16), (1, 16), (3, 32)],
+            ),
+            // No breakdown: a long filtered bridge over the pad.
+            2 => (
+                &[
+                    row(Part::Intro, 4, intro, false),
+                    row(Part::Groove, 8, full, false),
+                    row(Part::Hook, 8, hook, false),
+                    (Part::Groove, 8, full | P, false, Device::Filtered),
+                    row(Part::Return, 8, ret, false),
+                    row(Part::Outro, 4, outro, false),
+                ],
+                None,
+                &[(4, 24), (3, 16), (2, 16), (4, 32)],
+            ),
+            // Two short breakdowns, the second with the other voice.
+            3 => (
+                &[
+                    row(Part::Intro, 4, intro, false),
+                    row(Part::Groove, 8, full, false),
+                    row(Part::Hook, 8, hook, false),
+                    (Part::Breakdown, 4, breakdown, brk_hook, pedal),
+                    row(Part::Return, 8, ret, false),
+                    row(Part::Breakdown, 4, other_breakdown, !brk_hook),
+                    (Part::Return, 8, ret, false, kick_in),
+                    row(Part::Outro, 4, outro, false),
+                ],
+                None,
+                &[(6, 16), (2, 16), (1, 16), (4, 16)],
+            ),
+            // A build: one layer per 8 bars, the hook late.
+            4 => (
+                &[
+                    row(Part::Intro, 4, K, false),
+                    row(Part::Groove, 8, K | P, false),
+                    row(Part::Groove, 8, K | P | BS, false),
+                    row(Part::Groove, 8, full | P, false),
+                    row(Part::Hook, 8, hook, false),
+                    (Part::Breakdown, brk_bars, breakdown, brk_hook, pedal),
+                    (Part::Return, 8, ret, false, kick_in),
+                    row(Part::Outro, 4, outro, false),
+                ],
+                // Too long (slow tempos): the middle stage goes.
+                Some(2),
+                &[(6, 16), (4, 16)],
+            ),
+            // A–B–A: the hook, the B progression, the hook again.
+            5 => (
+                &[
+                    row(Part::Intro, 4, intro, false),
+                    row(Part::Hook, 8, hook, false),
+                    row(Part::B, 8, full | P, false),
+                    row(Part::Return, 8, ret, false),
+                    row(Part::Outro, 4, outro, false),
+                ],
+                None,
+                &[(3, 16), (1, 16), (2, 16), (3, 24)],
+            ),
+            // Beat tape: one loop, about half the length, a hard stop.
+            6 => (
+                &[
+                    row(Part::Groove, unit, full, false),
+                    row(Part::Hook, 8, hook, false),
+                    row(Part::Outro, 1, K, false),
+                ],
+                None,
+                &[(1, 32)],
+            ),
+            // Classic: intro, groove, hook, (B), breakdown, return, outro.
+            _ => (
+                &[
+                    row(Part::Intro, 4, intro, false),
+                    row(Part::Groove, 8, full, false),
+                    row(Part::Hook, 8, hook, false),
+                    row(Part::B, 8, full | P, false),
+                    (Part::Breakdown, brk_bars, breakdown, brk_hook, pedal),
+                    (Part::Return, 8, ret, false, kick_in),
+                    row(Part::Outro, 4, outro, false),
+                ],
+                Some(3),
+                &[(5, 24), (2, 16), (1, 16), (5, 32)],
+            ),
+        };
+        let len = rows.len();
+        parts[..len].copy_from_slice(rows);
+        // The optional section: the classic form's B on 30% of tracks; in
+        // the others it stays unless the track runs too long.
+        if form != 0 {
+            with_b = true;
         }
-        for idx in [4, 1] {
-            if total > target_bars && parts[idx].1 > unit {
-                total -= parts[idx].1 - unit;
-                parts[idx].1 = unit;
+        let target_bars = if form == 6 {
+            (target_bars / 2).max(16)
+        } else {
+            target_bars
+        };
+        let skip = |i: usize, with_b: bool| optional == Some(i) && !with_b;
+        let mut total: u32 = (0..len)
+            .filter(|&i| !skip(i, with_b))
+            .map(|i| parts[i].1)
+            .sum();
+        // At slow tempos, shrink instead: no optional section, then
+        // breakdowns and grooves down to a single pass of the loop.
+        if total > target_bars && with_b && optional.is_some() {
+            with_b = false;
+            total -= parts[optional.unwrap_or(0)].1;
+        }
+        for part in parts[..len].iter_mut() {
+            let shrinkable = matches!(part.0, Part::Breakdown | Part::Groove);
+            if total > target_bars && shrinkable && part.1 > unit {
+                total -= part.1 - unit;
+                part.1 = unit;
             }
         }
-        for (idx, max) in [(5, 24), (2, 16), (1, 16), (5, 32)] {
-            while total + unit <= target_bars && parts[idx].1 + unit <= max {
-                parts[idx].1 += unit;
+        // Loop sections come round whole.
+        for &(i, max) in grow {
+            while total + unit <= target_bars && parts[i].1 + unit <= max {
+                parts[i].1 += unit;
                 total += unit;
             }
         }
 
-        let counter_ok = counter;
         let mut song = Song::empty();
         song.len = 0;
+        song.form = form;
         let mut start = 0;
-        for (part, bars, bits, octave) in parts {
-            if part == Part::B && !with_b {
+        for (i, &(part, bars, bits, octave, device)) in parts[..len].iter().enumerate() {
+            if skip(i, with_b) {
                 continue;
             }
             let mut l = bits;
             if !p.drums {
                 l &= !DR;
             }
-            if !counter_ok {
+            if !counter {
                 l &= !C;
             }
             if p.pad <= 0.0 {
@@ -207,12 +401,18 @@ impl Song {
             if l & (K | P) == 0 && part != Part::Intro {
                 l |= K;
             }
+            // A device needs what it works on.
+            let device = match device {
+                Device::KickIn if l & DR == 0 => Device::None,
+                d => d,
+            };
             song.sections[song.len] = Section {
                 part,
                 start,
                 bars,
                 layers: Layers(l),
                 hook_octave: octave,
+                device,
             };
             song.len += 1;
             start += bars;
@@ -236,12 +436,19 @@ mod tests {
                 let unit = if i % 2 == 0 { 4 } else { 8 };
                 let target = 36 + rng.below(30) as u32;
                 let counter = rng.chance(0.5);
-                let s = Song::plan(&mut rng, &p, unit, target, counter);
+                let s = Song::plan(&mut rng, &p, mood.bit(), unit, target, counter);
+                assert!(
+                    FORMS[s.form].moods & mood.bit() != 0,
+                    "{mood:?} {}",
+                    FORMS[s.form].name
+                );
                 let secs = s.sections();
-                assert_eq!(secs[0].part, Part::Intro);
-                assert_eq!(secs[0].bars, 4);
+                let cold = matches!(FORMS[s.form].name, "cold open" | "beat tape");
+                assert_eq!(secs[0].part == Part::Intro, !cold, "{}", FORMS[s.form].name);
+                if !cold {
+                    assert_eq!(secs[0].bars, 4);
+                }
                 assert_eq!(secs.last().unwrap().part, Part::Outro);
-                assert_eq!(secs.last().unwrap().bars, 4);
                 let mut start = 0;
                 for sec in secs {
                     assert_eq!(sec.start, start, "sections are contiguous");
@@ -269,20 +476,44 @@ mod tests {
                     assert!(l.0 != 0);
                 }
                 assert_eq!(s.bars, start);
-                assert!(s.bars >= 36 && s.bars <= 76, "{}", s.bars);
-                // The hook is there, in the hook section and the return.
+                let low = if FORMS[s.form].name == "beat tape" {
+                    16
+                } else {
+                    32
+                };
+                assert!(
+                    s.bars >= low && s.bars <= 76,
+                    "{} {}",
+                    FORMS[s.form].name,
+                    s.bars
+                );
+                // The hook is there, in the hook section.
                 assert!(secs.iter().any(|s| s.part == Part::Hook && s.layers.has(L)));
-                assert_eq!(s.at(0).part, Part::Intro);
                 assert_eq!(s.at(s.bars + 5).part, Part::Outro);
             }
         }
     }
 
     #[test]
+    fn every_mood_uses_several_forms() {
+        for mood in Mood::ALL {
+            let p = mood.params();
+            let mut rng = Rng::new(9);
+            let mut seen = [false; FORMS.len()];
+            for _ in 0..200 {
+                seen[Song::plan(&mut rng, &p, mood.bit(), 4, 60, true).form] = true;
+            }
+            let n = seen.iter().filter(|&&s| s).count();
+            assert_eq!(n, forms_for(mood.bit()), "{mood:?}");
+            assert!(n >= 3, "{mood:?}");
+        }
+    }
+
+    #[test]
     fn grows_toward_the_target() {
         let p = Mood::Focus.params();
-        let short = Song::plan(&mut Rng::new(1), &p, 4, 30, false);
-        let long = Song::plan(&mut Rng::new(1), &p, 4, 70, false);
+        let short = Song::plan(&mut Rng::new(1), &p, FOCUS, 4, 30, false);
+        let long = Song::plan(&mut Rng::new(1), &p, FOCUS, 4, 70, false);
         assert!(
             long.bars > short.bars + 20,
             "{} vs {}",

@@ -19,7 +19,7 @@ use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::mood::{Mood, MoodParams};
 use crate::rng::{Pink, Rng};
 use crate::sampler::SampleBank;
-use crate::song::{Part, Section, Song};
+use crate::song::{self as form, Device, Part, Section, Song};
 use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
@@ -1388,13 +1388,30 @@ impl Engine {
         let mut hook = self.write_hook(&harmony[0], key.rem_euclid(12), counter);
         let seconds = self.rng.range(TRACK_SECONDS.0, TRACK_SECONDS.1);
         let target = (seconds * bpm / 240.0) as u32;
-        let song = Song::plan(
+        // The form: a template not among the last three (V1, C3).
+        let forms = form::forms_for(bit);
+        let mut song = Song::plan(
             &mut self.rng,
             &p,
+            bit,
             harmony[0].bars(),
             target,
             hook.has_answers(),
         );
+        for _ in 0..RETRIES {
+            if !self.memory.forms.holds(song.form, forms) {
+                break;
+            }
+            song = Song::plan(
+                &mut self.rng,
+                &p,
+                bit,
+                harmony[0].bars(),
+                target,
+                hook.has_answers(),
+            );
+        }
+        self.memory.forms.push(song.form);
         hook.plan_passes(&song, &mut self.hook_rng);
         let keep = [drums_a, drums_b].map(|g| self.roll_groove(g));
         let mut restab = 0u8;
@@ -1984,6 +2001,13 @@ impl Engine {
                 let f = (into / sec.bars as f32).clamp(0.0, 1.0);
                 open * (closed / open).powf(f)
             }
+            // A filtered section (the bridge) stays half closed and opens
+            // over its last bar.
+            _ if sec.device == Device::Filtered => {
+                let half = (open * closed).sqrt();
+                let f = (into - (sec.bars - 1) as f32).clamp(0.0, 1.0);
+                half * (open / half).powf(f)
+            }
             _ => open,
         };
         if self.mark == Mark::Filter && self.step >= 8 {
@@ -2114,7 +2138,17 @@ impl Engine {
 
     /// Layers playing in the current section.
     fn layers(&self) -> Layers {
-        self.section().layers
+        let sec = self.section();
+        let mut l = sec.layers;
+        let into = self.bar.saturating_sub(sec.start);
+        match sec.device {
+            // The drums come back on the kick alone.
+            Device::KickIn if into == 0 => l = Layers(l.0 & !(Layers::SNARE | Layers::HATS)),
+            // A pedal bass under the first half.
+            Device::Pedal if into < sec.bars / 2 => l = Layers(l.0 | Layers::BASS),
+            _ => {}
+        }
+        l
     }
 
     /// Comping style for the current section (section B may differ).
@@ -2448,6 +2482,15 @@ impl Engine {
         let beat = 60.0 / self.track.bpm;
         let step_s = beat / 4.0;
         let chord_start = self.chord_starts(s);
+        // A pedal: the tonic held through each bar.
+        if self.section().device == Device::Pedal {
+            if s == 0 {
+                let (d, v) = self.bass_time(0.6);
+                let root = bassline::root(key, theory::Chord { root: 0, ..chord }) as f32;
+                self.play(Role::Bass, root, v, d, beat * 3.9, 0.0);
+            }
+            return;
+        }
         if transition {
             if chord_start {
                 let (d, v) = self.bass_time(0.75);
@@ -2962,7 +3005,7 @@ impl<T: Copy + PartialEq, const N: usize> Ring<T, N> {
 }
 
 /// The no-repeat memory: progression over 8 tracks, hook rhythm 6, groove
-/// 4, lead instrument 2, key 2, keys and counter instruments 1; and no
+/// 4, form 3, lead instrument 2, key 2, keys and counter instruments 1; and no
 /// (progression, groove, lead) of the last 30 tracks.
 #[derive(Clone, Copy, Debug, Default)]
 struct Memory {
@@ -2972,6 +3015,7 @@ struct Memory {
     leads: Ring<Inst, 2>,
     keys: Ring<i32, 2>,
     keys_inst: Ring<Inst, 1>,
+    forms: Ring<usize, 3>,
     counters: Ring<Inst, 1>,
     triples: Ring<(usize, usize, Inst), 30>,
 }
@@ -3820,10 +3864,16 @@ mod tests {
     fn first_track(mood: Mood, seed: u64) -> Engine {
         let mut e = Engine::new(8_000.0, seed, mood);
         let mut buf = vec![0.0; 256];
-        while e.status().track == 1 {
+        loop {
+            let before = e.note_log.len();
             e.render(&mut buf);
+            if e.status().track != 1 {
+                // Leave out what the next track logged (its bars count from
+                // 0 again).
+                e.note_log.truncate(before);
+                return e;
+            }
         }
-        e
     }
 
     /// The lead notes of `bar` as (step, note).
@@ -3974,15 +4024,58 @@ mod tests {
         }
     }
 
+    /// A section with the kick-in device (C3) brings the drums back on the
+    /// kick alone for its first bar, then the full kit.
+    #[test]
+    fn drums_can_come_back_on_the_kick_alone() {
+        let mut seen = 0;
+        for seed in 1..40 {
+            let first = Engine::new(8_000.0, seed, Mood::Work);
+            let Some(sec) = first
+                .track
+                .song
+                .sections()
+                .iter()
+                .find(|s| s.device == Device::KickIn)
+                .copied()
+            else {
+                continue;
+            };
+            let (_, hits) = first_track_hits(Mood::Work, seed);
+            let bar = |b: u32| hits.iter().filter(move |h| h.1 == b).map(|h| h.0);
+            assert!(bar(sec.start).all(|l| l == Lane::Kick), "seed {seed}");
+            assert!(bar(sec.start).count() > 0, "seed {seed}");
+            assert!(bar(sec.start + 1).any(|l| l != Lane::Kick), "seed {seed}");
+            seen += 1;
+            if seen == 3 {
+                break;
+            }
+        }
+        assert!(seen >= 2, "{seen}");
+    }
+
     #[test]
     fn tracks_last_two_to_three_minutes() {
         for mood in Mood::ALL {
             for seed in 0..20 {
                 let e = Engine::new(8_000.0, seed, mood);
                 let secs = e.track.song.bars as f32 * 240.0 / e.track.bpm;
+                // A beat tape is about half as long (C3).
+                let range = if form::FORMS[e.track.song.form].name == "beat tape" {
+                    45.0..=110.0
+                } else {
+                    100.0..=200.0
+                };
                 assert!(
-                    (110.0..=200.0).contains(&secs),
-                    "{mood:?} seed {seed}: {secs} s"
+                    range.contains(&secs),
+                    "{mood:?} seed {seed}: {secs} s, {} {:?}",
+                    form::FORMS[e.track.song.form].name,
+                    e.track
+                        .song
+                        .sections()
+                        .iter()
+                        .map(|s| (s.part.name(), s.bars))
+                        .collect::<Vec<_>>()
                 );
             }
         }

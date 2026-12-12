@@ -254,7 +254,15 @@ mod tests {
         let list = tracks(Mood::Focus, 1, 8.0);
         assert!(list.len() >= 2, "{list:?}");
         for t in &list {
-            assert!(t.form.starts_with("intro"), "{}", t.form);
+            // A cold open or a beat tape starts on the hook or the groove.
+            assert!(
+                ["intro", "hook", "groove"]
+                    .iter()
+                    .any(|p| t.form.starts_with(p)),
+                "{}",
+                t.form
+            );
+            assert!(t.form.ends_with("outro"), "{}", t.form);
             assert!(t.form.contains('-'));
             assert!(t.bpm > 40);
         }
