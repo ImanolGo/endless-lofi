@@ -9,7 +9,7 @@
 //! real-time rules (AGENTS.md rule 3).
 //!
 //! The module embeds only the drum kits. The melodic instruments
-//! (`keys.lofikit`, about 3.5 MB) are fetched by the page once the music
+//! (`keys.lofikit`, about 4.1 MB) are fetched by the page once the music
 //! has started: the worklet copies them in with `lofi_keys_buffer` and loads
 //! them with `lofi_keys_step`, two QOA frames per call between blocks. Tracks
 //! play their synth voices until then, with the same notes.

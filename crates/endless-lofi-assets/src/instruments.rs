@@ -499,12 +499,13 @@ mod tests {
                 "wurlitzer",
                 "upright piano",
                 "upright bass",
+                "electric bass",
                 "vibraphone",
                 "nylon guitar"
             ]
         );
         for ins in &all {
-            let bass = ins.replaces == "round bass";
+            let bass = ["round bass", "finger bass"].contains(&ins.replaces.as_str());
             assert!(
                 bass || ["e-piano", "vibraphone", "nylon pluck"].contains(&ins.replaces.as_str()),
                 "{}",

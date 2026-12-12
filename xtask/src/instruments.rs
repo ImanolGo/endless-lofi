@@ -38,6 +38,10 @@ pub struct InstrumentSpec {
     /// softest kept layer also plays every velocity below it.
     #[serde(default)]
     pub layers: Vec<u8>,
+    /// Regions whose sample path contains any of these are left out (such
+    /// as a library's fret noises, mapped above the notes).
+    #[serde(default)]
+    pub skip: Vec<String>,
     /// Evens out recordings that are louder or softer than their
     /// neighbours: each zone moves this fraction (0–1) of the way to a
     /// straight line of level (first 300 ms) against key, fitted per
@@ -275,6 +279,7 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
     if !spec.layers.is_empty() {
         regions.retain(|r| spec.layers.contains(&r.lovel));
     }
+    regions.retain(|r| !spec.skip.iter().any(|s| r.sample.contains(s.as_str())));
     // Round robins (regions told apart by `lorand`/`hirand`) map the same
     // keys and layer: keep the first of each.
     let mut seen = Vec::new();
