@@ -338,6 +338,31 @@ pub const PATTERNS: &[Pattern] = &[
             "ogogogogogogogog",
         ],
     ),
+    // B2: grooves that leave the bass room.
+    p(
+        "two-step",
+        W,
+        [
+            "X......x..x.....X.........x.....",
+            "....X.......X.......X.......X..h",
+            "",
+            "x.x.x.o.x.x.x.o.",
+            "",
+            "",
+        ],
+    ),
+    p(
+        "half-time push",
+        F | W | R,
+        [
+            "X.............x.X..........x....",
+            "........X...............X.......",
+            "",
+            "x.o.x.o.x.o.x.o.",
+            "",
+            "",
+        ],
+    ),
 ];
 
 /// Snare fills for the second half of a section's last bar (steps 8–15).

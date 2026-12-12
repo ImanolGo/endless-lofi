@@ -10,7 +10,7 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
 | sleep | 55–65 | 0.50–0.55 | 4.5–6.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −3.9 dB, work −4.9, energize −5.4, relax −2.5, sleep +0.9 (with the sampled drum kits loaded; recalibrated after each sound step, last for I2). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −3.5 dB, work −4.5, energize −5.4, relax −2.5, sleep +0.9 (with the sampled drum kits loaded; recalibrated after each sound step, last for B2). See docs/SOUND.md and `cargo xtask loudness`.
 
 Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
 
@@ -40,22 +40,31 @@ The keys voice chords in one style per track, and every chord takes the inversio
 
 The bass plays a pattern of chord degrees from `bassline.rs` while the kick is in, and long roots while it is out. Each track picks a pattern for its mood (the B section, when there is one, switches 60% of the time) and an approach style: a semitone below, a semitone above, or the next chord's dominant. Approach notes lead into chord changes. Sections end with a walk-up into the next one with the chance below.
 
+Since B2 the patterns have dead notes (`x`, muted and nearly pitchless), octave pops (`o`), anticipations (`>`, the next chord's root an 8th or 16th early, ringing over the change) and two-bar shapes (a call in bar 1, an answer in bar 2). The bass stream (`Engine::roll_bass`) also gives each track a plan:
+- **Locked to the kick (25% of tracks):** a note on each strong kick (root, fifth, root, octave in turn), no longer than a dotted 8th.
+- **In the kick's gaps (15%):** the root on the downbeat and up to three notes on the 8th off-beats the kick leaves free.
+- **A riff (30% of the other focus, work and energize tracks):** a two-bar figure for the A sections, repeated with one note changed on every fourth pass. The B section goes back to its pattern for contrast.
+- **Walking bars:** the `walking` pattern is generated, not fixed. It has the root on beat 1, a scale step, the third, fifth, octave or seventh on beats 2 and 3, and an approach on beat 4. It never walks the same bar twice in a row.
+- **Phrase-end fills (35% of every fourth bar inside a section):** a run up to the next root, an octave drop, or a rest before the downbeat.
+
+The status line shows the plan in place of the pattern's name when there is one. Sleep's bass is the sub under its loops, so its patterns only wait.
+
 | Mood | Bass patterns | Walk-ups |
 |---|---|---|
-| focus | held, pulse, two-feel, dotted, walking | 50% |
-| work | pulse, two-feel, dotted, walking, pushed, syncopated | 60% |
-| energize | pulse, dotted, pushed, syncopated, octaves | 50% |
-| relax | held, breathing, pulse, two-feel, dotted | 40% |
-| sleep | held, breathing | 20% |
+| focus | held, pulse, two-feel, dotted, walking, dead notes, anticipate, call and answer, half-time, lazy fifth, boom, sevenths, tenth up, dotted dead, soul, two-bar walk | 50% |
+| work | pulse, two-feel, dotted, walking, pushed, syncopated, dead notes, octave pop, anticipate, call and answer, boom, tenth up, dotted dead, soul, two-bar walk | 60% |
+| energize | pulse, dotted, pushed, syncopated, octaves, dead notes, octave pop, boom, bounce, push and pop, soul | 50% |
+| relax | held, breathing, pulse, two-feel, dotted, anticipate, late anticipation, half-time, lazy fifth, sevenths, tenth up, long answer | 40% |
+| sleep | held, breathing, late anticipation, half-time, long answer | 20% |
 
 Drums come from the groove library in `drums.rs`. Each track picks a groove tagged for its mood, and the B section switches to another 60% of the time. Which maybe-hits play, and which hats calmer moods leave out (relax plays about 75% of them), is decided once per track, so the beat loops. A section's last bar gets a snare fill (45%), a one-beat drop (25%) or a filter dip (30%).
 
 | Mood | Grooves |
 |---|---|
-| focus | boom bap, lazy, push, half-time, rim shuffle, ride, bossa, shaker groove |
-| work | boom bap, push, rim shuffle, 16th hats, broken, ride, shaker groove |
+| focus | boom bap, lazy, push, half-time, rim shuffle, ride, bossa, shaker groove, half-time push |
+| work | boom bap, push, rim shuffle, 16th hats, broken, ride, shaker groove, two-step, half-time push |
 | energize | boom bap, push, four on the floor, 16th hats, broken |
-| relax | lazy, half-time, rim shuffle, sparse, bossa, shaker groove |
+| relax | lazy, half-time, rim shuffle, sparse, bossa, shaker groove, half-time push |
 | sleep | (no drums) |
 
 Melody density sets how many notes each bar of the track's hook has (about density × 13, at most 4: 1–2 in sleep, 3–4 in focus, 4 in work and energize). The hook is written once per track and then develops (PLAN2 C1, from its own random stream, so the rest of the music doesn't move): up to three variants, each one operator on one bar of the phrase (a diatonic sequence up or down, intervals widened by a step, an upper-neighbour grace before the longest note, displaced by an eighth, cut to its first half; in sleep half speed instead of the last two), realized over the same chords and dropped if it spans more than a ninth, leaps over a sixth or lands more than a fourth from the note it stands for. Each 4-bar pass plays one version: the hook as written on the first pass, every third or fourth pass, all through the B section (the harmony changes there) and the return; a variant otherwise, the ones that change the rhythm at most once in four passes. A keys-only intro reveals the hook on 60% of tracks, one note per two bars, strongest metric position first; a breakdown that carries the hook takes its notes away the same way. On 40% of tracks the return doubles the hook: a third or a sixth below on the lead, 0.15 softer, or an octave above on the counter-melody's instrument, 0.25 softer (only when the counter isn't playing). Without a counter-melody, calm moods more often pick a hook form with rests; a track with a counter-melody (the chance in the table) does so two times in three, and the counter's answers are written into those rests. Since PLAN2 C2, 40% of those tracks play a guide-tone line instead (from its own stream; the hook is written the same either way): on each chord its 3rd or 7th nearest the last note, held for the chord, soft (0.6), between C4 and E5, under the hook. A note is kept only if it is consonant with the hook on beats 1 and 3 (a 3rd, 6th, 5th or octave), stays below it, and makes no parallel fifth or octave; it enters on the first 8th where the hook doesn't start a note. If a chord has no tone that fits, the track keeps no second voice. While the guide tones play with the hook, the comping thins to shell voicings, so no more than two melodic voices are in front. On half the tracks, one bar in eight, the bass follows the hook's long notes a tenth below instead of its pattern.
