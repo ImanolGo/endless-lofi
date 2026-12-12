@@ -51,6 +51,19 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 **Per-track timbre drift (done)**
 - Each track rolls small random offsets for FM index, filter cutoff, envelope times and detune within safe ranges (`Inst::patch`). Only timbre varies, never pitch. This is cheap variety that samples can't give.
 
+**Articulation (docs/PLAN2.md P2, done)**
+- From its own stream in `Performance` (`art`), so the timing draws don't move. Each track draws its lengths; every note gets a little more.
+- Lengths:
+  - the hook overlaps its next note by 20–40 ms;
+  - comping stabs (hits shorter than a beat) last 50–70% of the gap to the next hit, at most a beat;
+  - bass pattern notes last 80–90% of their room, half of it before a rest (more than a beat);
+  - held chords release 30–60 ms after the chord change, not on it.
+- Bass: a ghost note (velocity 0.2, 40 ms) on the 16th before beat 3 on 15% of bars, where the pattern rests; about one note in eight slides up from a semitone below over 50–70 ms.
+- Hook notes a beat or longer: a grace note a scale step above, 30–50 ms early at 0.6 of the velocity (6%), or a scoop of 30–50 cents over 40–80 ms (25%).
+- Vibrato on organ leads and counters over 0.6 s: from 250–400 ms in, 5–5.5 Hz, ±10–15 cents, fading in over 0.3 s. The flute keeps its own.
+- Every pitched note: detune of up to ±3 cents and brightness ±5%, from pink generators, so neighbouring notes drift together.
+- Pitch moves through `Voice::set_bend`, `set_vibrato` and `set_detune` (synth and sampled voices; the Karplus-Strong plucks keep their tuning).
+
 **Preset balance**
 - Each preset has an output gain so that the first 200 ms of a note matches the reference preset of its role (e-piano, warm pad, round bass) within 3 dB. The test `presets_are_balanced` enforces it. Plucks need large gains (≈3–6×), because a Karplus-Strong burst is quiet for its peaks, and their peaks run 2–3× higher than the e-piano's. The bus saturators and the output limiter absorb them.
 

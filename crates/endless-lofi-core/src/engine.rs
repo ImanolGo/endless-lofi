@@ -148,6 +148,45 @@ const LIMIT_DB: f32 = -1.5;
 /// Seeds the performance stream (`Performance`) from the engine seed.
 const PERF_SEED: u64 = 0x9E7F_0B1A_0002;
 
+/// Articulation (docs/PLAN2.md P2), drawn from `Performance::art`.
+/// The melody overlaps the next note by this much (ms, per track).
+const LEGATO_MS: (f32, f32) = (20.0, 40.0);
+/// Comping stabs (hits shorter than a beat) last this share of the gap to
+/// the next hit, at most a beat.
+const STAB: (f32, f32) = (0.5, 0.7);
+/// Bass notes last this share of their room; before a rest (more than a
+/// beat of room) half of it.
+const BASS_LEN: (f32, f32) = (0.8, 0.9);
+/// A bass ghost note on the 16th before beat 3, on this share of bars.
+const BASS_GHOST: f32 = 0.15;
+const BASS_GHOST_VEL: f32 = 0.2;
+const BASS_GHOST_S: f32 = 0.04;
+/// A slide from a semitone below into this share of bass notes, over
+/// 50 to 70 ms.
+const BASS_SLIDE: f32 = 0.125;
+const BASS_SLIDE_MS: (f32, f32) = (50.0, 70.0);
+/// Hook notes a beat or longer: a grace note a step above, 30 to 50 ms
+/// before, at 0.6 of the velocity (rare); else a scoop of 30 to 50 cents
+/// over 40 to 80 ms (some).
+const GRACE: f32 = 0.06;
+const GRACE_MS: (f32, f32) = (30.0, 50.0);
+const GRACE_VEL: f32 = 0.6;
+const SCOOP: f32 = 0.25;
+const SCOOP_CENTS: (f32, f32) = (30.0, 50.0);
+const SCOOP_MS: (f32, f32) = (40.0, 80.0);
+/// Vibrato on sustained lead notes over 0.6 s: starting 250 to 400 ms in,
+/// 5 to 5.5 Hz, ±10 to 15 cents.
+const VIB_MIN_S: f32 = 0.6;
+const VIB_DELAY_S: (f32, f32) = (0.25, 0.4);
+const VIB_HZ: (f32, f32) = (5.0, 5.5);
+const VIB_CENTS: (f32, f32) = (10.0, 15.0);
+/// Every pitched note: detune of up to ± this many cents, and its
+/// brightness ± this share, from pink generators.
+const DETUNE_CENTS: f32 = 3.0;
+const CUTOFF_VAR: f32 = 0.05;
+/// Held chords release this long after the chord change (ms).
+const PEDAL_LAG_MS: (f32, f32) = (30.0, 60.0);
+
 // Performance (docs/PLAN2.md P1): how the band plays the notes, from its
 // own random stream, so nothing composed moves.
 /// Band drift: each part's timing is 0.6 of a generator the band shares
@@ -424,6 +463,17 @@ struct Performance {
     last: [i32; 2],
     /// Frame of the last keys chord, to tell a chord after a rest.
     last_chord: u64,
+    /// Articulation (P2): its own stream and generators, so the timing
+    /// draws above don't move; the track's lengths.
+    art: Rng,
+    detune: Pink,
+    cutoff: Pink,
+    legato_s: f32,
+    stab: f32,
+    bass_len: f32,
+    pedal_lag_s: f32,
+    /// This bar has a bass ghost note.
+    ghost_bar: bool,
 }
 
 impl Performance {
@@ -447,6 +497,14 @@ impl Performance {
             up: false,
             last: [0; 2],
             last_chord: 0,
+            art: Rng::new(s ^ 8),
+            detune: Pink::new(s ^ 9),
+            cutoff: Pink::new(s ^ 10),
+            legato_s: 0.03,
+            stab: 0.6,
+            bass_len: 0.85,
+            pedal_lag_s: 0.045,
+            ghost_bar: false,
         }
     }
 
@@ -460,6 +518,11 @@ impl Performance {
         self.lay_back_ms = r.range(LAY_BACK_MS.0, LAY_BACK_MS.1);
         self.ritard = r.range(RITARD.0, RITARD.1);
         self.up = false;
+        let a = &mut self.art;
+        self.legato_s = a.range(LEGATO_MS.0, LEGATO_MS.1) * 0.001;
+        self.stab = a.range(STAB.0, STAB.1);
+        self.bass_len = a.range(BASS_LEN.0, BASS_LEN.1);
+        self.pedal_lag_s = a.range(PEDAL_LAG_MS.0, PEDAL_LAG_MS.1) * 0.001;
     }
 
     /// One eighth note on: the band's drift moves.
@@ -483,6 +546,7 @@ impl Performance {
     fn bar(&mut self) {
         let target = 1.0 + TEMPO_DRIFT * self.tempo_pink.sample().clamp(-1.0, 1.0);
         self.tempo_drift += 0.25 * (target - self.tempo_drift);
+        self.ghost_bar = self.art.chance(BASS_GHOST);
     }
 }
 
@@ -2483,11 +2547,35 @@ impl Engine {
             ))
         });
         let (kind, gain) = sampled.unwrap_or((kind, patch.gain));
+        // Vibrato on sustained lead voices (the flute has its own).
+        let vibrato = matches!(role, Role::Lead | Role::Counter)
+            && matches!(kind, Kind::Organ { .. })
+            && gate_s > VIB_MIN_S;
         self.spawn(kind, bus, gain, note, vel, delay, gate_s, pan);
+        // Every note a little off, and a little brighter or darker (P2).
+        let detune = DETUNE_CENTS * self.perf.detune.sample().clamp(-1.0, 1.0);
+        let bright = 1.0 + CUTOFF_VAR * self.perf.cutoff.sample().clamp(-1.0, 1.0);
+        if let Some(v) = self.voices.last_mut() {
+            v.set_detune(detune);
+        }
+        if vibrato {
+            let a = &mut self.perf.art;
+            let (cents, hz, after) = (
+                a.range(VIB_CENTS.0, VIB_CENTS.1),
+                a.range(VIB_HZ.0, VIB_HZ.1),
+                a.range(VIB_DELAY_S.0, VIB_DELAY_S.1),
+            );
+            if let Some(v) = self.voices.last_mut() {
+                v.set_vibrato(cents, hz, after);
+            }
+        }
         // Its own brightness: from the velocity, closing as it rings
         // (pads hold theirs).
         if let Some(i) = TONE_ROLES.iter().position(|&r| r == role) {
-            let hz = self.track.tone_hz[i] * TONE_OVER * 2f32.powf(TONE_VEL_OCTAVES * (vel - 1.0));
+            let hz = self.track.tone_hz[i]
+                * TONE_OVER
+                * 2f32.powf(TONE_VEL_OCTAVES * (vel - 1.0))
+                * bright;
             let close = if role == Role::Pad { 0.0 } else { TONE_CLOSE };
             if let Some(v) = self.voices.last_mut() {
                 v.set_tone(hz, close);
@@ -2727,6 +2815,7 @@ impl Engine {
             let (d, v) = self.bass_time(vel);
             let root = bassline::root(key, chord) as f32;
             self.play(Role::Bass, root, v, d, len, 0.0);
+            self.bass_slide();
             return;
         }
         // No pattern notes during a walk-up, nor without the beat.
@@ -2742,16 +2831,40 @@ impl Engine {
         let Some((note, ghost)) =
             bassline::note(pattern[s as usize], key, chord, next, self.track.approach)
         else {
+            // A ghost note on the 16th before beat 3, on some bars (P2).
+            if s == 7 && self.perf.ghost_bar && self.walk.is_none() {
+                let (d, v) = self.bass_time(BASS_GHOST_VEL);
+                let root = bassline::root(key, chord) as f32;
+                self.play(Role::Bass, root, v, d, BASS_GHOST_S, 0.0);
+            }
             return;
         };
         let (vel, len) = if ghost {
             (0.3, 1.0)
         } else {
-            let len = self.bass_room(s) as f32 * 0.92;
-            (if len > 6.0 { 0.5 } else { 0.6 }, len)
+            let room = self.bass_room(s) as f32;
+            // Before a rest, half the room; else most of it.
+            let len = room * if room > 4.0 { 0.5 } else { self.perf.bass_len };
+            (if room > 6.0 { 0.5 } else { 0.6 }, len)
         };
         let (d, v) = self.bass_time(vel);
         self.play(Role::Bass, note as f32, v, d, len * step_s, 0.0);
+        if !ghost {
+            self.bass_slide();
+        }
+    }
+
+    /// About one bass note in eight slides up from a semitone below (P2);
+    /// called right after the note is played.
+    fn bass_slide(&mut self) {
+        let a = &mut self.perf.art;
+        let slide = a.chance(BASS_SLIDE);
+        let ms = a.range(BASS_SLIDE_MS.0, BASS_SLIDE_MS.1);
+        if slide {
+            if let Some(v) = self.voices.last_mut() {
+                v.set_bend(-100.0, ms * 0.001);
+            }
+        }
     }
 
     /// Steps until the bass's next note in this bar (pattern, chord change
@@ -2806,7 +2919,8 @@ impl Engine {
         match COMPS[self.comp_index()].comp {
             Comp::Hold => {
                 if chord_start {
-                    let gate = chord_s * 0.92;
+                    // The pedal comes up just after the next chord.
+                    let gate = chord_s + self.perf.pedal_lag_s;
                     self.strum(voicing, Pick::All, 0.32, gate, swing);
                 } else if s == 10
                     && layers.has(Layers::KICK)
@@ -2817,7 +2931,19 @@ impl Engine {
             }
             Comp::Rhythm(hits) => {
                 for hit in hits.iter().filter(|h| h.step == s) {
-                    self.strum(voicing, hit.pick, hit.vel, hit.len * step_s, swing);
+                    // Stabs (shorter than a beat) last a share of the gap
+                    // to the next hit, at most a beat.
+                    let len = if hit.len < 4.0 {
+                        let next = hits
+                            .iter()
+                            .map(|h| (h.step + STEPS_PER_BAR - s - 1) % STEPS_PER_BAR + 1)
+                            .min()
+                            .unwrap_or(STEPS_PER_BAR);
+                        (next as f32 * self.perf.stab).min(4.0)
+                    } else {
+                        hit.len
+                    };
+                    self.strum(voicing, hit.pick, hit.vel, len * step_s, swing);
                 }
                 // A chord that changes mid-bar where the pattern has no hit
                 // still gets voiced, softly.
@@ -3050,8 +3176,8 @@ impl Engine {
         }
         let note = note + shift;
         let step_s = 15.0 / self.track.bpm;
-        // Slightly legato, with a small accent on the beat.
-        let gate = step_s * (len as f32 + 0.3);
+        // Legato by the track's overlap, with a small accent on the beat.
+        let gate = step_s * len as f32 + self.perf.legato_s;
         let accent = if s % 4 == 0 { 0.04 } else { 0.0 };
         let (vel, mut ms) = self.phrase(&line, s, note - shift, 0);
         // Leaning back: on the beat late, off the beat with the hats.
@@ -3065,7 +3191,45 @@ impl Engine {
         #[cfg(test)]
         self.note_log.push((Role::Lead, self.bar, s, note));
         let pan = self.track.lead_pan;
+        // Long notes: rarely a grace note a step above just before, else
+        // sometimes a scoop up into the note.
+        let (grace, scoop) = if len >= 4 {
+            let a = &mut self.perf.art;
+            let roll = a.f32();
+            let ms = a.range(GRACE_MS.0, GRACE_MS.1);
+            let cents = a.range(SCOOP_CENTS.0, SCOOP_CENTS.1);
+            let over = a.range(SCOOP_MS.0, SCOOP_MS.1) * 0.001;
+            (
+                (roll < GRACE).then_some(ms),
+                (GRACE..GRACE + SCOOP)
+                    .contains(&roll)
+                    .then_some((cents, over)),
+            )
+        } else {
+            (None, None)
+        };
+        if let Some(ms) = grace {
+            let chord = self.current_chord();
+            let scale = PROGRESSIONS[self.track.harmony[0].progression].scale;
+            let sc = theory::chord_scale(chord, scale);
+            let key = self.track.key;
+            let up =
+                theory::scale_walk(theory::snap_to_scale(note, key, sc.pcs()), key, sc.pcs(), 1);
+            let early = (ms * 0.001 * self.sr) as i64;
+            let gd = (d - early).max(0);
+            self.play(
+                Role::Lead,
+                up as f32,
+                v * GRACE_VEL,
+                gd,
+                ms * 0.001 + 0.01,
+                pan,
+            );
+        }
         self.play(Role::Lead, note as f32, v, d, gate, pan);
+        if let (Some((cents, over)), Some(voice)) = (scoop, self.voices.last_mut()) {
+            voice.set_bend(-cents, over);
+        }
         if sec.part == Part::Return && self.track.hook.double != 0 {
             self.double_hook(note, v, d, gate, sec.layers);
         }

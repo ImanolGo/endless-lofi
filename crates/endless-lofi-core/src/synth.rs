@@ -705,7 +705,19 @@ pub struct Voice {
     tone_close: f32,
     tone_a: f32,
     tone_lp: f32,
+    /// Articulation (docs/PLAN2.md P2): a bend from `bend_cents` back to
+    /// the note over `bend_s` (a scoop or a slide), and vibrato of
+    /// `vib_cents` at `vib_hz` that fades in from `vib_delay_s`.
+    bend_cents: f32,
+    bend_s: f32,
+    vib_cents: f32,
+    vib_hz: f32,
+    vib_delay_s: f32,
+    detune_cents: f32,
 }
+
+/// How long vibrato takes to reach its depth once it starts (s).
+const VIB_FADE_S: f32 = 0.3;
 
 /// How long a note's brightness takes to close (s), see `Voice::set_tone`.
 const TONE_CLOSE_S: f32 = 1.5;
@@ -740,6 +752,54 @@ impl Voice {
             tone_close: 0.0,
             tone_a: 1.0,
             tone_lp: 0.0,
+            bend_cents: 0.0,
+            bend_s: 0.0,
+            vib_cents: 0.0,
+            vib_hz: 0.0,
+            vib_delay_s: 0.0,
+            detune_cents: 0.0,
+        }
+    }
+
+    /// Play the note `cents` off its pitch throughout.
+    pub fn set_detune(&mut self, cents: f32) {
+        self.detune_cents = cents;
+    }
+
+    /// Start the note `cents` off its pitch and bend to it over `seconds`
+    /// (a scoop of a few tens of cents, or a slide from a semitone below).
+    pub fn set_bend(&mut self, cents: f32, seconds: f32) {
+        self.bend_cents = cents;
+        self.bend_s = seconds.max(1e-3);
+    }
+
+    /// Vibrato of ±`cents` at `hz`, starting `delay_s` into the note and
+    /// fading in over 0.3 s.
+    pub fn set_vibrato(&mut self, cents: f32, hz: f32, delay_s: f32) {
+        self.vib_cents = cents;
+        self.vib_hz = hz;
+        self.vib_delay_s = delay_s;
+    }
+
+    /// The pitch factor at `ts` seconds into the note: 1 without a bend or
+    /// vibrato.
+    fn pitch(&self, ts: f32) -> f32 {
+        let mut cents = self.detune_cents;
+        if ts < self.bend_s {
+            cents += self.bend_cents * (1.0 - ts / self.bend_s);
+        }
+        if self.vib_cents > 0.0 && ts > self.vib_delay_s {
+            let t = ts - self.vib_delay_s;
+            let fade = (t / VIB_FADE_S).min(1.0);
+            cents += self.vib_cents * fade * (TAU * self.vib_hz * t).sin();
+        }
+        if cents == 0.0 {
+            1.0
+        } else {
+            // 2^(c / 1200) to second order: within 0.02 cents up to a
+            // semitone.
+            let x = cents * (std::f32::consts::LN_2 / 1200.0);
+            1.0 + x * (1.0 + 0.5 * x)
         }
     }
 
@@ -789,6 +849,7 @@ impl Voice {
             self.t += 1;
             return 0.0;
         }
+        let ratio = self.pitch(self.t as f32 / sr) as f64;
         let Kind::Sample {
             pos, step, release, ..
         } = &mut self.kind
@@ -803,7 +864,7 @@ impl Voice {
         }
         let frac = (*pos - i as f64) as f32;
         let s = data[i] + (data[i + 1] - data[i]) * frac;
-        *pos += *step;
+        *pos += *step * ratio;
         let env = if self.t > self.gate {
             let e = (-((self.t - self.gate) as f32) / (*release * sr)).exp();
             if e < 1e-3 {
@@ -843,7 +904,7 @@ impl Voice {
             }
         };
         self.t += 1;
-        let f = self.freq;
+        let f = self.freq * self.pitch(ts);
         let vel = self.vel;
 
         let out = match &mut self.kind {
@@ -1730,5 +1791,39 @@ mod tests {
             n += 1;
         }
         assert!(v.is_done() && n < 80, "{n}");
+    }
+
+    /// A bend starts its cents off and lands on the note; vibrato waits,
+    /// then swings by its depth; detune holds throughout.
+    #[test]
+    fn bends_and_vibrato_move_the_pitch_as_set() {
+        let cents = |r: f32| 1200.0 * r.log2();
+        let mut v = Voice::new(
+            Kind::Rim {
+                phases: [0.0; 2],
+                hp: 0.0,
+                prev: 0.0,
+            },
+            Bus::Keys,
+            440.0,
+            0.5,
+            0,
+            1000,
+            0.0,
+            1.0,
+            1,
+        );
+        v.set_bend(-100.0, 0.06);
+        assert!((cents(v.pitch(0.0)) + 100.0).abs() < 0.5);
+        assert!((cents(v.pitch(0.03)) + 50.0).abs() < 0.5);
+        assert_eq!(v.pitch(0.07), 1.0);
+        v.set_vibrato(12.0, 5.0, 0.3);
+        assert_eq!(v.pitch(0.29), 1.0);
+        let peak = (0..2000)
+            .map(|i| cents(v.pitch(0.7 + i as f32 * 0.0005)).abs())
+            .fold(0.0f32, f32::max);
+        assert!((peak - 12.0).abs() < 0.3, "{peak}");
+        v.set_detune(3.0);
+        assert!((cents(v.pitch(0.1)) - 3.0).abs() < 0.05);
     }
 }

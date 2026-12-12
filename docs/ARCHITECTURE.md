@@ -46,6 +46,8 @@
 │ PERFORMER   per-track drum feel (hat swing, snare and bass offsets,  │
 │             accent shape) · voiced, rolled chords · phrase-shaped,   │
 │             laid-back hook · 1/f band drift · tempo drift, ritard    │
+│             · articulation: lengths, bass ghosts and slides, grace   │
+│             notes, scoops, vibrato, per-note detune                  │
 │      │                                                               │
 │ RENDERER    presets per track: FM keys/bells, organ, KS plucks,      │
 │             flute, polyBLEP pads, basses · kick, snare, hat          │
