@@ -10,7 +10,7 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
 | sleep | 55–65 | 0.50–0.55 | 4.5–6.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.4 dB, work −4.7, energize −5.5, relax −3.5, sleep −5.9 (with the sampled drum kits loaded; lower since the glue in M3). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.4 dB, work −4.7, energize −6.0, relax −3.5, sleep −5.9 (with the sampled drum kits loaded; lower since the glue in M3). See docs/SOUND.md and `cargo xtask loudness`.
 
 Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
 
@@ -22,7 +22,7 @@ Glue (M3): the reduction on the kicks and the wet share per track, the drums' pa
 |---|---|---|---|---|---|---|---|---|---|
 | focus | 1.0 | 9–12 kHz | −6 dB | 35% | 55% | 3.5–5.5 dB | 55–75% | 0.25 | 0.3 |
 | work | 1.05 | 9–12 kHz | +2 dB | 35% | 55% | 3.5–5.5 dB | 55–75% | 0.3 | 0.15 |
-| energize | 1.1 | 6.5–9 kHz | +0.5 dB | 30% | 50% | 2.5–3.5 dB | 30–45% | — | 0.15 |
+| energize | 1.1 | 6.5–9 kHz | +0.5 dB | 30% | 50% | 2–3 dB | 25–35% | — | 0.15 |
 | relax | 0.7 | 6.5–9 kHz | −6 dB | 40% | 55% | 3–4.5 dB | 50–65% | 0.2 | 0.3 |
 | sleep | 0.8 | — | −10 dB | 30% | 60% | leveller, 2 dB | 100% | — | — |
 
@@ -58,7 +58,7 @@ Drums come from the groove library in `drums.rs`. Each track picks a groove tagg
 | relax | lazy, half-time, rim shuffle, sparse, bossa, shaker groove |
 | sleep | (no drums) |
 
-Melody density sets how many notes each bar of the track's hook has (about density × 13, at most 4: 1–2 in sleep, 3–4 in focus, 4 in work and energize). The hook is written once per track and repeats as written. Without a counter-melody, calm moods more often pick a hook form with rests; a track with a counter-melody (the chance in the table) does so two times in three, and the counter's answers are written into those rests.
+Melody density sets how many notes each bar of the track's hook has (about density × 13, at most 4: 1–2 in sleep, 3–4 in focus, 4 in work and energize). The hook is written once per track and then develops (PLAN2 C1, from its own random stream, so the rest of the music doesn't move): up to three variants, each one operator on one bar of the phrase (a diatonic sequence up or down, intervals widened by a step, an upper-neighbour grace before the longest note, displaced by an eighth, cut to its first half; in sleep half speed instead of the last two), realized over the same chords and dropped if it spans more than a ninth, leaps over a sixth or lands more than a fourth from the note it stands for. Each 4-bar pass plays one version: the hook as written on the first pass, every third or fourth pass, all through the B section (the harmony changes there) and the return; a variant otherwise, the ones that change the rhythm at most once in four passes. A keys-only intro reveals the hook on 60% of tracks, one note per two bars, strongest metric position first; a breakdown that carries the hook takes its notes away the same way. On 40% of tracks the return doubles the hook: a third or a sixth below on the lead, 0.15 softer, or an octave above on the counter-melody's instrument, 0.25 softer (only when the counter isn't playing). Without a counter-melody, calm moods more often pick a hook form with rests; a track with a counter-melody (the chance in the table) does so two times in three, and the counter's answers are written into those rests.
 
 Each track also picks an ensemble from the mood's instrument pools (`keys`, `leads`, `pads`, `basses` in `mood.rs`). The counter-melody comes from the lead pool but never repeats the lead instrument. Since PLAN2 V1 the pools are even (no doubled entries) and wide enough that, over 90 minutes, no keys, lead or counter instrument takes much more than a quarter of its role (`cargo xtask variety 90`); pads and basses have only two or three instruments until new ones arrive (I1):
 
