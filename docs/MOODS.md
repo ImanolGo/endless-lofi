@@ -10,7 +10,7 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
 | sleep | 55–65 | 0.50–0.55 | 4.5–6.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −3.3 dB, work −4.6, energize −5.6, relax −3.2, sleep −0.3 (with the sampled drum kits loaded; recalibrated after each sound step, last for I1). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −3.9 dB, work −4.9, energize −5.4, relax −2.5, sleep +0.9 (with the sampled drum kits loaded; recalibrated after each sound step, last for I2). See docs/SOUND.md and `cargo xtask loudness`.
 
 Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
 
@@ -60,15 +60,15 @@ Drums come from the groove library in `drums.rs`. Each track picks a groove tagg
 
 Melody density sets how many notes each bar of the track's hook has (about density × 13, at most 4: 1–2 in sleep, 3–4 in focus, 4 in work and energize). The hook is written once per track and then develops (PLAN2 C1, from its own random stream, so the rest of the music doesn't move): up to three variants, each one operator on one bar of the phrase (a diatonic sequence up or down, intervals widened by a step, an upper-neighbour grace before the longest note, displaced by an eighth, cut to its first half; in sleep half speed instead of the last two), realized over the same chords and dropped if it spans more than a ninth, leaps over a sixth or lands more than a fourth from the note it stands for. Each 4-bar pass plays one version: the hook as written on the first pass, every third or fourth pass, all through the B section (the harmony changes there) and the return; a variant otherwise, the ones that change the rhythm at most once in four passes. A keys-only intro reveals the hook on 60% of tracks, one note per two bars, strongest metric position first; a breakdown that carries the hook takes its notes away the same way. On 40% of tracks the return doubles the hook: a third or a sixth below on the lead, 0.15 softer, or an octave above on the counter-melody's instrument, 0.25 softer (only when the counter isn't playing). Without a counter-melody, calm moods more often pick a hook form with rests; a track with a counter-melody (the chance in the table) does so two times in three, and the counter's answers are written into those rests. Since PLAN2 C2, 40% of those tracks play a guide-tone line instead (from its own stream; the hook is written the same either way): on each chord its 3rd or 7th nearest the last note, held for the chord, soft (0.6), between C4 and E5, under the hook. A note is kept only if it is consonant with the hook on beats 1 and 3 (a 3rd, 6th, 5th or octave), stays below it, and makes no parallel fifth or octave; it enters on the first 8th where the hook doesn't start a note. If a chord has no tone that fits, the track keeps no second voice. While the guide tones play with the hook, the comping thins to shell voicings, so no more than two melodic voices are in front. On half the tracks, one bar in eight, the bass follows the hook's long notes a tenth below instead of its pattern.
 
-Each track also picks an ensemble from the mood's instrument pools (`keys`, `leads`, `pads`, `basses` in `mood.rs`). The counter-melody comes from the lead pool but never repeats the lead instrument. Since PLAN2 V1 the pools are even (no doubled entries) and wide enough that, over 90 minutes, no keys, lead or counter instrument takes much more than a quarter of its role (`cargo xtask variety 90`); pads and basses have only two or three instruments until new ones arrive (I1):
+Each track also picks an ensemble from the mood's instrument pools (`keys`, `leads`, `pads`, `basses` in `mood.rs`). The counter-melody comes from the lead pool but never repeats the lead instrument. Since PLAN2 V1 the pools are even (no doubled entries) and wide enough that, over 90 minutes, no keys, lead or counter instrument takes much more than a quarter of its role (`cargo xtask variety 90`); basses have only two or three instruments until B1:
 
 | Mood | Keys | Lead / counter | Pad | Bass |
 |---|---|---|---|---|
-| focus | e-piano, vibraphone, organ, muted guitar, nylon, harp, wurlitzer | e-piano, nylon, vibraphone, flute, bells, harp, kalimba, marimba | warm, string | round, sub, pluck |
-| work | e-piano, vibraphone, organ, muted guitar, nylon, wurlitzer | e-piano, nylon, vibraphone, flute, bells, harp, marimba, celesta | warm, string | round, pluck, sub |
-| energize | e-piano, organ, muted guitar, nylon, vibraphone | nylon, bells, vibraphone, flute, e-piano | warm, string | pluck, round |
-| relax | e-piano, vibraphone, nylon, harp | flute, vibraphone, nylon, e-piano, harp, kalimba, celesta | warm, string | sub, round, pluck |
-| sleep | e-piano, vibraphone, harp, nylon | vibraphone, flute, harp, bells, e-piano, music box, celesta, kalimba | warm, string | sub (synthesized) |
+| focus | e-piano, vibraphone, organ, muted guitar, nylon, harp, wurlitzer | e-piano, nylon, vibraphone, flute, bells, harp, kalimba, marimba | warm, string, juno, tape strings, vowel | round, sub, pluck |
+| work | e-piano, vibraphone, organ, muted guitar, nylon, wurlitzer | e-piano, nylon, vibraphone, flute, bells, harp, marimba, celesta | warm, string, juno, tape strings, tape flute | round, pluck, sub |
+| energize | e-piano, organ, muted guitar, nylon, vibraphone | nylon, bells, vibraphone, flute, e-piano | warm, string, juno, tape strings | pluck, round |
+| relax | e-piano, vibraphone, nylon, harp | flute, vibraphone, nylon, e-piano, harp, kalimba, celesta | warm, string, juno, tape flute, vowel | sub, round, pluck |
+| sleep | e-piano, vibraphone, harp, nylon | vibraphone, flute, harp, bells, e-piano, music box, celesta, kalimba | warm, string, vowel, tape flute | sub (synthesized) |
 
 **No-repeat memory** (`Memory` in `engine.rs`, fixed-size rings): a draw that repeats a recent one is drawn again from the same stream (up to 8 times). It remembers the progression over 8 tracks, the hook's rhythm over 6, the groove over 4, the lead instrument and the key over 2, and the keys and counter instruments over 1, each holding at most half of the mood's pool so there is always something left to draw. The (progression, groove, lead) triple is kept for 30 tracks: if the redraws fail, the first lead in the pool that makes a new triple plays.
 
@@ -117,7 +117,7 @@ Sleep is not a slow beat track. The hook, counter-melody, comping and bass line 
 - **Instruments and placement:** the voices take turns on the keys, lead and counter instruments. They sit evenly across ±0.6, at velocities 0.22–0.3, with low notes drawn toward the centre, and every note fades in over 50–400 ms.
 - **Sections:** voices enter one by one through the intro, half of them drop out in a breakdown, and they leave through the outro.
 - **Under the loops:** the pad keeps its slow chords (two bars each) with the long tail of M5. The bass is a synthesized sine sub an octave under the root, 35–60 Hz, held for the chord and faded in over 0.5 s.
-- **Not done:** the vowel and frozen pads, which wait for I2.
+- **Frozen pad (I2):** half the sleep tracks (and 35% of relax tracks, `MoodParams::freeze`) hold a frozen pad under the chords: the key's root and fifth, smeared into a still 4 s loop.
 
 ## Evidence (short)
 

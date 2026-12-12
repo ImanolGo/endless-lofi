@@ -17,6 +17,7 @@ pub mod bassline;
 pub mod control;
 pub mod drums;
 pub mod engine;
+pub mod fft;
 pub mod fx;
 pub mod groove;
 mod groove_table;

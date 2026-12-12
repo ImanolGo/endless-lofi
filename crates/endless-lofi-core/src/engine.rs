@@ -11,8 +11,8 @@ use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS};
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
-    Ducker, Fdn, Glue, Limiter, Lowpass, Plate, Tape, TapeEcho, TapeStop, Texture, Vinyl, Wear,
-    WowFlutter,
+    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, Plate, Tape, TapeEcho, TapeStop, Texture, Vinyl,
+    Wear, WowFlutter,
 };
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
@@ -123,6 +123,12 @@ const ROOM_WET: f32 = 0.3;
 
 /// Seeds the loops stream (`Engine::loop_rng`, C5).
 const LOOP_SEED: u64 = 0x100B_5EED_0009;
+/// Seeds the frozen pad's stream (`Engine::freeze_rng`, I2).
+const FREEZE_SEED: u64 = 0xF2EE_2E00_000A;
+/// The frozen pad's level under the chords, times the mood's pad level.
+const FREEZE_LEVEL: f32 = 0.5;
+/// Its partials stop here (Hz): a dark cloud.
+const FREEZE_CUTOFF: f32 = 1500.0;
 /// Sleep's loops (after Eno's *Music for Airports*): five to seven voices,
 /// each a phrase of one to four notes, on loop lengths in beats that share
 /// no factor, so the whole never repeats within a track.
@@ -850,6 +856,9 @@ pub struct Engine {
     hook_rng: Rng,
     voice_rng: Rng,
     loop_rng: Rng,
+    freeze_rng: Rng,
+    freeze: Freeze,
+    freeze_on: bool,
     /// Tape and vinyl (M4).
     tape: Tape,
     wear: Wear,
@@ -1007,6 +1016,9 @@ impl Engine {
             hook_rng: Rng::new(seed ^ HOOK_SEED),
             voice_rng: Rng::new(seed ^ VOICE_SEED),
             loop_rng: Rng::new(seed ^ LOOP_SEED),
+            freeze_rng: Rng::new(seed ^ FREEZE_SEED),
+            freeze: Freeze::new(sample_rate, seed ^ FREEZE_SEED ^ 0x1),
+            freeze_on: false,
             tape: Tape::new(sample_rate),
             wear: Wear::new(seed ^ TAPE_SEED ^ 0x3A),
             bass_harm: BassHarmonics::new(sample_rate),
@@ -1495,6 +1507,7 @@ impl Engine {
             self.voice_rng = Rng::new(seed ^ VOICE_SEED);
             self.space_rng = Rng::new(seed ^ SPACE_SEED);
             self.loop_rng = Rng::new(seed ^ LOOP_SEED);
+            self.freeze_rng = Rng::new(seed ^ FREEZE_SEED);
             self.tape_rng = Rng::new(seed ^ TAPE_SEED);
             self.wear.reseed(seed ^ TAPE_SEED ^ 0x3A);
             self.voice_seed = seed.wrapping_mul(31);
@@ -1801,6 +1814,7 @@ impl Engine {
         self.roll_tape();
         self.roll_space();
         self.roll_loops();
+        self.roll_freeze();
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
@@ -1955,6 +1969,20 @@ impl Engine {
     /// This track's space, from the space stream (always the same draws):
     /// the plate's pre-delay and damping, how far its return ducks, the
     /// pad tail, and the tape echo.
+    /// Whether this track has a frozen pad (I2), from its own stream: the
+    /// key's root and fifth in two octaves, smeared into a loop that is
+    /// built a frame at a time over the next second.
+    fn roll_freeze(&mut self) {
+        self.freeze_on = self.freeze_rng.chance(self.params.freeze);
+        self.freeze.target = 0.0;
+        if self.freeze_on {
+            let root = 48 + self.track.key.rem_euclid(12);
+            let hz = |m: i32| 440.0 * 2f32.powf((m - 69) as f32 / 12.0);
+            let notes = [hz(root), hz(root + 7), hz(root + 12), hz(root + 19)];
+            self.freeze.start(self.sr, &notes, FREEZE_CUTOFF);
+        }
+    }
+
     fn roll_space(&mut self) {
         let sr = self.sr;
         let p = self.params;
@@ -2346,6 +2374,9 @@ impl Engine {
         self.frame += 1;
         if self.frame % 256 == 0 {
             self.voices.retain(|v| !v.is_done());
+            if self.freeze_on {
+                self.freeze.work(1);
+            }
             self.update_filter();
         }
 
@@ -2359,6 +2390,9 @@ impl Engine {
         parts[0] = self.keys_pan.process(self.sr, parts[0]);
         parts[0] = self.azimuth.process(self.sr, parts[0]);
         parts[1] = self.pad_chorus.process(self.sr, parts[1]);
+        // The frozen pad under the chords (I2).
+        let frozen = self.freeze.process(self.sr);
+        parts[1] = [parts[1][0] + frozen[0], parts[1][1] + frozen[1]];
         // The pad's long tail (sleep, relax).
         let tail = if self.pad_tail_on {
             self.pad_tail.process(parts[1]).map(|x| x * PAD_TAIL_WET)
@@ -3230,6 +3264,11 @@ impl Engine {
         let (start, len) = self.span_at(self.slot());
         let chord_s = len as f32 * bar_s / 2.0;
 
+        self.freeze.target = if self.freeze_on && layers.has(Layers::PAD) {
+            FREEZE_LEVEL * self.params.pad
+        } else {
+            0.0
+        };
         if chord_start && layers.has(Layers::PAD) && self.params.pad > 0.0 {
             let pad_gate = chord_s;
             let voicing = voicing::voice(

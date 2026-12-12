@@ -51,6 +51,14 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 **Per-track timbre drift (done)**
 - Each track rolls small random offsets for FM index, filter cutoff, envelope times and detune within safe ranges (`Inst::patch`). Only timbre varies, never pitch. This is cheap variety that samples can't give.
 
+**Pads (docs/PLAN2.md I2, done)**
+- **Juno pad** (`Sound::Juno`): a saw and a pulse whose width swings at 0.3–0.6 Hz, a square sub an octave down, through one two-pole low-pass that opens with the 1.2 s attack. The pad bus adds the chorus that makes it a Juno.
+- **Tape flute and tape strings** (`Sound::Tron`, after the Mellotron): sines (1, 0.3, 0.1) or three saws ±0.4% apart, each note with its own wow (0.4–1 Hz, 5–12 cents), band-limited to 150 Hz–6 kHz, a little hiss while the note sounds, and the tape running out at 8 s (fading from 7 s).
+- **Vowel pad** (`Sound::Vowel`): a saw and some noise through three state-variable band-passes at the first three formants, morphing between "oo" (300, 870, 2240 Hz) and "ah" (730, 1090, 2440 Hz) over 10–25 s.
+- **Frozen pad** (`fx::Freeze`, on half the sleep tracks and 35% of relax tracks): the spectrum of the key's root and fifth in two octaves (saw partials to 1.5 kHz), given a new random phase in each 4096-point FFT frame and overlap-added (Hann, hop 1024) around a 4 s loop that wraps, so it has no seam. The right channel reads the loop half a turn on. The FFT (`fft.rs`) is a hand-written radix-2 one. The loop is built a frame per 256 samples, so about one second after the track starts, with nothing allocated after `Engine::new`, and then fades in over two seconds. Tests: `transforms_and_inverts`, `freeze_builds_a_loop_of_the_chord`.
+- **Balance:** pads are balanced by their sustain (2 to 3 s in) in `presets_are_balanced`.
+- **Pools:** four or five pads per mood instead of two (energize has no pad layer, so its pool only waits).
+
 **Modal mallets and a pickup e-piano (docs/PLAN2.md I1, done)**
 - `Sound::Modal` (after STK's ModalBar): four two-pole resonators at a ratio table, each with its level and decay (shorter higher up the keyboard), struck by a raised-cosine pulse with unit area. The pulse is `hardness` ms wide at full velocity and wider when soft, so soft strokes ring with fewer high modes. The test `modal_voices_ring_at_their_ratios_and_brighten_when_hard` covers it.
   - Presets: marimba 1 : 3.99 : 10.65 : 18; vibraphone 1 : 4 : 10 : 15.6 with a 5.2 Hz motor; kalimba 1 : 5.6 : 15.1 : 27; glockenspiel 1 : 2.32 : 4.25 : 6.63; celesta 1 : 3 : 6.12 : 9.5; music box 1 : 6.27 : 17.55 : 34.4 (a cantilever's modes).
