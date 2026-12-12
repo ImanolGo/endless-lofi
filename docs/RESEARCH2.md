@@ -224,6 +224,7 @@ Smaller points: the 2–5 kHz band is 2 to 5 dB hotter than the Creative Commons
 | Jazz guitar | Karoryfer Black and Green Guitars, Shinyguitar | CC0 | 350–500 MB | Use (trim hard) |
 | Electric bass, fingered | FreePats Bass Guitar YR | CC0 | 3.1 MiB | Use |
 | Electric bass | Karoryfer Swagbass, Growlybass | CC0 | 138–160 MB | Use |
+| Electric bass | Karoryfer Fashionbass (Jazz-bass type), Black And Blue Basses (5-string), Pastabass (Bass VI) | CC0 (SFZ Instruments list: https://sfzinstruments.github.io/basses) | not measured | Check articulations, then use |
 | Kalimba | FreePats Kalimba; VCSL kalimbas and mbiras | CC0 | 10 MiB | Use |
 | Glockenspiel, marimba, harps | VCSL | CC0 | 16–79 MB | Use |
 | Tenor sax | VCSL; FreePats Tenor Sax (4.7 MiB) | CC0 | | Use, as a rare lead |
