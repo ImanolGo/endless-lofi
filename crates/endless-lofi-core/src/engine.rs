@@ -61,14 +61,21 @@ const DRUM_JITTER_MS: f32 = 2.0;
 // Mix (docs/PLAN.md S1). Bus levels put the drums about level with the
 // music (`cargo xtask audit` reports the ratio); `MoodParams::level_db` then
 // sets the loudness.
-/// Drum bus gain into its saturator, and the saturator's drive. Drums are
-/// driven hardest: they bend from about 0.3 of full scale at the voices,
-/// the bass from about 0.85, the keys barely.
-const DRUM_GAIN: f32 = 2.5;
-const DRUM_DRIVE: f32 = 1.3;
-/// Bass bus: a little warmth.
-const BASS_GAIN: f32 = 0.85;
+/// The drum bus: turned down by `DRUM_TRIM` before the one-sided clip and
+/// the saturator, so the loudest hits (the voices sum to peaks near 2.2)
+/// reach them at about 1.0 and bend gently instead of clipping flat, then
+/// brought back up by `DRUM_MAKEUP`, to sit about 3 dB under the music.
+/// Before, the clip squashed every positive peak and the saturator ran
+/// 17 dB into clipping, which made the drums harsh.
+const DRUM_TRIM: f32 = 0.35;
+const DRUM_GAIN: f32 = 1.0;
+const DRUM_DRIVE: f32 = 1.5;
+const DRUM_MAKEUP: f32 = 2.23;
+/// Bass bus: a little warmth. Most notes stay in the saturator's gentle
+/// part; `BASS_MAKEUP` keeps the level of the quieter notes where it was.
+const BASS_GAIN: f32 = 0.6;
 const BASS_DRIVE: f32 = 1.4;
+const BASS_MAKEUP: f32 = 0.85 / 0.6;
 /// Level into the master stage.
 const MASTER: f32 = 0.8;
 /// Seeds the hook-development stream (`Engine::hook_rng`).
@@ -2558,21 +2565,28 @@ impl Engine {
 
         // Bass: ducked, a little warmth. Drums: sampler crunch, then tape
         // driven hardest. Both wait for the wow line's delay.
-        let bass = bass.map(|x| drive(x * duck * BASS_GAIN, BASS_DRIVE));
+        let bass = bass.map(|x| BASS_MAKEUP * drive(x * duck * BASS_GAIN, BASS_DRIVE));
         // Overtones of the bass for small speakers.
         let h = self.bass_harm.process(0.5 * (bass[0] + bass[1]));
         let bass = [bass[0] + h, bass[1] + h];
-        // Drums: a one-sided clip, the sampler crunch, then tape.
-        let drums = self
-            .crunch
-            .process(self.sr, drums.map(|x| one_sided(x, DRUM_CLIP)))
-            .map(|x| drive(x * DRUM_GAIN, DRUM_DRIVE));
+        // Drums: a one-sided clip, the sampler crunch (the 808 voices only:
+        // a kit's recordings are already 12-bit at 26 kHz), then tape.
+        let sampled_kit = self.sample_kit().is_some();
+        let drums = drums.map(|x| one_sided(x * DRUM_TRIM, DRUM_CLIP));
+        let drums = if sampled_kit {
+            drums
+        } else {
+            self.crunch.process(self.sr, drums)
+        };
+        let drums = drums.map(|x| DRUM_MAKEUP * drive(x * DRUM_GAIN, DRUM_DRIVE));
         let drums = self.drum_lpf.process(drums);
         // The snare's short room (M5).
         let x = self.room_bp[0].process(snare);
         let x = self.room_bp[1].process(x);
         let room = self.room.process([x, x]);
-        let drums = [drums[0] + ROOM_WET * room[0], drums[1] + ROOM_WET * room[1]];
+        // The 808 snare only: a kit's recordings have their own room.
+        let wet = if sampled_kit { 0.0 } else { ROOM_WET };
+        let drums = [drums[0] + wet * room[0], drums[1] + wet * room[1]];
         // Parallel crush, blended under the dry drums.
         let crush = self.params.drum_crush;
         let drums = if crush > 0.0 {
@@ -3169,6 +3183,9 @@ impl Engine {
                 let b = &self.bank.buffers[buf];
                 let step = b.rate as f64 / self.sr as f64 * self.track.kit_pitch as f64;
                 let open = lane == Lane::OpenHat;
+                // A recording plays out to its own end: its decay is
+                // part of the drum. Only a closed hat chokes an open one.
+                let len_s = b.data.len() as f32 / (b.rate * self.track.kit_pitch);
                 Some((
                     Kind::Sample {
                         buf,
@@ -3178,9 +3195,11 @@ impl Engine {
                         release: DRUM_SAMPLE_RELEASE_S,
                     },
                     b.gain,
+                    len_s,
                 ))
             });
-            let (kind, gain) = sampled.unwrap_or((kind, 1.0));
+            let is_sampled = sampled.is_some();
+            let (kind, gain, gate) = sampled.unwrap_or((kind, 1.0, gate));
             // Snare and rim also go to the room.
             let bus = if matches!(lane, Lane::Snare | Lane::Rim) {
                 Bus::Snare
@@ -3188,8 +3207,9 @@ impl Engine {
                 Bus::Drums
             };
             self.hit(bus, kind, gain, v, d, gate, pan);
-            if matches!(lane, Lane::Hat | Lane::OpenHat) {
-                // Hats: darker when soft.
+            if matches!(lane, Lane::Hat | Lane::OpenHat) && !is_sampled {
+                // Synthesized hats: darker when soft (a kit's recordings
+                // have soft and hard layers of their own).
                 let (soft, hard) = HAT_TONE_HZ;
                 let hz = soft * (hard / soft).powf(vel.clamp(0.0, 1.0));
                 if let Some(voice) = self.voices.last_mut() {

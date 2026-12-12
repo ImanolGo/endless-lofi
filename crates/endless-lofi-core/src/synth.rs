@@ -1451,7 +1451,7 @@ impl Voice {
         self.gate = self.gate.min(self.t + after);
     }
 
-    /// Render one sample of a `Kind::Sample` voice from its buffer: linear
+    /// Render one sample of a `Kind::Sample` voice from its buffer: cubic
     /// interpolation, scaled by velocity and gain, with an exponential
     /// release once the gate closes (a choked open hat, a key let go).
     pub fn tick_sample(&mut self, sr: f32, data: &[f32]) -> f32 {
@@ -1476,7 +1476,16 @@ impl Voice {
             return 0.0;
         }
         let frac = (*pos - i as f64) as f32;
-        let s = data[i] + (data[i + 1] - data[i]) * frac;
+        // Cubic (Hermite) between the four nearest samples: playing 22 to
+        // 26 kHz recordings at 44.1 kHz, linear interpolation leaves images
+        // of the highs that sound fizzy, on hats most of all.
+        let x0 = if i > 0 { data[i - 1] } else { data[i] };
+        let (x1, x2) = (data[i], data[i + 1]);
+        let x3 = data.get(i + 2).copied().unwrap_or(x2);
+        let c1 = 0.5 * (x2 - x0);
+        let c2 = x0 - 2.5 * x1 + 2.0 * x2 - 0.5 * x3;
+        let c3 = 0.5 * (x3 - x0) + 1.5 * (x1 - x2);
+        let s = ((c3 * frac + c2) * frac + c1) * frac + x1;
         *pos += *step * ratio;
         let env = if self.t > self.gate {
             let e = (-((self.t - self.gate) as f32) / (*release * sr)).exp();
@@ -2725,16 +2734,17 @@ mod tests {
         let data: Vec<f32> = (0..100).map(|i| i as f32 / 100.0).collect();
         let kind = Kind::Sample {
             buf: 0,
-            pos: 0.0,
+            pos: 1.0,
             step: 0.5,
             open: true,
             release: 0.01,
         };
         let mut v = Voice::new(kind, Bus::Drums, 0.0, 1.0, 2, 10_000, 0.0, 2.0, 1);
         let out: Vec<f32> = (0..6).map(|_| v.tick_sample(1000.0, &data)).collect();
-        // Two samples of delay, then half-speed linear interpolation, ×2 gain.
+        // Two samples of delay, then half speed from the second sample, ×2
+        // gain. The cubic interpolation is exact on a straight line.
         assert_eq!(&out[..2], &[0.0, 0.0]);
-        for (got, want) in out[2..].iter().zip([0.0, 0.01, 0.02, 0.03]) {
+        for (got, want) in out[2..].iter().zip([0.02, 0.03, 0.04, 0.05]) {
             assert!((got - want).abs() < 1e-6, "{out:?}");
         }
         // Choked: fades within ~70 ms (10 ms time constant) and ends.
