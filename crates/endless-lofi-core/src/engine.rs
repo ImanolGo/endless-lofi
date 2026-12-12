@@ -3331,9 +3331,9 @@ mod tests {
                     }
                 }
                 assert_eq!(hook.plan[0], 0);
-                for p in 0..passes {
+                for (p, &v) in hook.plan.iter().enumerate().take(passes) {
                     if matches!(song.at(p as u32 * 4).part, Part::Return | Part::B) {
-                        assert_eq!(hook.plan[p], 0, "{seed} {mood:?} pass {p}");
+                        assert_eq!(v, 0, "{seed} {mood:?} pass {p}");
                     }
                 }
                 let changes: Vec<usize> = (0..passes)
