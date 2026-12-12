@@ -497,6 +497,7 @@ mod tests {
             names,
             [
                 "wurlitzer",
+                "rhodes",
                 "upright piano",
                 "upright bass",
                 "electric bass",

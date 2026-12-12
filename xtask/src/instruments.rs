@@ -20,9 +20,11 @@ pub struct InstrumentSpec {
     pub source: String,
     /// The synthesized instrument it stands in for (`Inst::name`).
     pub replaces: String,
-    /// Path of the SFZ file in the source repository; or else `pattern`.
+    /// Path of the SFZ file in the source repository; or else `pattern`,
+    /// or an instrument of an SF2 file (`sf2::Sf2Spec`).
     pub sfz: Option<String>,
     pub pattern: Option<Pattern>,
+    pub sf2: Option<crate::sf2::Sf2Spec>,
     /// Stored sample rate (Hz).
     pub rate: u32,
     /// Longest note kept (s); longer recordings are cut with a fade.
@@ -264,7 +266,20 @@ fn opcodes(text: &str, out: &mut Vec<(String, String)>) {
 /// Build one instrument: its regions become zones, its recordings samples.
 pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Instrument, String> {
     let dir = cache.join(&source.id);
-    let (mut regions, base) = match (&spec.sfz, &spec.pattern) {
+    let converted = match &spec.sf2 {
+        Some(sf2) => Some(crate::sf2::convert(&dir, sf2)?),
+        None => None,
+    };
+    let sfz = spec.sfz.as_ref().or(converted.as_ref());
+    let given = [
+        spec.sfz.is_some(),
+        spec.pattern.is_some(),
+        spec.sf2.is_some(),
+    ];
+    if given.iter().filter(|&&g| g).count() != 1 {
+        return Err(format!("{}: give one of sfz, pattern or sf2", spec.name));
+    }
+    let (mut regions, base) = match (sfz, &spec.pattern) {
         (Some(sfz), None) => {
             let file = fetch(&dir, &source.raw, sfz)?;
             let text = std::fs::read_to_string(&file).map_err(|e| e.to_string())?;
@@ -274,7 +289,7 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
             (parse_sfz(&text)?, base)
         }
         (None, Some(p)) => (p.regions()?, String::new()),
-        _ => return Err(format!("{}: give either sfz or pattern", spec.name)),
+        _ => unreachable!(),
     };
     if !spec.layers.is_empty() {
         regions.retain(|r| spec.layers.contains(&r.lovel));

@@ -89,6 +89,7 @@ pub fn build(root: &Path) -> Result<(), String> {
         raw: String::new(),
         archive: Some(ARCHIVE.into()),
         sha256: Some(SHA256.into()),
+        manual: false,
     };
     unpack(&dir, &source)?;
     let data = dir.join("groove");
