@@ -158,8 +158,48 @@ pub struct FlutePatch {
     pub release_s: f32,
 }
 
+/// A struck bar, tine or plate (docs/PLAN2.md I1, after STK's ModalBar):
+/// four two-pole resonators at `ratios` of the note, each with its level
+/// and decay (s at middle C, shorter higher up), struck by a raised-cosine
+/// pulse `hardness` ms wide at full velocity and wider when soft, so a
+/// soft stroke rings with fewer high modes.
+#[derive(Clone, Copy, Debug)]
+pub struct ModalPatch {
+    pub ratios: [f32; 4],
+    pub gains: [f32; 4],
+    pub decays: [f32; 4],
+    pub hardness: f32,
+    pub trem_hz: f32,
+    pub trem_depth: f32,
+    pub release_s: f32,
+}
+
+/// An electric piano from its pickup (I1): a tine's fundamental, an
+/// inharmonic tine partial and a 20 ms hammer tink, scaled by velocity,
+/// through a static pickup curve with an offset, differentiated (the
+/// voltage follows the change of flux) and low-passed. Hard notes push
+/// further along the curve and bark. `reed`: a Wurlitzer's curve instead
+/// of a Rhodes's.
+#[derive(Clone, Copy, Debug)]
+pub struct PickupPatch {
+    pub tine_ratio: f32,
+    pub tine_level: f32,
+    pub tine_decay_s: f32,
+    pub tink_level: f32,
+    pub decay_s: f32,
+    pub drive: f32,
+    pub offset: f32,
+    pub lp_hz: f32,
+    pub release_s: f32,
+    pub trem_hz: f32,
+    pub trem_depth: f32,
+    pub reed: bool,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub enum Sound {
+    Modal(ModalPatch),
+    Pickup(PickupPatch),
     Fm(FmPatch),
     Rhodes(RhodesPatch),
     Pluck(PluckPatch),
@@ -195,10 +235,51 @@ pub enum Inst {
     RoundBass,
     SubBass,
     PluckBass,
+    /// Modal mallets and tines (I1).
+    Marimba,
+    ModalVibes,
+    Kalimba,
+    Glockenspiel,
+    Celesta,
+    MusicBox,
+    /// Pickup-model electric pianos (I1).
+    PickupEPiano,
+    Wurli,
+}
+
+/// A modal preset without tremolo (`Inst::preset`).
+const fn modal_patch(
+    ratios: [f32; 4],
+    gains: [f32; 4],
+    decays: [f32; 4],
+    hardness: f32,
+) -> ModalPatch {
+    ModalPatch {
+        ratios,
+        gains,
+        decays,
+        hardness,
+        trem_hz: 0.0,
+        trem_depth: 0.0,
+        release_s: 0.3,
+    }
+}
+
+const fn modal(
+    ratios: [f32; 4],
+    gains: [f32; 4],
+    decays: [f32; 4],
+    hardness: f32,
+    trem: f32,
+) -> Sound {
+    let mut p = modal_patch(ratios, gains, decays, hardness);
+    p.trem_depth = trem;
+    p.trem_hz = 5.0;
+    Sound::Modal(p)
 }
 
 impl Inst {
-    pub const ALL: [Inst; 13] = [
+    pub const ALL: [Inst; 21] = [
         Inst::EPiano,
         Inst::Vibes,
         Inst::Bells,
@@ -212,6 +293,14 @@ impl Inst {
         Inst::RoundBass,
         Inst::SubBass,
         Inst::PluckBass,
+        Inst::Marimba,
+        Inst::ModalVibes,
+        Inst::Kalimba,
+        Inst::Glockenspiel,
+        Inst::Celesta,
+        Inst::MusicBox,
+        Inst::PickupEPiano,
+        Inst::Wurli,
     ];
 
     /// The instrument with this `name()`.
@@ -234,13 +323,29 @@ impl Inst {
             Inst::RoundBass => "round bass",
             Inst::SubBass => "sub bass",
             Inst::PluckBass => "pluck bass",
+            Inst::Marimba => "marimba",
+            Inst::ModalVibes => "modal vibraphone",
+            Inst::Kalimba => "kalimba",
+            Inst::Glockenspiel => "glockenspiel",
+            Inst::Celesta => "celesta",
+            Inst::MusicBox => "music box",
+            Inst::PickupEPiano => "pickup e-piano",
+            Inst::Wurli => "wurlitzer",
         }
     }
 
     /// False for instruments whose notes die out quickly; those need a
     /// rhythmic comping style rather than chords held for a whole bar.
     pub fn sustains(self) -> bool {
-        !matches!(self, Inst::MutedGuitar | Inst::Bells)
+        !matches!(
+            self,
+            Inst::MutedGuitar
+                | Inst::Bells
+                | Inst::Marimba
+                | Inst::Kalimba
+                | Inst::Glockenspiel
+                | Inst::MusicBox
+        )
     }
 
     /// The preset, unvaried.
@@ -435,6 +540,103 @@ impl Inst {
                 }),
                 1.4,
             ),
+            Inst::Marimba => (
+                modal(
+                    [1.0, 3.99, 10.65, 18.0],
+                    [1.0, 0.35, 0.12, 0.04],
+                    [0.9, 0.25, 0.08, 0.04],
+                    1.2,
+                    0.0,
+                ),
+                2.09,
+            ),
+            Inst::ModalVibes => (
+                Sound::Modal(ModalPatch {
+                    trem_hz: 5.2,
+                    trem_depth: 0.35,
+                    ..modal_patch(
+                        [1.0, 4.0, 10.0, 15.6],
+                        [1.0, 0.3, 0.1, 0.04],
+                        [3.5, 1.0, 0.3, 0.1],
+                        1.0,
+                    )
+                }),
+                1.4,
+            ),
+            Inst::Kalimba => (
+                modal(
+                    [1.0, 5.6, 15.1, 27.0],
+                    [1.0, 0.25, 0.08, 0.03],
+                    [1.8, 0.2, 0.06, 0.03],
+                    0.8,
+                    0.0,
+                ),
+                1.35,
+            ),
+            Inst::Glockenspiel => (
+                modal(
+                    [1.0, 2.32, 4.25, 6.63],
+                    [1.0, 0.5, 0.3, 0.2],
+                    [2.5, 1.2, 0.6, 0.35],
+                    0.6,
+                    0.0,
+                ),
+                1.1,
+            ),
+            Inst::Celesta => (
+                modal(
+                    [1.0, 3.0, 6.12, 9.5],
+                    [1.0, 0.2, 0.1, 0.05],
+                    [1.6, 0.6, 0.25, 0.1],
+                    0.6,
+                    0.0,
+                ),
+                1.33,
+            ),
+            Inst::MusicBox => (
+                modal(
+                    [1.0, 6.27, 17.55, 34.4],
+                    [1.0, 0.3, 0.1, 0.03],
+                    [2.2, 0.5, 0.15, 0.06],
+                    0.5,
+                    0.0,
+                ),
+                1.17,
+            ),
+            Inst::PickupEPiano => (
+                Sound::Pickup(PickupPatch {
+                    tine_ratio: 7.2,
+                    tine_level: 0.25,
+                    tine_decay_s: 0.15,
+                    tink_level: 0.15,
+                    decay_s: 2.6,
+                    drive: 1.4,
+                    offset: 0.5,
+                    lp_hz: 5000.0,
+                    release_s: 0.25,
+                    trem_hz: 4.2,
+                    trem_depth: 0.1,
+                    reed: false,
+                }),
+                1.45,
+            ),
+            Inst::Wurli => (
+                Sound::Pickup(PickupPatch {
+                    tine_ratio: 3.9,
+                    tine_level: 0.2,
+                    tine_decay_s: 0.1,
+                    tink_level: 0.1,
+                    decay_s: 1.4,
+                    drive: 1.8,
+                    offset: 0.3,
+                    lp_hz: 4000.0,
+                    release_s: 0.15,
+                    trem_hz: 5.5,
+                    trem_depth: 0.15,
+                    reed: true,
+                }),
+                1.24,
+            ),
         };
         Patch { sound, gain }
     }
@@ -452,6 +654,10 @@ impl Inst {
             Inst::Flute => Some((2500.0, 4000.0)),
             Inst::WarmPad | Inst::StringPad => Some((900.0, 2000.0)),
             Inst::RoundBass | Inst::SubBass | Inst::PluckBass => None,
+            Inst::Marimba | Inst::Kalimba => Some((1800.0, 3500.0)),
+            Inst::ModalVibes | Inst::Celesta => Some((2500.0, 4500.0)),
+            Inst::Glockenspiel | Inst::MusicBox => Some((3000.0, 5000.0)),
+            Inst::PickupEPiano | Inst::Wurli => Some((1800.0, 3500.0)),
         }
     }
 
@@ -503,6 +709,20 @@ impl Inst {
                 f.breath *= r(0.7, 1.4);
                 f.vib_hz *= r(0.85, 1.15);
                 f.vib_depth *= r(0.7, 1.3);
+            }
+            Sound::Modal(m) => {
+                m.hardness *= r(0.7, 1.4);
+                let d = r(0.8, 1.25);
+                for x in &mut m.decays {
+                    *x *= d;
+                }
+                m.trem_depth *= r(0.7, 1.3);
+            }
+            Sound::Pickup(e) => {
+                e.drive *= r(0.85, 1.2);
+                e.tine_level *= r(0.7, 1.3);
+                e.decay_s *= r(0.8, 1.25);
+                e.trem_depth *= r(0.5, 1.5);
             }
         }
         p
@@ -559,6 +779,21 @@ pub enum Kind {
         p: FlutePatch,
         phase: f32,
         breath_lp: f32,
+    },
+    /// Four resonators (state `y`, coefficients `c` = [a1, a2, b0] set on
+    /// the first sample) struck by a pulse `w` samples wide.
+    Modal {
+        p: ModalPatch,
+        y: [[f32; 2]; 4],
+        c: [[f32; 3]; 4],
+        w: f32,
+        ready: bool,
+    },
+    Pickup {
+        p: PickupPatch,
+        phases: [f32; 3],
+        prev: f32,
+        lp: f32,
     },
     /// 808-style kick: a sine whose pitch falls fast to the kit's note,
     /// a click on top, driven into a soft clipper.
@@ -657,6 +892,19 @@ impl Kind {
                 p,
                 phase: 0.0,
                 breath_lp: 0.0,
+            },
+            Sound::Modal(p) => Kind::Modal {
+                p,
+                y: [[0.0; 2]; 4],
+                c: [[0.0; 3]; 4],
+                w: 1.0,
+                ready: false,
+            },
+            Sound::Pickup(p) => Kind::Pickup {
+                p,
+                phases: [0.0; 3],
+                prev: 0.0,
+                lp: 0.0,
             },
         }
     }
@@ -982,6 +1230,87 @@ impl Voice {
                     self.done = true;
                 }
                 x * attack * decay * trem * rel * vel
+            }
+            Kind::Modal { p, y, c, w, ready } => {
+                let ks = (261.6 / f).clamp(0.25, 4.0);
+                if !*ready {
+                    *ready = true;
+                    // Harder (louder) strokes are shorter pulses.
+                    *w = (p.hardness * 0.001 * sr * (1.8 - vel)).max(1.0);
+                    for (k, ((&ratio, &gain), &decay)) in c
+                        .iter_mut()
+                        .zip(p.ratios.iter().zip(&p.gains).zip(&p.decays))
+                    {
+                        let hz = f * ratio;
+                        if hz >= sr * 0.45 {
+                            *k = [0.0; 3];
+                            continue;
+                        }
+                        let t60 = decay * ks.powf(0.5).clamp(0.3, 2.0);
+                        let r = (-6.91 / (t60 * sr)).exp();
+                        let om = TAU * hz / sr;
+                        *k = [2.0 * r * om.cos(), -r * r, gain * om.sin()];
+                    }
+                }
+                // The stroke: a raised cosine with unit area.
+                let n = ts * sr;
+                let x = if n < *w {
+                    (1.0 - (TAU * n / *w).cos()) / *w
+                } else {
+                    0.0
+                };
+                let mut out = 0.0;
+                let mut alive = false;
+                for (st, k) in y.iter_mut().zip(c.iter()) {
+                    let v = k[0] * st[0] + k[1] * st[1] + k[2] * x;
+                    st[1] = st[0];
+                    st[0] = v;
+                    out += v;
+                    alive |= v.abs() > 1e-5;
+                }
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                let rel = release(p.release_s);
+                if (released && rel < 1e-4) || (!alive && n > *w + sr * 0.05) {
+                    self.done = true;
+                }
+                out * trem * rel * vel
+            }
+            Kind::Pickup {
+                p,
+                phases,
+                prev,
+                lp,
+            } => {
+                let ks = (261.6 / f).clamp(0.25, 4.0);
+                let body = (phases[0] * TAU).sin()
+                    * (-ts / (p.decay_s * ks.powf(0.5).clamp(0.35, 1.6))).exp();
+                // Displacements: each partial's level over its ratio, so
+                // after the pickup's differentiation it sounds at its level.
+                let tine = p.tine_level / p.tine_ratio
+                    * (phases[1] * TAU).sin()
+                    * (-ts / p.tine_decay_s).exp();
+                let tink = p.tink_level / 13.0 * (phases[2] * TAU).sin() * (-ts / 0.02).exp();
+                for (ph, r) in phases.iter_mut().zip([1.0, p.tine_ratio, 13.0]) {
+                    *ph = (*ph + f * r / sr).fract();
+                }
+                let u = p.drive * vel * (body + tine + tink) + p.offset;
+                // The pickup: a Rhodes's bell of flux around the tine, or
+                // a Wurlitzer reed's saturating curve.
+                let flux = if p.reed { u.tanh() } else { u / (1.0 + u * u) };
+                // Voltage: the change of flux, scaled to unity at the note.
+                let v = (flux - *prev) * sr / (TAU * f) / p.drive;
+                let first = ts == 0.0;
+                *prev = flux;
+                let v = if first { 0.0 } else { v };
+                *lp += one_pole(p.lp_hz, sr) * (v - *lp);
+                let attack = (ts / 0.002).min(1.0);
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                let rel = release(p.release_s);
+                let decay = (-ts / (p.decay_s * ks.powf(0.5).clamp(0.35, 1.6))).exp();
+                if (released && rel < 1e-4) || decay < 1e-4 {
+                    self.done = true;
+                }
+                *lp * attack * trem * rel
             }
             Kind::Bass { p, phase, lp } => {
                 let dt = f / sr;
@@ -1613,6 +1942,14 @@ mod tests {
                     Inst::MutedGuitar,
                     Inst::Harp,
                     Inst::Flute,
+                    Inst::Marimba,
+                    Inst::ModalVibes,
+                    Inst::Kalimba,
+                    Inst::Glockenspiel,
+                    Inst::Celesta,
+                    Inst::MusicBox,
+                    Inst::PickupEPiano,
+                    Inst::Wurli,
                 ],
                 72.0,
             ),
@@ -1846,5 +2183,82 @@ mod tests {
         assert!((peak - 12.0).abs() < 0.3, "{peak}");
         v.set_detune(3.0);
         assert!((cents(v.pitch(0.1)) - 3.0).abs() < 0.05);
+    }
+
+    /// Render `seconds` of one note of `inst` at velocity `vel`.
+    fn render_vel(inst: Inst, freq: f32, vel: f32, seconds: f32) -> Vec<f32> {
+        let sr = 44_100.0;
+        let patch = inst.preset();
+        let kind = Kind::from_patch(&patch, &mut Rng::new(3));
+        let mut v = Voice::new(
+            kind,
+            Bus::Keys,
+            freq,
+            vel,
+            0,
+            (sr * seconds) as i64,
+            0.0,
+            patch.gain,
+            3,
+        );
+        (0..(sr * seconds) as usize).map(|_| v.tick(sr)).collect()
+    }
+
+    /// A modal voice rings at its ratios, and a harder stroke is brighter
+    /// (I1).
+    #[test]
+    fn modal_voices_ring_at_their_ratios_and_brighten_when_hard() {
+        let f = 220.0;
+        for inst in [
+            Inst::Marimba,
+            Inst::ModalVibes,
+            Inst::Kalimba,
+            Inst::Glockenspiel,
+        ] {
+            let Sound::Modal(p) = inst.preset().sound else {
+                panic!("{inst:?}")
+            };
+            let x = render_vel(inst, f, 0.8, 0.5);
+            let seg = &x[441..8820];
+            let ref_mag = magnitude(seg, f);
+            for (&r, &g) in p.ratios.iter().zip(&p.gains).take(2) {
+                let m = magnitude(seg, f * r);
+                let off = magnitude(seg, f * r * 1.07);
+                assert!(
+                    m > 3.0 * off,
+                    "{inst:?}: mode {r} not above its neighbourhood"
+                );
+                assert!(m > 0.01 * g as f64 * ref_mag, "{inst:?}: mode {r} too weak");
+            }
+            // The first 30 ms, before the high modes die away.
+            let soft = render_vel(inst, f, 0.3, 0.03);
+            let hard = render_vel(inst, f, 1.0, 0.03);
+            let (b_soft, b_hard) = (brightness(&soft), brightness(&hard));
+            assert!(b_hard > 1.2 * b_soft, "{inst:?}: {b_hard} vs {b_soft}");
+        }
+    }
+
+    /// The pickup e-pianos are in tune, and a hard note has more
+    /// harmonics than a soft one (the bark).
+    #[test]
+    fn pickup_epiano_is_in_tune_and_barks_when_hard() {
+        let f = 261.6;
+        for inst in [Inst::PickupEPiano, Inst::Wurli] {
+            let x = render_vel(inst, f, 0.8, 0.6);
+            let seg = &x[4410..26_460];
+            let peak = peak_freq(seg, 44_100.0, f);
+            assert!((1200.0 * (peak / f).log2()).abs() < 5.0, "{inst:?}: {peak}");
+            let ratio = |v: f32| {
+                let x = render_vel(inst, f, v, 0.6);
+                let seg = &x[4410..26_460];
+                (magnitude(seg, 2.0 * f) + magnitude(seg, 3.0 * f)) / magnitude(seg, f)
+            };
+            assert!(
+                ratio(1.0) > 1.3 * ratio(0.3),
+                "{inst:?}: {} vs {}",
+                ratio(1.0),
+                ratio(0.3)
+            );
+        }
     }
 }

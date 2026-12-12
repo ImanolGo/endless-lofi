@@ -10,7 +10,7 @@ These are design heuristics, not clinical claims. Source of truth in code: `crat
 | relax | 65–78 | 0.57–0.62 | 5–7.5 kHz | sparse | low (0.22) | as written or slow | strong | 16 of 29 | held, broken, half notes, quarter arp | 60% |
 | sleep | 55–65 | 0.50–0.55 | 4.5–6.5 kHz | none | very low (0.10) | slow | full, always on | 8 of 29 | held, half notes, quarter arp | 40% |
 
-Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −4.1 dB, work −4.6, energize −5.6, relax −2.4, sleep −0.3 (with the sampled drum kits loaded; recalibrated after each sound step, last for C5). See docs/SOUND.md and `cargo xtask loudness`.
+Loudness: every mood measures −16 LUFS integrated except sleep, which sits at −20. The output levels are set in `MoodParams::level_db`: focus −3.3 dB, work −4.6, energize −5.6, relax −3.2, sleep −0.3 (with the sampled drum kits loaded; recalibrated after each sound step, last for I1). See docs/SOUND.md and `cargo xtask loudness`.
 
 Tone (docs/PLAN2.md M1): every melodic part has a low-pass rolled per track in its instrument's range (`Inst::tone_range`), scaled per mood by `MoodParams::tone`; the drum bus has a low-pass after the crunch (`drum_lpf_hz`); and the noise bed sits at `texture_db` against the music.
 
@@ -64,11 +64,11 @@ Each track also picks an ensemble from the mood's instrument pools (`keys`, `lea
 
 | Mood | Keys | Lead / counter | Pad | Bass |
 |---|---|---|---|---|
-| focus | e-piano, vibraphone, organ, muted guitar, nylon, harp | e-piano, nylon, vibraphone, flute, bells, harp | warm, string | round, sub, pluck |
-| work | e-piano, vibraphone, organ, muted guitar, nylon | e-piano, nylon, vibraphone, flute, bells, harp | warm, string | round, pluck, sub |
+| focus | e-piano, vibraphone, organ, muted guitar, nylon, harp, wurlitzer | e-piano, nylon, vibraphone, flute, bells, harp, kalimba, marimba | warm, string | round, sub, pluck |
+| work | e-piano, vibraphone, organ, muted guitar, nylon, wurlitzer | e-piano, nylon, vibraphone, flute, bells, harp, marimba, celesta | warm, string | round, pluck, sub |
 | energize | e-piano, organ, muted guitar, nylon, vibraphone | nylon, bells, vibraphone, flute, e-piano | warm, string | pluck, round |
-| relax | e-piano, vibraphone, nylon, harp | flute, vibraphone, nylon, e-piano, harp | warm, string | sub, round, pluck |
-| sleep | e-piano, vibraphone, harp, nylon | vibraphone, flute, harp, bells, e-piano | warm, string | sub (synthesized) |
+| relax | e-piano, vibraphone, nylon, harp | flute, vibraphone, nylon, e-piano, harp, kalimba, celesta | warm, string | sub, round, pluck |
+| sleep | e-piano, vibraphone, harp, nylon | vibraphone, flute, harp, bells, e-piano, music box, celesta, kalimba | warm, string | sub (synthesized) |
 
 **No-repeat memory** (`Memory` in `engine.rs`, fixed-size rings): a draw that repeats a recent one is drawn again from the same stream (up to 8 times). It remembers the progression over 8 tracks, the hook's rhythm over 6, the groove over 4, the lead instrument and the key over 2, and the keys and counter instruments over 1, each holding at most half of the mood's pool so there is always something left to draw. The (progression, groove, lead) triple is kept for 30 tracks: if the redraws fail, the first lead in the pool that makes a new triple plays.
 
