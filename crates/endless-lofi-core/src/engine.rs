@@ -11,7 +11,8 @@ use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS};
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
-    Ducker, Glue, Limiter, Lowpass, Reverb, Tape, TapeStop, Texture, Vinyl, Wear, WowFlutter,
+    Ducker, Fdn, Glue, Limiter, Lowpass, Plate, Tape, TapeEcho, TapeStop, Texture, Vinyl, Wear,
+    WowFlutter,
 };
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
@@ -94,6 +95,31 @@ const TAPE_STOP: (f32, f32) = (0.6, 0.12);
 const NEEDLE: f32 = 0.3;
 /// The drums' one-sided clip before the crunch.
 const DRUM_CLIP: f32 = 1.4;
+
+/// Seeds the space stream (`Engine::space_rng`, M5).
+const SPACE_SEED: u64 = 0x5BAC_E5AC_0008;
+/// The plate's pre-delay (ms).
+const PREDELAY_MS: (f32, f32) = (15.0, 40.0);
+/// The reverb return dips this far (dB) under a loud dry signal: its
+/// envelope (10 ms in, 300 ms out) against twice its 2 s mean.
+const REVERB_DUCK_DB: (f32, f32) = (3.0, 6.0);
+/// The pad tail's lines (ms), where its highs start (Hz), and its level.
+const PAD_TAIL_MS: [f32; 8] = [29.7, 37.1, 41.1, 43.7, 53.0, 59.3, 67.7, 73.1];
+const PAD_TAIL_SPLIT_HZ: f32 = 2500.0;
+const PAD_TAIL_WET: f32 = 0.5;
+/// The tape echo on the lead and counter: on this share of tracks, a
+/// dotted eighth or a quarter, with this feedback and send; and a throw
+/// on the last half bar before a breakdown, on every track with a lead.
+const ECHO_SHARE: f32 = 0.35;
+const ECHO_FEEDBACK: (f32, f32) = (0.3, 0.45);
+const ECHO_SEND: (f32, f32) = (0.15, 0.3);
+const THROW_SEND: f32 = 0.6;
+const THROW_FEEDBACK: f32 = 0.55;
+/// The snare's room: four short lines, a quarter of a second, band-passed
+/// 400 Hz to 4 kHz, and its level.
+const ROOM_MS: [f32; 4] = [7.1, 9.7, 11.3, 13.9];
+const ROOM_RT60: f32 = 0.3;
+const ROOM_WET: f32 = 0.3;
 
 /// Seeds the second-voice stream (`Engine::voice_rng`, C2).
 const VOICE_SEED: u64 = 0x5EC0_4D00_0006;
@@ -776,7 +802,22 @@ pub struct Engine {
     limiter: Limiter,
     lpf_current: f32,
     wow: WowFlutter,
-    reverb: Reverb,
+    reverb: Plate,
+    /// Space (M5): the reverb return's ducker, the pad tail, the tape echo
+    /// and the snare's room, from the space stream.
+    space_rng: Rng,
+    rev_env: f32,
+    rev_mean: f32,
+    rev_duck_db: f32,
+    rev_k: [f32; 2],
+    pad_tail: Fdn<8>,
+    pad_tail_on: bool,
+    echo: TapeEcho,
+    echo_send: f32,
+    echo_feedback: f32,
+    throw: bool,
+    room: Fdn<4>,
+    room_bp: [Biquad; 2],
     vinyl: Vinyl,
     ambience: Ambience,
     kit_rng: Rng,
@@ -913,7 +954,30 @@ impl Engine {
             limiter: Limiter::new(sample_rate, LIMIT_DB),
             lpf_current: 1500.0,
             wow: WowFlutter::new(sample_rate),
-            reverb: Reverb::new(sample_rate),
+            reverb: Plate::new(sample_rate),
+            space_rng: Rng::new(seed ^ SPACE_SEED),
+            rev_env: 0.0,
+            rev_mean: 0.0,
+            rev_duck_db: 4.0,
+            rev_k: [
+                1.0 - (-1.0 / (0.01 * sample_rate)).exp(),
+                1.0 - (-1.0 / (0.3 * sample_rate)).exp(),
+            ],
+            pad_tail: Fdn::new(sample_rate, PAD_TAIL_MS, PAD_TAIL_SPLIT_HZ),
+            pad_tail_on: false,
+            echo: TapeEcho::new(sample_rate),
+            echo_send: 0.0,
+            echo_feedback: 0.35,
+            throw: false,
+            room: {
+                let mut r = Fdn::new(sample_rate, ROOM_MS, 3000.0);
+                r.set_decay(sample_rate, ROOM_RT60);
+                r
+            },
+            room_bp: [
+                Biquad::highpass(sample_rate, 400.0, 0.707),
+                Biquad::lowpass(sample_rate, 4000.0, 0.707),
+            ],
             vinyl: Vinyl::new(seed ^ 0xABCD),
             ambience: Ambience::new(seed ^ 0x7E87_0001),
             kit_rng: Rng::new(seed ^ 0xD8D8_0808),
@@ -1365,6 +1429,7 @@ impl Engine {
             self.glue_rng = Rng::new(seed ^ GLUE_SEED);
             self.hook_rng = Rng::new(seed ^ HOOK_SEED);
             self.voice_rng = Rng::new(seed ^ VOICE_SEED);
+            self.space_rng = Rng::new(seed ^ SPACE_SEED);
             self.tape_rng = Rng::new(seed ^ TAPE_SEED);
             self.wear.reseed(seed ^ TAPE_SEED ^ 0x3A);
             self.voice_seed = seed.wrapping_mul(31);
@@ -1667,6 +1732,7 @@ impl Engine {
         self.roll_width();
         self.roll_glue();
         self.roll_tape();
+        self.roll_space();
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
@@ -1725,6 +1791,34 @@ impl Engine {
         self.keys_pan.depth = if tremolo { trem_depth } else { 0.0 };
         self.azimuth.max_us = if mono { 0.0 } else { az_us };
         self.azimuth.rate_hz = az_hz;
+    }
+
+    /// This track's space, from the space stream (always the same draws):
+    /// the plate's pre-delay and damping, how far its return ducks, the
+    /// pad tail, and the tape echo.
+    fn roll_space(&mut self) {
+        let sr = self.sr;
+        let p = self.params;
+        let r = &mut self.space_rng;
+        let predelay = r.range(PREDELAY_MS.0, PREDELAY_MS.1);
+        let duck = r.range(REVERB_DUCK_DB.0, REVERB_DUCK_DB.1);
+        let tail = r.f32();
+        let echo = r.chance(ECHO_SHARE);
+        let dotted = r.chance(0.5);
+        let feedback = r.range(ECHO_FEEDBACK.0, ECHO_FEEDBACK.1);
+        let send = r.range(ECHO_SEND.0, ECHO_SEND.1);
+        self.reverb.set_predelay(sr, predelay);
+        self.reverb.damp = p.reverb_damp;
+        self.rev_duck_db = duck;
+        self.pad_tail_on = p.pad_tail.is_some();
+        if let Some((lo, hi)) = p.pad_tail {
+            self.pad_tail.set_decay(sr, lo + (hi - lo) * tail);
+        }
+        let beat = 60.0 / self.track.bpm;
+        self.echo
+            .set_time(sr, if dotted { 0.75 * beat } else { beat });
+        self.echo_feedback = feedback;
+        self.echo_send = if echo { send } else { 0.0 };
     }
 
     /// This track's tape and vinyl, from the tape stream (always the same
@@ -2067,6 +2161,7 @@ impl Engine {
         let mut parts = [[0.0f32; 2]; 4];
         let mut bass = [0.0f32; 2];
         let mut drums = [0.0f32; 2];
+        let mut snare = 0.0f32;
         for v in &mut self.voices {
             let s = match v.kind {
                 Kind::Sample { buf, .. } => v.tick_sample(self.sr, &self.bank.buffers[buf].data),
@@ -2081,6 +2176,10 @@ impl Engine {
                 Bus::Counter => &mut parts[3],
                 Bus::Bass => &mut bass,
                 Bus::Drums => &mut drums,
+                Bus::Snare => {
+                    snare += s;
+                    &mut drums
+                }
             };
             bus[0] += s * gl;
             bus[1] += s * gr;
@@ -2101,8 +2200,25 @@ impl Engine {
         parts[0] = self.keys_pan.process(self.sr, parts[0]);
         parts[0] = self.azimuth.process(self.sr, parts[0]);
         parts[1] = self.pad_chorus.process(self.sr, parts[1]);
-        let music = [parts[0][0] + parts[1][0], parts[0][1] + parts[1][1]];
+        // The pad's long tail (sleep, relax).
+        let tail = if self.pad_tail_on {
+            self.pad_tail.process(parts[1]).map(|x| x * PAD_TAIL_WET)
+        } else {
+            [0.0; 2]
+        };
+        let music = [
+            parts[0][0] + parts[1][0] + tail[0],
+            parts[0][1] + parts[1][1] + tail[1],
+        ];
         let lead = [parts[2][0] + parts[3][0], parts[2][1] + parts[3][1]];
+        // The tape echo on the melody, thrown before a breakdown.
+        let (send, fb) = if self.throw {
+            (THROW_SEND, THROW_FEEDBACK)
+        } else {
+            (self.echo_send, self.echo_feedback)
+        };
+        self.echo.feedback = fb;
+        let echo = self.echo.process(0.5 * (lead[0] + lead[1]) * send);
 
         // The kick ducks keys, pad and bass, not the melody.
         let duck = self.duck.next(self.sr);
@@ -2110,12 +2226,23 @@ impl Engine {
         // Keys and melody: reverb send, light tape, then wow (the keys are
         // what warbles on a worn tape; the drums and bass stay steady).
         let keys = [music[0] * duck + lead[0], music[1] * duck + lead[1]];
-        let rev = self.reverb.process(keys);
-        let send = self.params.reverb;
+        let rev = self.reverb.process([keys[0] + echo, keys[1] + echo]);
+        // The return dips under a loud dry signal (M5).
+        let dry = 0.5 * (keys[0].abs() + keys[1].abs());
+        let k = if dry > self.rev_env {
+            self.rev_k[0]
+        } else {
+            self.rev_k[1]
+        };
+        self.rev_env += k * (dry - self.rev_env);
+        self.rev_mean += (self.rev_env - self.rev_mean) / (2.0 * self.sr);
+        let over = (self.rev_env / (2.0 * self.rev_mean).max(1e-6)).min(1.0);
+        let send = self.params.reverb * db_to_gain(-self.rev_duck_db * over);
         // The tape chain (M4) in place of a plain soft clip.
-        let keys = self
-            .tape
-            .process([keys[0] + rev[0] * send, keys[1] + rev[1] * send]);
+        let keys = self.tape.process([
+            keys[0] + rev[0] * send + echo,
+            keys[1] + rev[1] * send + echo,
+        ]);
         let keys = self.wow.process(self.sr, keys);
 
         // Bass: ducked, a little warmth. Drums: sampler crunch, then tape
@@ -2130,6 +2257,11 @@ impl Engine {
             .process(self.sr, drums.map(|x| one_sided(x, DRUM_CLIP)))
             .map(|x| drive(x * DRUM_GAIN, DRUM_DRIVE));
         let drums = self.drum_lpf.process(drums);
+        // The snare's short room (M5).
+        let x = self.room_bp[0].process(snare);
+        let x = self.room_bp[1].process(x);
+        let room = self.room.process([x, x]);
+        let drums = [drums[0] + ROOM_WET * room[0], drums[1] + ROOM_WET * room[1]];
         // Parallel crush, blended under the dry drums.
         let crush = self.params.drum_crush;
         let drums = if crush > 0.0 {
@@ -2285,6 +2417,13 @@ impl Engine {
 
         let is_transition_bar = self.bar == self.last_bar();
         let layers = self.layers();
+        // The echo throw: the last half bar before a breakdown (M5).
+        let sec = *self.section();
+        let next = (sec.end() < self.track.song.bars).then(|| self.track.song.at(sec.end()).part);
+        self.throw = s >= 8
+            && self.bar + 1 == sec.end()
+            && next == Some(Part::Breakdown)
+            && layers.has(Layers::LEAD);
         // A one-beat drop at the end of a section: the band stops for beat 4.
         let dropped = self.mark == Mark::Drop && s >= 12;
 
@@ -2583,9 +2722,19 @@ impl Engine {
         }
     }
 
-    /// Play a drum hit.
-    fn hit(&mut self, kind: Kind, gain: f32, vel: f32, delay: i64, gate_s: f32, pan: f32) {
-        self.spawn(kind, Bus::Drums, gain, 0.0, vel, delay, gate_s, pan);
+    /// Play a drum hit on `bus` (the drums, or the snare's).
+    #[allow(clippy::too_many_arguments)]
+    fn hit(
+        &mut self,
+        bus: Bus,
+        kind: Kind,
+        gain: f32,
+        vel: f32,
+        delay: i64,
+        gate_s: f32,
+        pan: f32,
+    ) {
+        self.spawn(kind, bus, gain, 0.0, vel, delay, gate_s, pan);
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -2713,7 +2862,13 @@ impl Engine {
                 ))
             });
             let (kind, gain) = sampled.unwrap_or((kind, 1.0));
-            self.hit(kind, gain, v, d, gate, pan);
+            // Snare and rim also go to the room.
+            let bus = if matches!(lane, Lane::Snare | Lane::Rim) {
+                Bus::Snare
+            } else {
+                Bus::Drums
+            };
+            self.hit(bus, kind, gain, v, d, gate, pan);
             if matches!(lane, Lane::Hat | Lane::OpenHat) {
                 // Hats: darker when soft.
                 let (soft, hard) = HAT_TONE_HZ;

@@ -22,6 +22,8 @@ pub enum Bus {
     /// Bass: ducked by the kick, dry, no wow, mono below the crossover.
     Bass,
     Drums,
+    /// Snare and rim: on the drum bus, and sent to a short room (M5).
+    Snare,
 }
 
 const KS_LEN: usize = 1024;

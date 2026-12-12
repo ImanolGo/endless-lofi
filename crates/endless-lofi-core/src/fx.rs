@@ -942,119 +942,333 @@ impl TapeStop {
     }
 }
 
-struct Comb {
+/// A delay line read at any age: `read(1)` is the last sample pushed.
+struct Line {
     buf: Vec<f32>,
-    i: usize,
-    store: f32,
+    w: usize,
 }
 
-impl Comb {
-    fn process(&mut self, x: f32, feedback: f32, damp: f32) -> f32 {
-        let y = self.buf[self.i];
-        self.store = y * (1.0 - damp) + self.store * damp;
-        self.buf[self.i] = x + self.store * feedback;
-        self.i = (self.i + 1) % self.buf.len();
-        y
+impl Line {
+    fn new(len: usize) -> Self {
+        Self {
+            buf: vec![0.0; len.max(2)],
+            w: 0,
+        }
+    }
+
+    fn push(&mut self, x: f32) {
+        self.buf[self.w] = x;
+        self.w = (self.w + 1) % self.buf.len();
+    }
+
+    fn read(&self, age: usize) -> f32 {
+        let n = self.buf.len();
+        self.buf[(self.w + n - age.clamp(1, n - 1)) % n]
+    }
+
+    /// Read `age` samples back, linearly interpolated.
+    fn read_frac(&self, age: f32) -> f32 {
+        let a = age.max(1.0);
+        let i = a.floor() as usize;
+        let f = a - i as f32;
+        self.read(i) * (1.0 - f) + self.read(i + 1) * f
     }
 }
 
-struct Allpass {
-    buf: Vec<f32>,
-    i: usize,
+/// An all-pass of `len` samples and coefficient `g` on a `Line`, readable
+/// inside for output taps.
+struct Diffuser {
+    line: Line,
+    len: usize,
+    g: f32,
 }
 
-impl Allpass {
+impl Diffuser {
+    fn new(len: usize, g: f32) -> Self {
+        Self {
+            line: Line::new(len + 64),
+            len,
+            g,
+        }
+    }
+
     fn process(&mut self, x: f32) -> f32 {
-        let b = self.buf[self.i];
-        let y = -x + b;
-        self.buf[self.i] = x + b * 0.5;
-        self.i = (self.i + 1) % self.buf.len();
-        y
+        self.process_at(x, self.len as f32)
+    }
+
+    fn process_at(&mut self, x: f32, len: f32) -> f32 {
+        let d = self.line.read_frac(len);
+        let w = x - self.g * d;
+        self.line.push(w);
+        d + self.g * w
     }
 }
 
-/// A small Freeverb-style stereo reverb (Jezar's public-domain design).
-/// Ref: https://ccrma.stanford.edu/~jos/pasp/Freeverb.html
-pub struct Reverb {
-    combs: [Vec<Comb>; 2],
-    allpasses: [Vec<Allpass>; 2],
-    pub feedback: f32,
-    pub damp: f32,
-    /// Decay time (RT60, s) last set with `set_decay`.
-    pub rt60: f32,
-    /// The send is band-limited, like a plate with its lows and highs
-    /// rolled off: no low-end wash, no bright splash.
+/// Dattorro's plate reverb ("Effect Design, Part 1", JAES 1997), scaled
+/// to a smaller plate (`SIZE`): a pre-delay, four input diffusers, and a
+/// figure-eight tank of two modulated all-passes, delays, damping and
+/// decay, read at fourteen taps for a wide, smooth stereo tail (M5). The
+/// send is band-limited, as before.
+pub struct Plate {
+    pre: Line,
+    pre_samples: usize,
     send_hp: Biquad,
     send_lp: Biquad,
-    /// Mean comb length in seconds, to turn a decay time into feedback.
-    comb_s: f32,
+    input: [Diffuser; 4],
+    mod_ap: [Diffuser; 2],
+    d1: [Line; 2],
+    ap2: [Diffuser; 2],
+    d2: [Line; 2],
+    lens: [usize; 6],
+    lp: [f32; 2],
+    feed: [f32; 2],
+    phase: f32,
+    mod_inc: f32,
+    excursion: f32,
+    taps: [[usize; 7]; 2],
+    pub damp: f32,
+    pub decay: f32,
+    /// Decay time (RT60, s) last set with `set_decay`.
+    pub rt60: f32,
+    loop_s: f32,
 }
 
-impl Reverb {
+impl Plate {
+    /// The tank's size against Dattorro's.
+    const SIZE: f32 = 0.75;
+    /// Output gain.
+    const GAIN: f32 = 0.9;
+
     pub fn new(sr: f32) -> Self {
-        let scale = sr / 44100.0;
-        let comb_lens = [1116, 1188, 1277, 1356];
-        let ap_lens = [556, 441];
-        let mk = |spread: usize| {
-            let combs = comb_lens
-                .iter()
-                .map(|&l| Comb {
-                    buf: vec![0.0; ((l + spread) as f32 * scale) as usize],
-                    i: 0,
-                    store: 0.0,
-                })
-                .collect();
-            let aps = ap_lens
-                .iter()
-                .map(|&l| Allpass {
-                    buf: vec![0.0; ((l + spread) as f32 * scale) as usize],
-                    i: 0,
-                })
-                .collect();
-            (combs, aps)
-        };
-        let (cl, al) = mk(0);
-        let (cr, ar) = mk(23);
-        let mean_len = comb_lens.iter().sum::<usize>() as f32 / comb_lens.len() as f32;
+        let k = sr / 29_761.0;
+        let t = k * Self::SIZE;
+        let n = |x: f32| (x * k).round() as usize;
+        let m = |x: f32| (x * t).round() as usize;
+        // Tank: mod all-pass, delay, all-pass, delay for each half.
+        let lens = [
+            m(4453.0),
+            m(3720.0),
+            m(4217.0),
+            m(3163.0),
+            m(1800.0),
+            m(2656.0),
+        ];
+        let taps = [
+            [
+                m(266.0),
+                m(2974.0),
+                m(1913.0),
+                m(1996.0),
+                m(1990.0),
+                m(187.0),
+                m(1066.0),
+            ],
+            [
+                m(353.0),
+                m(3627.0),
+                m(1228.0),
+                m(2673.0),
+                m(2111.0),
+                m(335.0),
+                m(121.0),
+            ],
+        ];
         Self {
-            combs: [cl, cr],
-            allpasses: [al, ar],
-            feedback: 0.82,
-            damp: 0.35,
-            rt60: 0.0,
+            pre: Line::new((0.05 * sr) as usize),
+            pre_samples: (0.02 * sr) as usize,
             send_hp: Biquad::highpass(sr, 250.0, 0.707),
             send_lp: Biquad::lowpass(sr, 5000.0, 0.707),
-            comb_s: mean_len / 44_100.0,
+            input: [
+                Diffuser::new(n(142.0), 0.75),
+                Diffuser::new(n(107.0), 0.75),
+                Diffuser::new(n(379.0), 0.625),
+                Diffuser::new(n(277.0), 0.625),
+            ],
+            mod_ap: [Diffuser::new(m(672.0), -0.7), Diffuser::new(m(908.0), -0.7)],
+            d1: [Line::new(lens[0] + 2), Line::new(lens[2] + 2)],
+            ap2: [Diffuser::new(lens[4], 0.5), Diffuser::new(lens[5], 0.5)],
+            d2: [Line::new(lens[1] + 2), Line::new(lens[3] + 2)],
+            lens,
+            lp: [0.0; 2],
+            feed: [0.0; 2],
+            phase: 0.0,
+            mod_inc: 0.9 / sr,
+            excursion: 16.0 * k,
+            taps,
+            damp: 0.35,
+            decay: 0.5,
+            rt60: 0.0,
+            loop_s: (672.0 + 4453.0 + 1800.0 + 3720.0) * t / sr,
         }
     }
 
-    /// Set the decay time (RT60, seconds): each pass through a comb loses
-    /// `20·log10(feedback)` dB, so 60 dB takes `−3 / log10(feedback)` passes
-    /// of `comb_s` each. Damping shortens the highs further.
+    /// Set the decay time (RT60, s): each half of the tank applies `decay`
+    /// twice per `loop_s`, so 60 dB takes `rt60 / loop_s` halves.
     pub fn set_decay(&mut self, rt60: f32) {
         self.rt60 = rt60;
-        let passes = rt60 / self.comb_s;
-        self.feedback = 10f32.powf(-3.0 / passes).min(0.95);
+        self.decay = 10f32
+            .powf(-3.0 * self.loop_s / (2.0 * rt60.max(0.05)))
+            .min(0.85);
     }
 
-    #[allow(clippy::needless_range_loop)]
+    pub fn set_predelay(&mut self, sr: f32, ms: f32) {
+        self.pre_samples = ((ms * 0.001 * sr) as usize).clamp(1, self.pre.buf.len() - 1);
+    }
+
     pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
-        let input = self
-            .send_lp
-            .process(self.send_hp.process((x[0] + x[1]) * 0.5))
-            * 0.2;
-        let mut out = [0.0; 2];
-        for ch in 0..2 {
-            let mut s = 0.0;
-            for c in &mut self.combs[ch] {
-                s += c.process(input, self.feedback, self.damp);
-            }
-            for a in &mut self.allpasses[ch] {
-                s = a.process(s);
-            }
-            out[ch] = s;
+        let mono = (x[0] + x[1]) * 0.5;
+        let mono = self.send_lp.process(self.send_hp.process(mono));
+        self.pre.push(mono);
+        let mut y = self.pre.read(self.pre_samples);
+        for d in &mut self.input {
+            y = d.process(y);
         }
-        out
+        self.phase = (self.phase + self.mod_inc).fract();
+        let wob = (self.phase * TAU).sin() * self.excursion;
+        let wobs = [wob, -wob];
+        let dl = [self.lens[0], self.lens[2]];
+        let d2l = [self.lens[1], self.lens[3]];
+        let mut out_feed = [0.0; 2];
+        for h in 0..2 {
+            let other = self.feed[1 - h];
+            let a = y + self.decay * other;
+            let base = self.mod_ap[h].len as f32;
+            let a = self.mod_ap[h].process_at(a, base + wobs[h]);
+            self.d1[h].push(a);
+            let b = self.d1[h].read(dl[h]);
+            self.lp[h] = b * (1.0 - self.damp) + self.lp[h] * self.damp;
+            let c = self.ap2[h].process(self.lp[h] * self.decay);
+            self.d2[h].push(c);
+            out_feed[h] = self.d2[h].read(d2l[h]);
+        }
+        self.feed = out_feed;
+        // Dattorro's output taps (left from both halves, right likewise).
+        let [tl, tr] = self.taps;
+        let l = self.d1[1].read(tl[0]) + self.d1[1].read(tl[1]) - self.ap2[1].line.read(tl[2])
+            + self.d2[1].read(tl[3])
+            - self.d1[0].read(tl[4])
+            - self.ap2[0].line.read(tl[5])
+            - self.d2[0].read(tl[6]);
+        let r = self.d1[0].read(tr[0]) + self.d1[0].read(tr[1]) - self.ap2[0].line.read(tr[2])
+            + self.d2[0].read(tr[3])
+            - self.d1[1].read(tr[4])
+            - self.ap2[1].line.read(tr[5])
+            - self.d2[1].read(tr[6]);
+        // About the old Freeverb's level, plus the 2 dB or so the return's
+        // ducking takes on average.
+        [l * Self::GAIN, r * Self::GAIN]
+    }
+}
+
+/// A feedback delay network of `N` lines (a power of two) mixed by a
+/// Hadamard matrix (Jot and Chaigne 1991): a smooth, dense tail. Each
+/// line loses its share of 60 dB per `rt60`, its highs twice as fast (a
+/// shelf on each line), so the tail darkens as it fades. For long pad
+/// tails (8 lines) and the snare's short room (4 lines).
+pub struct Fdn<const N: usize> {
+    lines: [Line; N],
+    lens: [usize; N],
+    lo: [f32; N],
+    hi: [f32; N],
+    lp: [f32; N],
+    lp_k: f32,
+    pub rt60: f32,
+}
+
+impl<const N: usize> Fdn<N> {
+    /// `ms`: the line lengths; `split_hz`: where the highs start.
+    pub fn new(sr: f32, ms: [f32; N], split_hz: f32) -> Self {
+        let lens = ms.map(|m| (m * 0.001 * sr) as usize);
+        let mut f = Self {
+            lines: lens.map(|l| Line::new(l + 2)),
+            lens,
+            lo: [0.0; N],
+            hi: [0.0; N],
+            lp: [0.0; N],
+            lp_k: 1.0 - (-TAU * split_hz / sr).exp(),
+            rt60: 1.0,
+        };
+        f.set_decay(sr, 1.0);
+        f
+    }
+
+    pub fn set_decay(&mut self, sr: f32, rt60: f32) {
+        self.rt60 = rt60;
+        for i in 0..N {
+            let g = 10f32.powf(-3.0 * self.lens[i] as f32 / (sr * rt60.max(0.05)));
+            self.lo[i] = g;
+            self.hi[i] = g * g;
+        }
+    }
+
+    pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
+        let mut v = [0.0f32; N];
+        for (i, o) in v.iter_mut().enumerate() {
+            let y = self.lines[i].read(self.lens[i]);
+            self.lp[i] += self.lp_k * (y - self.lp[i]);
+            *o = self.hi[i] * y + (self.lo[i] - self.hi[i]) * self.lp[i];
+        }
+        let out = [
+            v.iter().step_by(2).sum::<f32>(),
+            v.iter().skip(1).step_by(2).sum::<f32>(),
+        ];
+        // Fast Walsh-Hadamard transform, normalized.
+        let mut h = 1;
+        while h < N {
+            for i in (0..N).step_by(2 * h) {
+                for j in i..i + h {
+                    let (a, b) = (v[j], v[j + h]);
+                    v[j] = a + b;
+                    v[j + h] = a - b;
+                }
+            }
+            h *= 2;
+        }
+        let norm = 1.0 / (N as f32).sqrt();
+        for (i, line) in self.lines.iter_mut().enumerate() {
+            let input = if i % 2 == 0 { x[0] } else { x[1] };
+            line.push(v[i] * norm + input);
+        }
+        let g = 2.0 / N as f32;
+        [out[0] * g, out[1] * g]
+    }
+}
+
+/// A tape echo (M5): a mono delay whose feedback path is band-passed (250
+/// Hz to 3 kHz) and softly clipped, so each repeat is darker, thinner and
+/// rounder than the last. The time glides to a new setting.
+pub struct TapeEcho {
+    line: Line,
+    time: f32,
+    target: f32,
+    hp: Biquad,
+    lp: Biquad,
+    pub feedback: f32,
+}
+
+impl TapeEcho {
+    pub fn new(sr: f32) -> Self {
+        Self {
+            line: Line::new((1.6 * sr) as usize),
+            time: 0.4 * sr,
+            target: 0.4 * sr,
+            hp: Biquad::highpass(sr, 250.0, 0.707),
+            lp: Biquad::lowpass(sr, 3000.0, 0.707),
+            feedback: 0.35,
+        }
+    }
+
+    pub fn set_time(&mut self, sr: f32, seconds: f32) {
+        self.target = (seconds * sr).clamp(1.0, (self.line.buf.len() - 2) as f32);
+    }
+
+    /// Feed `x` in and return the repeats.
+    pub fn process(&mut self, x: f32) -> f32 {
+        self.time += 0.0005 * (self.target - self.time);
+        let y = self.line.read_frac(self.time);
+        let f = self.lp.process(self.hp.process(y));
+        self.line.push(x + (f * self.feedback * 1.5).tanh() / 1.5);
+        f
     }
 }
 
@@ -1611,18 +1825,6 @@ mod tests {
     }
 
     #[test]
-    fn reverb_decay_sets_feedback() {
-        let mut r = Reverb::new(44_100.0);
-        r.set_decay(0.6);
-        assert_eq!(r.rt60, 0.6);
-        // 60 dB over 0.6 s of ~28 ms passes.
-        let passes = 0.6 / r.comb_s;
-        assert!((20.0 * r.feedback.log10() * passes + 60.0).abs() < 0.01);
-        r.set_decay(1.2);
-        assert!(r.feedback > 0.8 && r.feedback < 0.9);
-    }
-
-    #[test]
     fn texture_names_parse() {
         assert_eq!(Texture::from_name("Rain"), Some(Texture::Rain));
         assert_eq!(Texture::from_name("hiss"), Some(Texture::TapeHiss));
@@ -1705,5 +1907,104 @@ mod tests {
             was = now;
         }
         assert_eq!(hits, 2);
+    }
+
+    /// Energy (dB) of `x` in 50 ms windows.
+    fn window_db(x: &[f32], sr: f32) -> Vec<f32> {
+        x.chunks((0.05 * sr) as usize)
+            .map(|c| 10.0 * (c.iter().map(|v| v * v).sum::<f32>() / c.len() as f32 + 1e-20).log10())
+            .collect()
+    }
+
+    /// Time (s) for the energy to fall from 20 dB to 50 dB under its peak,
+    /// times two: an RT60 estimate (T30, past the plate's build-up).
+    fn rt60(x: &[f32], sr: f32) -> f32 {
+        let w = window_db(x, sr);
+        let peak = w.iter().copied().fold(f32::MIN, f32::max);
+        let at = |db: f32| w.iter().position(|&v| v < peak - db).unwrap_or(w.len()) as f32 * 0.05;
+        2.0 * (at(50.0) - at(20.0))
+    }
+
+    /// The plate decays in about its set time, from its pre-delay on.
+    #[test]
+    fn plate_decays_in_its_time() {
+        let sr = 44_100.0;
+        for rt in [0.6f32, 1.2] {
+            let mut p = Plate::new(sr);
+            p.set_decay(rt);
+            p.set_predelay(sr, 30.0);
+            let mut out = Vec::new();
+            let mut first = None;
+            for i in 0..(4.0 * sr) as usize {
+                // A burst of noise-like input through the send's band.
+                let x = if i < 200 {
+                    ((i * 7919) % 13) as f32 / 6.0 - 1.0
+                } else {
+                    0.0
+                };
+                let y = p.process([x, x]);
+                if first.is_none() && y[0].abs() > 1e-6 {
+                    first = Some(i);
+                }
+                out.push(y[0]);
+            }
+            let first = first.unwrap() as f32 / sr;
+            assert!(first > 0.03, "{first}");
+            let t = rt60(&out, sr);
+            assert!((t / rt - 1.0).abs() < 0.4, "set {rt}, measured {t}");
+        }
+    }
+
+    /// The FDN decays in about its set time, its highs about twice as
+    /// fast.
+    #[test]
+    fn fdn_decays_and_darkens() {
+        let sr = 44_100.0;
+        let mut f = Fdn::new(sr, [29.7, 37.1, 41.1, 43.7, 53.0, 59.3, 67.7, 73.1], 2500.0);
+        f.set_decay(sr, 4.0);
+        let mut low = Vec::new();
+        let mut high = Vec::new();
+        let (mut lp, mut prev) = (0.0f32, 0.0f32);
+        for i in 0..(8.0 * sr) as usize {
+            let x = if i == 0 { 1.0 } else { 0.0 };
+            let y = f.process([x, x])[0];
+            lp += 0.02 * (y - lp);
+            low.push(lp);
+            high.push(y - prev);
+            prev = y;
+        }
+        let t = rt60(&low, sr);
+        assert!((t / 4.0 - 1.0).abs() < 0.3, "{t}");
+        let th = rt60(&high, sr);
+        assert!(th < 0.75 * t, "highs {th}, lows {t}");
+    }
+
+    /// The echo repeats after its time, each repeat softer.
+    #[test]
+    fn echo_repeats_on_time() {
+        let sr = 8_000.0;
+        let mut e = TapeEcho::new(sr);
+        e.set_time(sr, 0.4);
+        e.time = e.target;
+        e.feedback = 0.5;
+        let mut out = Vec::new();
+        for i in 0..(2.0 * sr) as usize {
+            // A short 1 kHz burst, inside the feedback band.
+            let x = if i < 40 {
+                (TAU * 1000.0 * i as f32 / sr).sin()
+            } else {
+                0.0
+            };
+            out.push(e.process(x).abs());
+        }
+        let peak = |a: f32, b: f32| {
+            out[(a * sr) as usize..(b * sr) as usize]
+                .iter()
+                .copied()
+                .fold(0.0f32, f32::max)
+        };
+        assert!(peak(0.0, 0.35) < 1e-3);
+        let (one, two) = (peak(0.38, 0.5), peak(0.78, 0.9));
+        assert!(one > 0.3 && two < one && two > 0.02, "{one} {two}");
     }
 }
