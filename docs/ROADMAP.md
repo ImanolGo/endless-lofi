@@ -80,7 +80,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [x] M2 width (#52): chorus, stereo tremolo, wider placement, azimuth drift; lows stay mono
 - [x] M3 glue (#53): one compressor for the whole beat with the noise inside, noise that follows the drums, parallel drum crush
 - [x] M4 tape and vinyl (#58): emphasis around an asymmetric clip, head bump, 1/f wow, wear, three-layer crackle, tape stops and needle drops, bass harmonics
-- [ ] M5 space: a plate reverb, a long diffuse one for sleep, a tape echo send, a snare room
+- [x] M5 space (M5 PR): a plate reverb, a long diffuse one for sleep, a tape echo send, a snare room
 
 **Performance:**
 - [x] P1 played chords and phrases (#51): voiced velocities, the melody ahead of the chord, rolls, phrase arches, a laid-back hook, 1/f drift shared by the band

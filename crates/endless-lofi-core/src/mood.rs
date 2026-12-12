@@ -83,6 +83,8 @@ impl Mood {
                 pad: 0.25,
                 reverb: 0.25,
                 reverb_decay: (0.5, 0.8),
+                reverb_damp: 0.35,
+                pad_tail: None,
                 duck_db: (4.0, 7.0),
                 duck_release: (0.15, 0.25),
                 tone: 1.0,
@@ -147,6 +149,8 @@ impl Mood {
                 pad: 0.15,
                 reverb: 0.2,
                 reverb_decay: (0.4, 0.7),
+                reverb_damp: 0.4,
+                pad_tail: None,
                 duck_db: (5.0, 8.0),
                 duck_release: (0.15, 0.25),
                 tone: 1.05,
@@ -210,6 +214,8 @@ impl Mood {
                 pad: 0.0,
                 reverb: 0.15,
                 reverb_decay: (0.4, 0.6),
+                reverb_damp: 0.45,
+                pad_tail: None,
                 duck_db: (6.0, 8.0),
                 duck_release: (0.15, 0.25),
                 tone: 1.1,
@@ -272,6 +278,8 @@ impl Mood {
                 pad: 0.6,
                 reverb: 0.4,
                 reverb_decay: (0.6, 0.8),
+                reverb_damp: 0.3,
+                pad_tail: Some((3.0, 5.0)),
                 duck_db: (4.0, 6.0),
                 duck_release: (0.15, 0.25),
                 tone: 0.7,
@@ -285,7 +293,7 @@ impl Mood {
                 crackle: 0.6,
                 drum_lpf_hz: (6500.0, 9000.0),
                 crunch: (0.4, 0.8),
-                level_db: -2.6,
+                level_db: -2.4,
                 reharm: 0.3,
                 walk_ups: 0.4,
                 comping: &[0, 3, 4, 6],
@@ -320,6 +328,8 @@ impl Mood {
                 pad: 1.0,
                 reverb: 0.55,
                 reverb_decay: (1.0, 1.4),
+                reverb_damp: 0.25,
+                pad_tail: Some((5.0, 8.0)),
                 duck_db: (0.0, 0.0),
                 duck_release: (0.15, 0.25),
                 tone: 0.8,
@@ -333,7 +343,7 @@ impl Mood {
                 crackle: 0.4,
                 drum_lpf_hz: (8000.0, 8000.0),
                 crunch: (0.0, 0.0),
-                level_db: -4.8,
+                level_db: -4.3,
                 reharm: 0.0,
                 walk_ups: 0.2,
                 comping: &[0, 4, 6],
@@ -397,6 +407,11 @@ pub struct MoodParams {
     /// Reverb decay time (RT60, s), rolled per track. Short on moods with
     /// drums (a small plate), long for sleep.
     pub reverb_decay: (f32, f32),
+    /// The plate's damping (0..1, more is darker, M5).
+    pub reverb_damp: f32,
+    /// A long pad tail: the pads through an 8-line feedback delay network
+    /// with this decay (RT60, s, rolled per track), or `None`.
+    pub pad_tail: Option<(f32, f32)>,
     /// How far the kick ducks keys, pad and bass (dB), and how fast they
     /// come back (s), rolled per track.
     pub duck_db: (f32, f32),

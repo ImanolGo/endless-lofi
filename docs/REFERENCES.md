@@ -66,7 +66,8 @@ The sources behind round 2 (tape and vinyl emulation, chorus and reverb designs,
 | FM synthesis (e-piano) | `synth.rs` EPiano | J. Chowning, "The Synthesis of Complex Audio Spectra by Means of Frequency Modulation", *JAES* 21(7), 1973 · J. O. Smith, *Spectral Audio Signal Processing*, FM chapter: https://ccrma.stanford.edu/~jos/sasp/Frequency_Modulation_FM_Synthesis.html |
 | Karplus-Strong plucked string | `synth.rs` Pluck | K. Karplus & A. Strong, "Digital Synthesis of Plucked-String and Drum Timbres", *Computer Music Journal* 7(2), 1983 · https://ccrma.stanford.edu/~jos/pasp/Karplus_Strong_Algorithm.html |
 | Biquad low-pass | `fx.rs` Lowpass | R. Bristow-Johnson, *Audio EQ Cookbook* (W3C note): https://www.w3.org/TR/audio-eq-cookbook/ |
-| Freeverb reverb | `fx.rs` Reverb | Jezar at Dreampoint (public domain) · https://ccrma.stanford.edu/~jos/pasp/Freeverb.html |
+| Plate reverb | `fx.rs` `Plate` | J. Dattorro, "Effect Design, Part 1: Reverberator and Other Filters", *J. Audio Eng. Soc.* 45(9), 1997 · https://ccrma.stanford.edu/~dattorro/EffectDesignPart1.pdf |
+| Feedback delay network | `fx.rs` `Fdn` | J.-M. Jot and A. Chaigne, "Digital delay networks for designing artificial reverberators", AES 90th Convention, 1991 · https://ccrma.stanford.edu/~jos/pasp/FDN_Reverberation.html |
 | Modulated delay (wow/flutter) | `fx.rs` WowFlutter | https://ccrma.stanford.edu/~jos/pasp/Variable_Delay_Lines.html |
 | Extended Karplus-Strong (tuning all-pass, pick position) | `synth.rs` Pluck | D. Jaffe & J. O. Smith, "Extensions of the Karplus-Strong Plucked-String Algorithm", *Computer Music Journal* 7(2), 1983 |
 | polyBLEP anti-aliased oscillators | `synth.rs` pads and pluck bass | V. Välimäki & A. Huovilainen, "Antialiasing Oscillators in Subtractive Synthesis", *IEEE Signal Processing Magazine* 24(2), 2007 |
