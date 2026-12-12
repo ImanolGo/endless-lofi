@@ -99,7 +99,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [ ] V2 a session with a shape: a drifting state, an energy arc, related keys between tracks (replaces "session-level style drift" below)
 
 **Instruments and samples:**
-- [x] I1 (I1 PR) modal mallets (marimba, kalimba, glockenspiel, celesta, music box) and a pickup e-piano
+- [x] I1 (#62) modal mallets (marimba, kalimba, glockenspiel, celesta, music box) and a pickup e-piano
 - [ ] I2 pads: Juno-style, tape flutes and strings, a vowel pad, a frozen pad
 - [ ] I3 QOA-compressed kits, then a Rhodes Mark II, a jazz guitar, an electric bass, a kalimba, two more drum kits, percussion, a rare sax or trumpet lead
 - [ ] I4 recorded textures from Freesound CC0 (replaces the texture library item below), with new kinds: café, fire, night, ocean, train
