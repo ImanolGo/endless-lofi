@@ -196,6 +196,26 @@ Steps are grouped by kind here; the order to do them in is section 6.
 - Ostinato cells for work and energize (after GoGo Penguin): a 3- or 5-note piano cell over 4/4 with an accent on its first note, reset every 8 bars; the bass doubling it for four bars as an event; one layer added per 8 bars.
 - Chop effects on the hook, rare: a stutter, a reverse swell, the half-bar slices replayed 1-3-2-4 in the B section.
 
+### B. Bass
+
+The bass has four sounds (round, sub and pluck synths, and the sampled Meatbass upright on a share of tracks) and nine one-bar patterns. In the references it carries much of the groove and the warmth, so it gets a sound step and a line step of its own.
+
+**B1. A better bass sound.**
+- A plucked electric bass model in place of the round sine bass where it wins a blind A/B. It is a string and a magnetic pickup, which suits a direct waveguide (Karplus-Strong with low loss and a fractional-delay tuning, as the plucks already have), read at a pickup position that cancels the harmonics with a node there. Add a finger pluck (a soft, low-passed excitation), a little fret and finger noise on the attack, and a slow loss of highs over the note. Variants: fingered (round), picked (brighter attack), and flatwound with a palm mute (short and thumpy, the lo-fi classic).
+- A synth bass with a ladder-style low-pass (four one-poles with feedback, saturated) and a filter envelope for energize and work, in place of the pluck bass where it wins.
+- Recorded electric basses, one per PR with a blind A/B, through the QOA format of I3: FreePats Bass Guitar YR (Yamaha RBX, clean, CC0) and Karoryfer Fashionbass, Growlybass or Swagbass (Jazz-bass types, CC0). Check each library's articulations first, since fingered is the one wanted. Meatbass stays for the upright.
+- Mix: let the bass own 40–100 Hz under a round or upright bass and the kick's weight sit at 90–120 Hz, the reverse with a sub (RESEARCH2). Keep the M4 bass harmonics for small speakers.
+- **Listen for:** a bass you can follow on laptop speakers, warm and never boomy; plucks with a finger, not a click.
+
+**B2. Bass lines and grooves.**
+- More patterns, from about 9 to about 25, per mood: dead notes (muted, pitchless, velocity 0.15), octave pops, anticipations of the next chord by an eighth, a two-bar shape (call in bar 1, answer in bar 2), and half-time lines for slow tracks.
+- Lock to the drums: on a share of tracks the bass rhythm comes from the groove's kick lane (the notes land with the kick, with the root or fifth), or deliberately avoids it (fills the kick's gaps). Today the pattern and the groove are drawn apart.
+- A walking-line generator for focus and work instead of a fixed walking pattern: chord tones on beats 1 and 3, scale or chromatic approach notes into the next chord, within a tenth, never the same line twice in a row.
+- A bass riff per track: a one- or two-bar figure written like the hook (the motif operators of C1), repeated with small variations, so the bass has an identity of its own on some tracks. On a few work and energize tracks it doubles a keys ostinato (C6).
+- Fills at phrase ends (bar 4 or 8): a run up to the next root, an octave drop, or a rest before the downbeat, from the bass's own stream.
+- Drum grooves to go with them: review the groove table for kick patterns that leave the bass room, and add a few (a two-step kick, a half-time with a pushed kick) where the audit shows the beat too regular.
+- **Targets:** the 63 and 125 Hz octaves of section 4 per mood, and the variety test (no pattern twice in a row). **Listen for:** a bass line you'd hum after the track ends.
+
 ### V. Variety over hours
 
 **V1. Pools and memory.**
@@ -296,6 +316,8 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 13 | M5 space | yes | 4 | Reverb and echo | done (#60) |
 | 14 | I1 modal mallets, pickup e-piano | yes | 2 | New timbres, A/B each | done (#62) |
 | 15 | I2 pads | yes | 4 | Needs the chorus | |
+| 15b | B2 bass lines and grooves | yes | | Code only; next after I2 | |
+| 15c | B1 a better bass sound | yes | 14 | Synth models first; recorded basses after I3 | |
 | 16 | C4 harmony colour, C6 layers and chops | yes | 7 | Colour and events | |
 | 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR | |
 | 18 | I4 recorded textures | yes | 17 | With the scenes that show them | |
