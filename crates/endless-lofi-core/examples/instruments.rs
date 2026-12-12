@@ -1,10 +1,12 @@
 //! Render one phrase on each synthesized instrument, for A/B listening
-//! (docs/PLAN2.md I1): a soft-to-hard arpeggio and a held chord, dry.
+//! (docs/PLAN2.md I1, B1): a soft-to-hard arpeggio and a held chord, dry;
+//! for basses a soft-to-hard line and a held low note.
 //!
 //! cargo run --release --example instruments -- <out dir> [instrument names...]
 //!
 //! Without names it renders every instrument. Names as `Inst::name`, such
-//! as "vibraphone", "modal vibraphone", "e-piano", "pickup e-piano".
+//! as "vibraphone", "modal vibraphone", "e-piano", "pickup e-piano",
+//! "round bass", "finger bass".
 
 use endless_lofi_core::rng::Rng;
 use endless_lofi_core::synth::{Bus, Inst, Kind, Voice};
@@ -28,11 +30,33 @@ const PHRASE: [(f32, f32, f32, f32); 11] = [
     (4.0, 71.0, 0.65, 2.4),
 ];
 
+/// A bass line: soft to hard up from E1, a fifth and octave, a held A1.
+const BASS_PHRASE: [(f32, f32, f32, f32); 9] = [
+    (0.0, 28.0, 0.3, 0.45),
+    (0.5, 35.0, 0.45, 0.45),
+    (1.0, 40.0, 0.6, 0.2),
+    (1.25, 40.0, 0.6, 0.2),
+    (1.5, 38.0, 0.8, 0.45),
+    (2.0, 33.0, 1.0, 0.9),
+    (3.0, 36.0, 0.6, 0.45),
+    (3.5, 38.0, 0.7, 0.45),
+    (4.0, 33.0, 0.75, 2.4),
+];
+
+fn is_bass(inst: Inst) -> bool {
+    inst.name().ends_with("bass")
+}
+
 fn render(inst: Inst) -> Vec<f32> {
     let sr = SR as f32;
     let patch = inst.preset();
     let mut rng = Rng::new(7);
-    let mut voices: Vec<Voice> = PHRASE
+    let (phrase, mix): (&[(f32, f32, f32, f32)], f32) = if is_bass(inst) {
+        (&BASS_PHRASE, 0.25)
+    } else {
+        (&PHRASE, 0.2)
+    };
+    let mut voices: Vec<Voice> = phrase
         .iter()
         .enumerate()
         .map(|(i, &(start, note, vel, len))| {
@@ -53,7 +77,7 @@ fn render(inst: Inst) -> Vec<f32> {
         .collect();
     let n = (8.0 * sr) as usize;
     (0..n)
-        .map(|_| voices.iter_mut().map(|v| v.tick(sr)).sum::<f32>() * 0.2)
+        .map(|_| voices.iter_mut().map(|v| v.tick(sr)).sum::<f32>() * mix)
         .collect()
 }
 
@@ -91,7 +115,7 @@ fn main() -> std::io::Result<()> {
     } else {
         Inst::ALL
             .into_iter()
-            .filter(|i| i.tone_range().is_some())
+            .filter(|&i| i.tone_range().is_some() || is_bass(i))
             .collect()
     };
     for inst in insts {

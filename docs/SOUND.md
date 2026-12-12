@@ -51,6 +51,29 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 **Per-track timbre drift (done)**
 - Each track rolls small random offsets for FM index, filter cutoff, envelope times and detune within safe ranges (`Inst::patch`). Only timbre varies, never pitch. This is cheap variety that samples can't give.
 
+**Basses (docs/PLAN2.md B1, synthesized part done)**
+- **String bass** (`Sound::String`): a plucked electric bass string read by a magnetic pickup, as up to 32 decaying partials (modal synthesis, as IK's MODO Bass does). It doesn't use a waveguide: a waveguide needs a delay line longer than 1024 samples per voice for E1. Each partial k:
+  - sits where the stiff string puts it, at `k f √(1 + B k²)`;
+  - takes the plucked shape `sin(πk·pluck)/k²`;
+  - goes through the finger or pick, a low-pass whose corner follows velocity steeply (1.23× the patch's at full velocity, a third of it at 0.3);
+  - is multiplied by the pickup's comb `|sin(πk·pickup)|` and by k, because the coil senses the string's velocity.
+
+  Higher partials decay faster (`t60 / (1 + damp·(f/1 kHz)²)`, and shorter up the neck). A hard note starts up to 10 cents sharp and settles over 40 ms, as a stretched string does. A 4 ms thump (finger) or click (pick) marks the attack, and a two-pole tone control follows. The partials start in phase, so the waveform is spiky, as a real pickup's is.
+- **Presets:**
+  - finger bass: plucked at 0.25, pickup at 0.18, round;
+  - pick bass: plucked near the bridge, brighter, with a click;
+  - muted bass: flatwounds under a palm mute, a 0.45 s T60 with highs gone fast, thumpy.
+- **Ladder bass** (`Sound::Ladder`): a saw, some square and a sine sub through four saturated one-pole stages with feedback (up to 3.6, just under self-oscillation) and gain compensation. The filter envelope opens with velocity and closes over 120 ms.
+- **Tests:** `string_basses_are_in_tune_brighten_when_hard_and_mute_short`, `ladder_bass_opens_and_closes`. All four basses are balanced against the round bass in `presets_are_balanced`.
+- **Pools:**
+  - finger bass in focus, work and relax;
+  - muted bass in focus and relax;
+  - pick and ladder basses in work and energize.
+
+  They join the round, sub and pluck basses rather than replacing them, until the A/B decides.
+- **A/B:** `cargo run --release --example instruments -- <dir>` now also renders the basses on a soft-to-hard line.
+- **Not done:** the recorded electric basses (FreePats Yamaha RBX, Karoryfer's Jazz-bass types), which come with I3's compressed sample format.
+
 **Pads (docs/PLAN2.md I2, done)**
 - **Juno pad** (`Sound::Juno`): a saw and a pulse whose width swings at 0.3–0.6 Hz, a square sub an octave down, through one two-pole low-pass that opens with the 1.2 s attack. The pad bus adds the chorus that makes it a Juno.
 - **Tape flute and tape strings** (`Sound::Tron`, after the Mellotron): sines (1, 0.3, 0.1) or three saws ±0.4% apart, each note with its own wow (0.4–1 Hz, 5–12 cents), band-limited to 150 Hz–6 kHz, a little hiss while the note sounds, and the tape running out at 8 s (fading from 7 s).

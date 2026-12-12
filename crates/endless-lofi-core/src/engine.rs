@@ -4892,7 +4892,8 @@ mod tests {
         let mut a = vec![0.0; 11_025 * 2];
         let mut b = vec![0.0; 11_025 * 2];
         let mut heard = false;
-        for _ in 0..20 {
+        // Until the bass enters (intros may leave it out), within the track.
+        while !heard && plain.status().track == 1 {
             plain.render(&mut a);
             sampled.render(&mut b);
             heard |= sampled

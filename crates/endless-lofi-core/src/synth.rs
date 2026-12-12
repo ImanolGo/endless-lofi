@@ -235,8 +235,65 @@ pub struct VowelPatch {
     pub release_s: f32,
 }
 
+/// A plucked electric bass string read by a magnetic pickup (B1), as a
+/// bank of decaying partials (modal synthesis, as IK's MODO Bass does,
+/// rather than a waveguide: no long delay line per voice, and the stiff
+/// string's stretched partials come out exact). Each partial's level is
+/// the plucked shape (`sin(πk·pluck)/k²`), through the finger or pick (a
+/// low-pass that opens with velocity), times the pickup's comb
+/// (`|sin(πk·pickup)|`) and its sensing of the string's velocity (×k).
+/// Higher partials decay faster; hard notes start a little sharp (the
+/// string's tension) and settle; a short thump or click marks the attack.
+#[derive(Clone, Copy, Debug)]
+pub struct StringPatch {
+    /// Where the string is plucked and where the pickup sits, as fractions
+    /// of its length from the bridge.
+    pub pluck: f32,
+    pub pickup: f32,
+    /// The finger's (or pick's) low-pass corner (Hz), at full velocity
+    /// 1.23 times this, at 0.3 a third of it.
+    pub finger_hz: f32,
+    /// The fundamental's T60 at E1 (s), and how much faster highs decay:
+    /// `t60 / (1 + damp · (f / 1 kHz)²)`.
+    pub t60: f32,
+    pub damp: f32,
+    /// Stiffness: partial k sits at `k f √(1 + B k²)`.
+    pub inharm: f32,
+    /// The tension glide at full velocity (cents, settling over 40 ms).
+    pub glide_cents: f32,
+    /// The attack's thump: level and low-pass (Hz).
+    pub thump: f32,
+    pub thump_hz: f32,
+    /// The tone control: a two-pole low-pass (Hz).
+    pub tone_hz: f32,
+    pub release_s: f32,
+}
+
+/// A synth bass through a four-pole ladder (B1): a saw, some square and a
+/// sine sub, each stage saturated, with resonance and a filter envelope
+/// that opens with velocity.
+#[derive(Clone, Copy, Debug)]
+pub struct LadderPatch {
+    pub square: f32,
+    pub sub: f32,
+    pub cutoff: f32,
+    pub env: f32,
+    pub env_decay: f32,
+    /// 0..1: feedback up to just under self-oscillation.
+    pub res: f32,
+    pub drive: f32,
+    pub sustain: f32,
+    pub decay_s: f32,
+    pub release_s: f32,
+}
+
+/// Partials of a string bass voice.
+const STRING_PARTIALS: usize = 32;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Sound {
+    String(StringPatch),
+    Ladder(LadderPatch),
     Juno(JunoPatch),
     Tron(TronPatch),
     Vowel(VowelPatch),
@@ -292,6 +349,11 @@ pub enum Inst {
     TapeFlute,
     TapeStrings,
     VowelPad,
+    /// Basses (B1).
+    FingerBass,
+    PickBass,
+    MutedBass,
+    LadderBass,
 }
 
 /// A modal preset without tremolo (`Inst::preset`).
@@ -326,7 +388,7 @@ const fn modal(
 }
 
 impl Inst {
-    pub const ALL: [Inst; 25] = [
+    pub const ALL: [Inst; 29] = [
         Inst::EPiano,
         Inst::Vibes,
         Inst::Bells,
@@ -352,6 +414,10 @@ impl Inst {
         Inst::TapeFlute,
         Inst::TapeStrings,
         Inst::VowelPad,
+        Inst::FingerBass,
+        Inst::PickBass,
+        Inst::MutedBass,
+        Inst::LadderBass,
     ];
 
     /// The instrument with this `name()`.
@@ -386,6 +452,10 @@ impl Inst {
             Inst::TapeFlute => "tape flute",
             Inst::TapeStrings => "tape strings",
             Inst::VowelPad => "vowel pad",
+            Inst::FingerBass => "finger bass",
+            Inst::PickBass => "pick bass",
+            Inst::MutedBass => "muted bass",
+            Inst::LadderBass => "ladder bass",
         }
     }
 
@@ -692,6 +762,70 @@ impl Inst {
                 }),
                 1.24,
             ),
+            Inst::FingerBass => (
+                Sound::String(StringPatch {
+                    pluck: 0.25,
+                    pickup: 0.18,
+                    finger_hz: 700.0,
+                    t60: 3.0,
+                    damp: 0.5,
+                    inharm: 0.000_12,
+                    glide_cents: 6.0,
+                    thump: 0.06,
+                    thump_hz: 300.0,
+                    tone_hz: 2500.0,
+                    release_s: 0.08,
+                }),
+                1.53,
+            ),
+            Inst::PickBass => (
+                Sound::String(StringPatch {
+                    pluck: 0.12,
+                    pickup: 0.15,
+                    finger_hz: 2400.0,
+                    t60: 2.5,
+                    damp: 0.35,
+                    inharm: 0.000_12,
+                    glide_cents: 10.0,
+                    thump: 0.1,
+                    thump_hz: 2500.0,
+                    tone_hz: 4500.0,
+                    release_s: 0.07,
+                }),
+                2.32,
+            ),
+            Inst::MutedBass => (
+                // Flatwounds under a palm mute: short, round and thumpy.
+                Sound::String(StringPatch {
+                    pluck: 0.2,
+                    pickup: 0.25,
+                    finger_hz: 500.0,
+                    t60: 0.45,
+                    damp: 1.5,
+                    inharm: 0.000_08,
+                    glide_cents: 3.0,
+                    thump: 0.08,
+                    thump_hz: 200.0,
+                    tone_hz: 1200.0,
+                    release_s: 0.05,
+                }),
+                3.05,
+            ),
+            Inst::LadderBass => (
+                Sound::Ladder(LadderPatch {
+                    square: 0.3,
+                    sub: 0.3,
+                    cutoff: 180.0,
+                    env: 900.0,
+                    env_decay: 0.12,
+                    res: 0.45,
+                    drive: 1.5,
+                    sustain: 0.6,
+                    decay_s: 0.5,
+                    release_s: 0.08,
+                }),
+                2.16,
+            ),
             Inst::JunoPad => (
                 Sound::Juno(JunoPatch {
                     pulse: 0.6,
@@ -751,7 +885,13 @@ impl Inst {
             Inst::Nylon | Inst::MutedGuitar | Inst::Harp => Some((2000.0, 3500.0)),
             Inst::Flute => Some((2500.0, 4000.0)),
             Inst::WarmPad | Inst::StringPad => Some((900.0, 2000.0)),
-            Inst::RoundBass | Inst::SubBass | Inst::PluckBass => None,
+            Inst::RoundBass
+            | Inst::SubBass
+            | Inst::PluckBass
+            | Inst::FingerBass
+            | Inst::PickBass
+            | Inst::MutedBass
+            | Inst::LadderBass => None,
             Inst::Marimba | Inst::Kalimba => Some((1800.0, 3500.0)),
             Inst::ModalVibes | Inst::Celesta => Some((2500.0, 4500.0)),
             Inst::Glockenspiel | Inst::MusicBox => Some((3000.0, 5000.0)),
@@ -818,6 +958,16 @@ impl Inst {
                     *x *= d;
                 }
                 m.trem_depth *= r(0.7, 1.3);
+            }
+            Sound::String(b) => {
+                b.pickup *= r(0.85, 1.15);
+                b.finger_hz *= r(0.8, 1.25);
+                b.tone_hz *= r(0.8, 1.25);
+            }
+            Sound::Ladder(l) => {
+                l.cutoff *= r(0.8, 1.25);
+                l.res *= r(0.7, 1.2);
+                l.env *= r(0.8, 1.25);
             }
             Sound::Juno(j) => {
                 j.cutoff *= r(0.8, 1.25);
@@ -902,6 +1052,26 @@ pub enum Kind {
         c: [[f32; 3]; 4],
         w: f32,
         ready: bool,
+    },
+    /// Per partial: the oscillator (re, im), its base angle per sample,
+    /// decay per sample and rotation (cos, sin) at the current pitch.
+    String {
+        p: StringPatch,
+        re: [f32; STRING_PARTIALS],
+        im: [f32; STRING_PARTIALS],
+        w: [f32; STRING_PARTIALS],
+        d: [f32; STRING_PARTIALS],
+        rot: [[f32; 2]; STRING_PARTIALS],
+        n: usize,
+        f0: f32,
+        ratio: f32,
+        lp: [f32; 3],
+        noise: u32,
+    },
+    Ladder {
+        p: LadderPatch,
+        phases: [f32; 2],
+        y: [f32; 4],
     },
     Juno {
         p: JunoPatch,
@@ -1029,6 +1199,24 @@ impl Kind {
                 p,
                 phase: 0.0,
                 breath_lp: 0.0,
+            },
+            Sound::String(p) => Kind::String {
+                p,
+                re: [0.0; STRING_PARTIALS],
+                im: [0.0; STRING_PARTIALS],
+                w: [0.0; STRING_PARTIALS],
+                d: [0.0; STRING_PARTIALS],
+                rot: [[1.0, 0.0]; STRING_PARTIALS],
+                n: 0,
+                f0: 0.0,
+                ratio: 0.0,
+                lp: [0.0; 3],
+                noise: rng.below(1 << 30) as u32 | 1,
+            },
+            Sound::Ladder(p) => Kind::Ladder {
+                p,
+                phases: [rng.f32(), rng.f32()],
+                y: [0.0; 4],
             },
             Sound::Juno(p) => Kind::Juno {
                 p,
@@ -1387,6 +1575,117 @@ impl Voice {
                     self.done = true;
                 }
                 x * attack * decay * trem * rel * vel
+            }
+            Kind::String {
+                p,
+                re,
+                im,
+                w,
+                d,
+                rot,
+                n,
+                f0,
+                ratio,
+                lp,
+                noise,
+            } => {
+                if *f0 == 0.0 {
+                    // Pluck the string: each partial's level and decay.
+                    *f0 = f;
+                    // Softer plucks are much rounder.
+                    let fc = p.finger_hz * (0.15 + vel).powf(1.5);
+                    let t60 = p.t60 * (41.2 / f).powf(0.3);
+                    let mut sum = 0.0;
+                    for k in 0..STRING_PARTIALS {
+                        let kf = (k + 1) as f32;
+                        let hz = f * kf * (1.0 + p.inharm * kf * kf).sqrt();
+                        if hz > (sr * 0.45).min(8000.0) {
+                            break;
+                        }
+                        let shape = (PI * kf * p.pluck).sin() / (kf * kf);
+                        let finger = 1.0 / (1.0 + (hz / fc).powi(2));
+                        let pickup = (PI * kf * p.pickup).sin().abs() * kf;
+                        let a = shape * finger * pickup;
+                        // Start at zero phase on the imaginary part: no click.
+                        re[k] = a;
+                        im[k] = 0.0;
+                        w[k] = TAU * hz / sr;
+                        let t = t60 / (1.0 + p.damp * (hz / 1000.0).powi(2));
+                        d[k] = (-6.91 / (t * sr)).exp();
+                        sum += a.abs();
+                        *n = k + 1;
+                    }
+                    let norm = 1.0 / sum.max(1e-6);
+                    for a in re.iter_mut().take(*n) {
+                        *a *= norm;
+                    }
+                }
+                // The pitch: bends and vibrato, and the tension glide.
+                let glide = p.glide_cents * vel * (-ts / 0.04).exp();
+                let g = f / *f0 * (1.0 + glide / 1731.0);
+                if (g - *ratio).abs() > 1e-6 {
+                    *ratio = g;
+                    for (r, &wk) in rot.iter_mut().zip(w.iter()).take(*n) {
+                        let (s, c) = (wk * g).sin_cos();
+                        *r = [c, s];
+                    }
+                }
+                let mut out = 0.0;
+                for k in 0..*n {
+                    let [c, s] = rot[k];
+                    let (a, b) = (re[k], im[k]);
+                    re[k] = d[k] * (a * c - b * s);
+                    im[k] = d[k] * (a * s + b * c);
+                    out += im[k];
+                }
+                // The thump of the finger or the click of the pick.
+                let len = 0.004 * sr;
+                let i = ts * sr;
+                if i < len {
+                    *noise ^= *noise << 13;
+                    *noise ^= *noise >> 17;
+                    *noise ^= *noise << 5;
+                    let x = (*noise as f32 / u32::MAX as f32) * 2.0 - 1.0;
+                    let env = (1.0 - i / len).powi(2);
+                    lp[2] += one_pole(p.thump_hz, sr) * (x * env - lp[2]);
+                }
+                out += p.thump * vel * lp[2] * 4.0;
+                if i >= len {
+                    lp[2] *= 0.99;
+                }
+                let a = one_pole(p.tone_hz, sr);
+                lp[0] += a * (out - lp[0]);
+                lp[1] += a * (lp[0] - lp[1]);
+                let rel = release(p.release_s);
+                let quiet = re[0] * re[0] + im[0] * im[0] < 1e-10 && ts > 0.1;
+                if (released && rel < 1e-4) || quiet {
+                    self.done = true;
+                }
+                lp[1] * rel * vel * 1.6
+            }
+            Kind::Ladder { p, phases, y } => {
+                let dt = f / sr;
+                let saw1 = saw(phases[0], dt);
+                let square = saw1 - saw((phases[0] + 0.5).fract(), dt);
+                let sub = (phases[1] * TAU).sin();
+                phases[0] = (phases[0] + dt).fract();
+                phases[1] = (phases[1] + dt * 0.5).fract();
+                let x = (1.0 - p.square) * saw1 + p.square * 0.5 * square + p.sub * sub;
+                let fc = (p.cutoff + p.env * vel * (-ts / p.env_decay).exp()).min(sr * 0.3);
+                let g = 1.0 - (-TAU * fc / sr).exp();
+                let k = 3.6 * p.res;
+                let u = (p.drive * (x - k * y[3])).tanh();
+                y[0] += g * (u - y[0].tanh());
+                y[1] += g * (y[0].tanh() - y[1].tanh());
+                y[2] += g * (y[1].tanh() - y[2].tanh());
+                y[3] += g * (y[2].tanh() - y[3].tanh());
+                let attack = (ts / 0.003).min(1.0);
+                let decay = p.sustain + (1.0 - p.sustain) * (-ts / p.decay_s).exp();
+                let rel = release(p.release_s);
+                if released && rel < 1e-4 {
+                    self.done = true;
+                }
+                y[3] * (1.0 + 0.5 * k) * attack * decay * rel * vel * 0.7
             }
             Kind::Juno {
                 p,
@@ -2240,7 +2539,18 @@ mod tests {
                 ],
                 60.0,
             ),
-            (&[Inst::RoundBass, Inst::SubBass, Inst::PluckBass], 40.0),
+            (
+                &[
+                    Inst::RoundBass,
+                    Inst::SubBass,
+                    Inst::PluckBass,
+                    Inst::FingerBass,
+                    Inst::PickBass,
+                    Inst::MutedBass,
+                    Inst::LadderBass,
+                ],
+                40.0,
+            ),
         ];
         for (group, midi) in groups {
             let reference = level(group[0], midi);
@@ -2546,5 +2856,54 @@ mod tests {
                 ratio(0.3)
             );
         }
+    }
+
+    /// The string basses (B1) settle in tune after the tension glide, are
+    /// brighter when played harder, and the palm-muted one dies first.
+    #[test]
+    fn string_basses_are_in_tune_brighten_when_hard_and_mute_short() {
+        let f = 55.0;
+        let tail = |inst: Inst| {
+            let x = render_vel(inst, f, 0.8, 1.0);
+            rms_db(&x[26_460..39_690]) - rms_db(&x[441..4410])
+        };
+        for inst in [Inst::FingerBass, Inst::PickBass, Inst::MutedBass] {
+            let x = render_vel(inst, f, 0.8, 1.0);
+            let peak = peak_freq(&x[8820..44_100], 44_100.0, f);
+            assert!(cents(peak, f).abs() < 4.0, "{inst:?}: {peak}");
+            // Sharp at the start, by about the glide.
+            let early = peak_freq(&x[..1764], 44_100.0, f);
+            assert!(cents(early, f) > 0.5, "{inst:?}: {early}");
+            // Partials 7 and 10, where the stiff string puts them.
+            let Sound::String(sp) = inst.preset().sound else {
+                unreachable!()
+            };
+            let at = |k: f32| k * f * (1.0 + sp.inharm * k * k).sqrt();
+            let ratio = |v: f32| {
+                let x = render_vel(inst, f, v, 0.4);
+                let seg = &x[441..13_230];
+                (magnitude(seg, at(7.0)) + magnitude(seg, at(10.0))) / magnitude(seg, f)
+            };
+            assert!(
+                ratio(1.0) > 1.3 * ratio(0.3),
+                "{inst:?}: {} vs {}",
+                ratio(1.0),
+                ratio(0.3)
+            );
+        }
+        assert!(tail(Inst::MutedBass) < tail(Inst::FingerBass) - 10.0);
+    }
+
+    /// The ladder bass is in tune, and its filter opens on the attack and
+    /// closes as the note holds.
+    #[test]
+    fn ladder_bass_opens_and_closes() {
+        let f = 55.0;
+        let x = render_vel(Inst::LadderBass, f, 0.9, 1.0);
+        let peak = peak_freq(&x[8820..44_100], 44_100.0, f);
+        assert!(cents(peak, f).abs() < 4.0, "{peak}");
+        let open = brightness(&x[441..2646]);
+        let closed = brightness(&x[30_870..35_280]);
+        assert!(open > 1.5 * closed, "{open} vs {closed}");
     }
 }
