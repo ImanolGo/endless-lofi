@@ -49,7 +49,7 @@
 │             sampled kits, keys (SampleBank, from endless-lofi-assets)│
 │      │      keys+pad (ducked) + lead ─► reverb ─► tape ─► wow        │
 │ FX          bass (ducked) ─► tape · drums ─► crunch ─► tape (hard)   │
-│             sum ─► master LPF ─► bus comp (2:1) ─► + vinyl, textures │
+│             sum ─► master LPF ─► + vinyl, textures ─► glue (parallel)│
 │             ─► mono below 150 Hz ─► level ─► peak limiter (−1.5 dB)  │
 └──────────────────────────┬───────────────────────────────────────────┘
           cpal (desktop, Android/AAudio)  │  AudioWorklet + WASM (web)

@@ -10,7 +10,7 @@ use crate::bassline::{self, Approach, WalkUp, WALK_NOTES};
 use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS};
 use crate::fx::{
-    drive, Ambience, AutoPan, Azimuth, Biquad, Chorus, Compressor, Crunch, Delay, Ducker, Limiter,
+    drive, Ambience, AutoPan, Azimuth, Biquad, Chorus, Crunch, Delay, Ducker, Glue, Limiter,
     Lowpass, Reverb, Texture, Vinyl, WowFlutter,
 };
 use crate::groove;
@@ -61,9 +61,25 @@ const BASS_DRIVE: f32 = 1.4;
 const MUSIC_DRIVE: f32 = 1.0;
 /// Level into the master stage.
 const MASTER: f32 = 0.8;
-/// Slow 2:1 bus compressor for glue (30 ms attack, 200 ms release): about
-/// 2 dB of gain reduction on average, up to 4–5 dB on dense bars.
-const COMP_THRESHOLD_DB: f32 = -20.0;
+/// Seeds the glue stream (`Engine::glue_rng`) from the engine seed.
+const GLUE_SEED: u64 = 0x6C0E_A11B_0004;
+// The glue (docs/PLAN2.md M3), drawn per track from the glue stream.
+const GLUE_RATIO: (f32, f32) = (4.0, 8.0);
+const GLUE_ATTACK_S: (f32, f32) = (0.005, 0.015);
+/// Release as a share of the beat, so it recovers just before the next
+/// kick, within these bounds (s).
+const GLUE_RELEASE_BEATS: f32 = 0.3;
+const GLUE_RELEASE_S: (f32, f32) = (0.12, 0.3);
+const GLUE_BUMP_DB: f32 = 1.0;
+const GLUE_CLIP: f32 = 1.2;
+/// Without drums: a slow leveller.
+const LEVELLER: (f32, f32, f32) = (2.0, 0.08, 2.0);
+/// The drums' parallel crush: 8:1, 1 ms attack, 10 dB on the hits.
+const CRUSH: (f32, f32, f32, f32) = (8.0, 10.0, 0.001, 0.06);
+/// The bloom: the drum bus's envelope (attack, release in s), against its
+/// own slow mean.
+const BLOOM_ATTACK_S: f32 = 0.005;
+const BLOOM_RELEASE_S: (f32, f32) = (0.08, 0.15);
 /// Below this the side channel is cut: bass and kick sit in the middle.
 const MONO_BELOW_HZ: f32 = 150.0;
 /// Sampled kicks are matched to the 808 kick over 400 ms, then raised by
@@ -544,7 +560,13 @@ pub struct Engine {
     dry_delay: [Delay; 2],
     /// Two high-passes on the side channel: lows are mono.
     side_hp: [Biquad; 2],
-    comp: Compressor,
+    glue: Glue,
+    crush: Glue,
+    glue_rng: Rng,
+    /// The drum bus's envelope, its slow mean, and their coefficients.
+    bloom_env: f32,
+    bloom_mean: f32,
+    bloom_k: [f32; 2],
     limiter: Limiter,
     lpf_current: f32,
     wow: WowFlutter,
@@ -666,7 +688,12 @@ impl Engine {
             dry_delay: [(); 2]
                 .map(|_| Delay::new((WowFlutter::CENTRE_MS * 0.001 * sample_rate) as usize)),
             side_hp: [Biquad::highpass(sample_rate, MONO_BELOW_HZ, 0.707); 2],
-            comp: Compressor::new(sample_rate, COMP_THRESHOLD_DB, 2.0, 0.03, 0.2),
+            glue: Glue::new(sample_rate),
+            crush: Glue::new(sample_rate),
+            glue_rng: Rng::new(seed ^ GLUE_SEED),
+            bloom_env: 0.0,
+            bloom_mean: 0.0,
+            bloom_k: [0.0, 0.0],
             limiter: Limiter::new(sample_rate, LIMIT_DB),
             lpf_current: 1500.0,
             wow: WowFlutter::new(sample_rate),
@@ -1119,6 +1146,7 @@ impl Engine {
             self.tone_rng = Rng::new(seed ^ TONE_SEED);
             self.perf = Performance::new(seed);
             self.width_rng = Rng::new(seed ^ WIDTH_SEED);
+            self.glue_rng = Rng::new(seed ^ GLUE_SEED);
             self.voice_seed = seed.wrapping_mul(31);
             self.vinyl.reseed(seed ^ 0xABCD);
             self.ambience.reseed(seed ^ 0x7E87_0001);
@@ -1331,6 +1359,7 @@ impl Engine {
         self.perf.roll();
         self.perf.tempo = 1.0;
         self.roll_width();
+        self.roll_glue();
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
@@ -1389,6 +1418,42 @@ impl Engine {
         self.keys_pan.depth = if tremolo { trem_depth } else { 0.0 };
         self.azimuth.max_us = if mono { 0.0 } else { az_us };
         self.azimuth.rate_hz = az_hz;
+    }
+
+    /// This track's glue, crush and bloom, from the glue stream (always the
+    /// same draws).
+    fn roll_glue(&mut self) {
+        let p = self.params;
+        let sr = self.sr;
+        let r = &mut self.glue_rng;
+        let target = r.range(p.glue_db.0, p.glue_db.1);
+        let wet = r.range(p.glue_wet.0, p.glue_wet.1);
+        let ratio = r.range(GLUE_RATIO.0, GLUE_RATIO.1);
+        let attack = r.range(GLUE_ATTACK_S.0, GLUE_ATTACK_S.1);
+        let bloom_release = r.range(BLOOM_RELEASE_S.0, BLOOM_RELEASE_S.1);
+        let beat_s = 60.0 / self.track.bpm;
+        let release = (GLUE_RELEASE_BEATS * beat_s).clamp(GLUE_RELEASE_S.0, GLUE_RELEASE_S.1);
+        let g = &mut self.glue;
+        g.target_db = target;
+        g.wet = wet;
+        if p.drums {
+            g.ratio = ratio;
+            g.set_times(sr, attack, release);
+            g.set_colour(sr, GLUE_BUMP_DB, GLUE_CLIP);
+        } else {
+            g.ratio = LEVELLER.0;
+            g.set_times(sr, LEVELLER.1, LEVELLER.2);
+            g.set_colour(sr, 0.0, 0.0);
+        }
+        let c = &mut self.crush;
+        c.ratio = CRUSH.0;
+        c.target_db = CRUSH.1;
+        c.wet = 1.0;
+        c.set_times(sr, CRUSH.2, CRUSH.3);
+        self.bloom_k = [
+            1.0 - (-1.0 / (BLOOM_ATTACK_S * sr)).exp(),
+            1.0 - (-1.0 / (bloom_release * sr)).exp(),
+        ];
     }
 
     /// A comping style from the mood's list. Short-lived instruments (muted
@@ -1635,6 +1700,23 @@ impl Engine {
             .process(self.sr, drums)
             .map(|x| drive(x * DRUM_GAIN, DRUM_DRIVE));
         let drums = self.drum_lpf.process(drums);
+        // Parallel crush, blended under the dry drums.
+        let crush = self.params.drum_crush;
+        let drums = if crush > 0.0 {
+            let c = self.crush.process(drums);
+            [drums[0] + crush * c[0], drums[1] + crush * c[1]]
+        } else {
+            drums
+        };
+        // The drums' envelope, for the noise bed's bloom.
+        let d = 0.5 * (drums[0].abs() + drums[1].abs());
+        let k = if d > self.bloom_env {
+            self.bloom_k[0]
+        } else {
+            self.bloom_k[1]
+        };
+        self.bloom_env += k * (d - self.bloom_env);
+        self.bloom_mean += (self.bloom_env - self.bloom_mean) / (2.0 * self.sr);
         let bass = self.dry_delay[0].process(bass);
         let drums = self.dry_delay[1].process(drums);
         let stems = Stems {
@@ -1646,24 +1728,25 @@ impl Engine {
             stems.music[1] + stems.drums[1],
         ];
         mix = self.lpf.process(mix);
-        mix = self.comp.process(mix.map(|x| x * MASTER));
         // The fade follows its target over about 50 ms (updates come every
         // 256 samples).
         self.fade += (self.fade_target - self.fade) / (0.05 * self.sr);
-        mix = mix.map(|x| x * self.fade);
+        mix = mix.map(|x| x * MASTER * self.fade);
 
-        // Vinyl and textures join after the compressor, so they carry on
-        // through a track transition and don't pump, but under a low-pass
-        // of their own at the track's ceiling (the master filter's open
-        // value), so the noise stops where the music does.
+        // Vinyl and textures carry on through a track transition (outside
+        // the fade), under a low-pass of their own at the track's ceiling
+        // (the master filter's open value), so the noise stops where the
+        // music does. A share of the bed blooms with each drum hit.
         let vin = self.vinyl.process(self.sr);
         let amb = self.ambience.process(self.sr);
-        let tex = 0.7 * db_to_gain(self.params.texture_db);
+        let rise = (self.bloom_env / self.bloom_mean.max(1e-6)).min(3.0);
+        let bloom = 1.0 - self.params.bloom + self.params.bloom * rise;
+        let tex = 0.7 * db_to_gain(self.params.texture_db) * bloom;
         let bed = self
             .tex_lpf
             .process([(vin[0] + amb[0]) * tex, (vin[1] + amb[1]) * tex]);
-        let l = mix[0] + bed[0];
-        let r = mix[1] + bed[1];
+        // The glue on everything, the noise inside it.
+        let [l, r] = self.glue.process([mix[0] + bed[0], mix[1] + bed[1]]);
 
         // Lows in mono: high-pass the side channel.
         let mid = 0.5 * (l + r);
