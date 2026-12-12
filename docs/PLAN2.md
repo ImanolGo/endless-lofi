@@ -294,7 +294,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 11 | M4 tape and vinyl | yes | 5 | Character, after balance | done (#58) |
 | 12 | P2 articulation | yes | 3 | Detail on top of P1 | done (#59) |
 | 13 | M5 space | yes | 4 | Reverb and echo | done (#60) |
-| 14 | I1 modal mallets, pickup e-piano | yes | 2 | New timbres, A/B each | |
+| 14 | I1 modal mallets, pickup e-piano | yes | 2 | New timbres, A/B each | done (I1 PR) |
 | 15 | I2 pads | yes | 4 | Needs the chorus | |
 | 16 | C4 harmony colour, C6 layers and chops | yes | 7 | Colour and events | |
 | 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR | |

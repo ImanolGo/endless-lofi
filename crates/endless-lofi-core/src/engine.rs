@@ -1832,7 +1832,15 @@ impl Engine {
         let second = self.track.inst[Role::Counter as usize];
         let suits = matches!(
             second,
-            Inst::EPiano | Inst::Vibes | Inst::Nylon | Inst::Harp | Inst::Bells
+            Inst::EPiano
+                | Inst::Vibes
+                | Inst::Nylon
+                | Inst::Harp
+                | Inst::Bells
+                | Inst::Wurli
+                | Inst::Marimba
+                | Inst::Celesta
+                | Inst::Kalimba
         );
         self.track.double_ms = (double && suits && !mono).then_some(double_ms);
 

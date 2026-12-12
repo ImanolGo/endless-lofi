@@ -51,6 +51,14 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 **Per-track timbre drift (done)**
 - Each track rolls small random offsets for FM index, filter cutoff, envelope times and detune within safe ranges (`Inst::patch`). Only timbre varies, never pitch. This is cheap variety that samples can't give.
 
+**Modal mallets and a pickup e-piano (docs/PLAN2.md I1, done)**
+- `Sound::Modal` (after STK's ModalBar): four two-pole resonators at a ratio table, each with its level and decay (shorter higher up the keyboard), struck by a raised-cosine pulse with unit area. The pulse is `hardness` ms wide at full velocity and wider when soft, so soft strokes ring with fewer high modes. The test `modal_voices_ring_at_their_ratios_and_brighten_when_hard` covers it.
+  - Presets: marimba 1 : 3.99 : 10.65 : 18; vibraphone 1 : 4 : 10 : 15.6 with a 5.2 Hz motor; kalimba 1 : 5.6 : 15.1 : 27; glockenspiel 1 : 2.32 : 4.25 : 6.63; celesta 1 : 3 : 6.12 : 9.5; music box 1 : 6.27 : 17.55 : 34.4 (a cantilever's modes).
+- `Sound::Pickup`: a tine's fundamental, an inharmonic tine partial (×7.2; ×3.9 on the reed) and a 20 ms hammer tink at ×13, scaled by velocity into a static pickup curve with an offset. The Rhodes curve is u / (1 + u²); the Wurlitzer's reed is tanh(u), with a faster decay. The result is differentiated (the coil's voltage follows the change of flux) and low-passed at 5 or 4 kHz. Hard notes push further along the curve and bark; the test `pickup_epiano_is_in_tune_and_barks_when_hard` covers it.
+- All are balanced against the e-piano (`presets_are_balanced`).
+- In the pools: Wurlitzer keys in focus and work; marimba, kalimba and celesta leads in focus, work and relax; music box, celesta and kalimba among sleep's loop voices.
+- Waiting for the A/B (`cargo run --release --example instruments -- <dir>` renders the same phrase on every instrument): the modal vibraphone against the FM and sampled ones, and the pickup e-piano against the FM one. Both stay out of the pools until they win. Energize's pools are unchanged, because adding these instruments tipped its crest under 13 dB. The glockenspiel is in no pool yet.
+
 **Articulation (docs/PLAN2.md P2, done)**
 - From its own stream in `Performance` (`art`), so the timing draws don't move. Each track draws its lengths; every note gets a little more.
 - Lengths:
