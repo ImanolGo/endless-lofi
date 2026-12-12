@@ -56,12 +56,18 @@ pub enum Style {
     /// Root low, then 7th, 3rd and 9th spread over two octaves: open and
     /// lush, for pads and slow tracks.
     Spread,
+    /// The colour shapes of lo-fi keys (docs/PLAN2.md C4), root low: a
+    /// minor chord in stacked fourths (1 4 ♭7 ♭3 5) or as 1 | ♭7 ♭3 5 11, a
+    /// major chord with its 9th beside the 3rd as a cluster in an inner
+    /// voice (1 5 9 3 and 6 or 7), a dominant as 1 ♭7 3 13, a 9sus as the
+    /// triad a whole step below over the root (13sus).
+    Colour,
 }
 
 impl Style {
     /// Where the keys play this style.
     pub fn keys_register(self) -> Register {
-        if self == Style::Spread {
+        if matches!(self, Style::Spread | Style::Colour) {
             SPREAD_KEYS_REGISTER
         } else {
             KEYS_REGISTER
@@ -75,6 +81,7 @@ impl Style {
             Style::Rootless => "rootless",
             Style::Shell => "shell",
             Style::Spread => "spread",
+            Style::Colour => "colour",
         }
     }
 }
@@ -108,6 +115,9 @@ fn parts(q: Quality) -> Parts {
         Dom13 => (4, 21, 10, Some(14)),
         Dom7b9 => (4, 7, 10, Some(13)),
         Sus9 => (5, 7, 10, Some(14)),
+        // Triads: the root again stands in for the 7th.
+        Maj => (4, 7, 12, None),
+        Min => (3, 7, 12, None),
     };
     Parts {
         third,
@@ -131,7 +141,7 @@ fn pitch_set(style: Style, chord: Chord, out: &mut [i32; MAX_VOICING]) -> usize 
         }
     };
     match style {
-        Style::Close | Style::Spread => {
+        Style::Close | Style::Spread | Style::Colour => {
             for &iv in chord.quality.intervals() {
                 add(iv);
             }
@@ -150,6 +160,26 @@ fn pitch_set(style: Style, chord: Chord, out: &mut [i32; MAX_VOICING]) -> usize 
     }
     out[..n].sort_unstable();
     n
+}
+
+/// The colour style's shapes for a chord quality, as intervals above the
+/// root in the bass of the voicing, lowest first. Each is tried at every
+/// octave.
+fn colour_shapes(q: Quality) -> &'static [&'static [i32]] {
+    use Quality::*;
+    match q {
+        Min7 | Min9 | Min11 => &[&[0, 5, 10, 15, 19], &[0, 10, 15, 19, 29]],
+        Maj7 => &[&[0, 7, 14, 16, 23], &[0, 11, 14, 16, 19]],
+        Maj9 => &[&[0, 7, 14, 16, 23]],
+        Maj69 => &[&[0, 7, 14, 16, 21]],
+        Dom7 | Dom9 | Dom13 => &[&[0, 10, 16, 21], &[0, 10, 14, 16, 21]],
+        Dom7b9 => &[&[0, 10, 16, 25]],
+        Sus9 => &[&[0, 10, 14, 17], &[0, 10, 14, 17, 21]],
+        Min7b5 => &[&[0, 6, 10, 15]],
+        Dim7 => &[&[0, 6, 9, 15]],
+        Maj => &[&[0, 7, 16, 19]],
+        Min => &[&[0, 7, 15, 19]],
+    }
 }
 
 /// Where a voicing should sit.
@@ -227,7 +257,18 @@ fn try_voice(
         }
     };
 
-    if style == Style::Spread {
+    if style == Style::Colour {
+        for shape in colour_shapes(chord.quality) {
+            for octave in 1..8 {
+                let base = 12 * octave + root_pc;
+                let mut notes = [0; MAX_VOICING];
+                for (n, iv) in notes.iter_mut().zip(shape.iter()) {
+                    *n = base + iv;
+                }
+                consider(&mut notes[..shape.len()]);
+            }
+        }
+    } else if style == Style::Spread {
         let p = parts(chord.quality);
         let top = p.ninth.unwrap_or(p.fifth % 12) + 12;
         let shape = [0, p.seventh, p.third + 12, top];
@@ -291,12 +332,13 @@ mod tests {
     use super::*;
     use crate::theory::PROGRESSIONS;
 
-    const STYLES: [Style; 5] = [
+    const STYLES: [Style; 6] = [
         Style::Close,
         Style::Drop2,
         Style::Rootless,
         Style::Shell,
         Style::Spread,
+        Style::Colour,
     ];
 
     fn pcs(key: i32, chord: Chord, v: &Voicing) -> Vec<i32> {
@@ -326,8 +368,20 @@ mod tests {
                                     ch.quality.intervals().iter().map(|i| i % 12).collect();
                                 for pc in pcs(key, ch, &v) {
                                     // Rootless voicings may add a 9th the
-                                    // chord symbol leaves out.
-                                    assert!(tones.contains(&pc) || pc == 2, "{ch:?} {pc}");
+                                    // chord symbol leaves out; the colour
+                                    // shapes an 11th or 5th on a minor chord and
+                                    // a 6th or 13th on a major, dominant or 9sus.
+                                    let q = ch.quality;
+                                    let colour = style == Style::Colour
+                                        && (((pc == 5 || pc == 7) && q.intervals().contains(&3))
+                                            || (pc == 9
+                                                && (q.is_major()
+                                                    || q.is_dominant()
+                                                    || q == Quality::Sus9)));
+                                    assert!(
+                                        tones.contains(&pc) || pc == 2 || colour,
+                                        "{style:?} {ch:?} {pc}"
+                                    );
                                 }
                                 prev = v;
                             }
@@ -388,6 +442,29 @@ mod tests {
             }
             prev = v;
         }
+    }
+
+    #[test]
+    fn colour_shapes_stack_fourths_and_cluster() {
+        let dm = Chord {
+            root: 2,
+            quality: Quality::Min9,
+        };
+        let v = voice(0, dm, Style::Colour, &Voicing::EMPTY, SPREAD_KEYS_REGISTER);
+        let n = v.notes();
+        assert_eq!(n.len(), 5);
+        // Root in the bass, then fourths, or the 7th first.
+        assert_eq!((n[0] - 2).rem_euclid(12), 0, "{n:?}");
+        assert!(n[1] - n[0] == 5 || n[1] - n[0] == 10, "{n:?}");
+        let c69 = Chord {
+            root: 0,
+            quality: Quality::Maj69,
+        };
+        let v = voice(0, c69, Style::Colour, &Voicing::EMPTY, SPREAD_KEYS_REGISTER);
+        // The 9th and the 3rd a whole step apart, inside the voicing.
+        let n = v.notes();
+        let i = n.iter().position(|&x| x % 12 == 2).unwrap();
+        assert!(i > 0 && i + 1 < n.len() && n[i + 1] - n[i] == 2, "{n:?}");
     }
 
     #[test]

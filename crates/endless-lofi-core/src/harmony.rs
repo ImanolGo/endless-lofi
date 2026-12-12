@@ -7,6 +7,12 @@
 //! pass of the loop sounds the same), and the last half bar before a new
 //! section may become an approach chord into it (`approach`, applied by the
 //! engine at section ends only, so the loop itself stays as written).
+//!
+//! Colour (docs/PLAN2.md C4), fixed in the loop so every pass plays it the
+//! same: a side-slip, the next chord a half step above or below for the
+//! half bar before it arrives, on a share of changes; and on some tracks
+//! planing, the loop's last bar sliding into the first chord in parallel,
+//! a whole step and a half step above it.
 
 use crate::rng::Rng;
 use crate::theory::{Chord, Quality, PROGRESSIONS};
@@ -35,6 +41,10 @@ pub struct Reharm {
     pub tritone: bool,
     /// Lead into each new section with the dominant of its first chord.
     pub approach: bool,
+    /// Chance (0..1) that a change of chord is side-slipped into.
+    pub slip: f32,
+    /// Plane into the loop's first chord from its last bar.
+    pub planing: bool,
 }
 
 impl Harmony {
@@ -52,8 +62,9 @@ impl Harmony {
     }
 
     /// The loop of progression `prog` at harmonic rhythm `rate` (dropped to
-    /// 1 if the loop would last more than 8 bars).
-    pub fn plan(rng: &mut Rng, prog: usize, rate: u32, reharm: Reharm) -> Self {
+    /// 1 if the loop would last more than 8 bars). The side-slips and the
+    /// planing draw from `colour`, always the same number of draws.
+    pub fn plan(rng: &mut Rng, prog: usize, rate: u32, reharm: Reharm, colour: &mut Rng) -> Self {
         let p = &PROGRESSIONS[prog];
         let len = p.halves() as usize;
         let mut rate = rate.max(1);
@@ -98,7 +109,47 @@ impl Harmony {
                 h.onsets |= 1 << slot;
             }
         }
+        h.colour(reharm, colour);
         h
+    }
+
+    /// Add the side-slips and the planing (see the module notes).
+    fn colour(&mut self, reharm: Reharm, colour: &mut Rng) {
+        let n = self.slots;
+        let written = *self;
+        // Side-slips: at each change whose chord before lasts a bar or more.
+        for slot in 0..MAX_SLOTS {
+            let slip = colour.chance(reharm.slip);
+            let up = colour.chance(0.7);
+            if slot >= n || !written.is_onset(slot) {
+                continue;
+            }
+            let before = (slot + n - 1) % n;
+            let (_, len) = written.span(before);
+            let target = written.chords[slot];
+            if !slip || len < 2 || written.chords[before] == target {
+                continue;
+            }
+            self.chords[before] = Chord {
+                root: (target.root + if up { 1 } else { 11 }) % 12,
+                quality: target.quality,
+            };
+            self.onsets |= 1 << before;
+        }
+        // Planing: the last bar, if one chord fills it and it isn't a
+        // dominant (a turnaround keeps its pull).
+        let (start, len) = written.span(n - 1);
+        let last = written.chords[n - 1];
+        if reharm.planing && start + len == n && len >= 2 && !last.quality.is_dominant() {
+            let first = written.chords[0];
+            for (slot, step) in [(n - 2, 2), (n - 1, 1)] {
+                self.chords[slot] = Chord {
+                    root: (first.root + step) % 12,
+                    quality: first.quality,
+                };
+                self.onsets |= 1 << slot;
+            }
+        }
     }
 
     /// Bars in the loop.
@@ -169,7 +220,7 @@ mod tests {
     #[test]
     fn plays_the_progression_as_a_loop() {
         let p = index("ii-V-I-vi");
-        let h = Harmony::plan(&mut Rng::new(1), p, 1, Reharm::default());
+        let h = Harmony::plan(&mut Rng::new(1), p, 1, Reharm::default(), &mut Rng::new(2));
         assert_eq!((h.slots, h.bars()), (8, 4));
         let roots: Vec<i32> = (0..16).step_by(2).map(|s| h.chord(s).root).collect();
         assert_eq!(roots, [2, 7, 0, 9, 2, 7, 0, 9]);
@@ -184,11 +235,11 @@ mod tests {
     #[test]
     fn half_bar_chords_and_slower_rates() {
         let p = index("IV-III7-vi-v-I7");
-        let h = Harmony::plan(&mut Rng::new(1), p, 1, Reharm::default());
+        let h = Harmony::plan(&mut Rng::new(1), p, 1, Reharm::default(), &mut Rng::new(2));
         // Last bar of each loop splits into v and I7.
         assert!(h.is_onset(6) && h.is_onset(7));
         assert_eq!(h.chord(7).root, 0);
-        let slow = Harmony::plan(&mut Rng::new(1), p, 2, Reharm::default());
+        let slow = Harmony::plan(&mut Rng::new(1), p, 2, Reharm::default(), &mut Rng::new(2));
         // Twice as slow: each bar chord lasts two bars, and the loop 8 bars.
         assert_eq!(slow.bars(), 8);
         assert_eq!(slow.span(0), (0, 4));
@@ -199,7 +250,13 @@ mod tests {
     fn loops_never_pass_eight_bars() {
         for (i, p) in PROGRESSIONS.iter().enumerate() {
             for rate in [1, 2] {
-                let h = Harmony::plan(&mut Rng::new(1), i, rate, Reharm::default());
+                let h = Harmony::plan(
+                    &mut Rng::new(1),
+                    i,
+                    rate,
+                    Reharm::default(),
+                    &mut Rng::new(2),
+                );
                 assert!(h.bars() == 4 || h.bars() == 8, "{} at {rate}", p.name);
             }
         }
@@ -212,9 +269,9 @@ mod tests {
         for seed in 0..20 {
             let r = Reharm {
                 tritone: true,
-                approach: false,
+                ..Reharm::default()
             };
-            let h = Harmony::plan(&mut Rng::new(seed), p, 1, r);
+            let h = Harmony::plan(&mut Rng::new(seed), p, 1, r, &mut Rng::new(2));
             // V (G9, root 7) either stays or becomes Db9 (root 1).
             let v = h.chord(2);
             assert!(v.root == 7 || (v.root == 1 && v.quality == Dom9), "{v:?}");
@@ -238,6 +295,44 @@ mod tests {
     }
 
     #[test]
+    fn side_slips_and_planing_lead_into_the_next_chord() {
+        let p = index("ii-V-I-vi");
+        let all = Reharm {
+            slip: 1.0,
+            ..Reharm::default()
+        };
+        let plain = Harmony::plan(&mut Rng::new(1), p, 1, Reharm::default(), &mut Rng::new(2));
+        let h = Harmony::plan(&mut Rng::new(1), p, 1, all, &mut Rng::new(2));
+        // Every change: the second half of the bar before holds the next
+        // chord a half step off, in its quality.
+        for bar in 0..4 {
+            let target = plain.chord(bar * 2 + 2);
+            let slip = h.chord(bar * 2 + 1);
+            assert!(h.is_onset(bar * 2 + 1));
+            assert_eq!(slip.quality, target.quality);
+            let d = (slip.root - target.root).rem_euclid(12);
+            assert!(d == 1 || d == 11, "{slip:?} into {target:?}");
+            assert_eq!(h.chord(bar * 2), plain.chord(bar * 2));
+        }
+        // Planing: the last bar slides from a whole step above the first
+        // chord (I-iii-IV-iii ends on a minor chord, not a dominant).
+        let p = index("I-iii-IV-iii");
+        let r = Reharm {
+            planing: true,
+            ..Reharm::default()
+        };
+        let h = Harmony::plan(&mut Rng::new(1), p, 1, r, &mut Rng::new(2));
+        let first = h.chord(0);
+        assert_eq!(h.chord(6).root, (first.root + 2) % 12);
+        assert_eq!(h.chord(7).root, (first.root + 1) % 12);
+        assert!(h.is_onset(6) && h.is_onset(7));
+        // Never over a closing dominant.
+        let p = index("I-vi-ii-V");
+        let h = Harmony::plan(&mut Rng::new(1), p, 1, r, &mut Rng::new(2));
+        assert_eq!(h.chord(6).root, 7);
+    }
+
+    #[test]
     fn every_loop_is_consistent() {
         let mut rng = Rng::new(7);
         for a in 0..PROGRESSIONS.len() {
@@ -245,8 +340,10 @@ mod tests {
                 let r = Reharm {
                     tritone: rng.chance(0.5),
                     approach: rng.chance(0.5),
+                    slip: 0.3,
+                    planing: rng.chance(0.5),
                 };
-                let h = Harmony::plan(&mut rng, a, rate, r);
+                let h = Harmony::plan(&mut rng, a, rate, r, &mut Rng::new(a as u64));
                 assert!(h.is_onset(0));
                 let mut s = 0;
                 while s < h.slots {

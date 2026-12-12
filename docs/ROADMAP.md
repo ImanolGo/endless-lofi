@@ -90,7 +90,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [x] C1 a hook that develops (#55): variation operators, sentence and period forms, one change per pass, note-by-note build and take-down
 - [x] C2 counter-voices (#57): a counterpoint filter, guide-tone lines (line clichés and a pad top line still open)
 - [x] C3 forms (#56): six to eight song forms, loop lengths of 4, 6+2 and 8 bars, section devices
-- [ ] C4 harmony colour: neo-soul voicings, side-slips, a reharmonised last pass, royal-road and vamp progressions
+- [x] C4 (C4 PR) harmony colour: neo-soul voicings, side-slips, a reharmonised last pass, royal-road and vamp progressions
 - [x] C5 sleep as its own music (#61): loops of unequal length, a real sub, slow attacks, long reverb
 - [ ] C6 texture layers and chops: a 3-bar or 5-beat layer, ostinato cells, stutters and reverse swells
 

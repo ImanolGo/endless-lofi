@@ -35,7 +35,7 @@
 │      │                                                               │
 │ COMPOSERS   harmony: the loop's chords (progression library, B       │
 │             progression, harmonic rhythm, tritone subs, approach     │
-│             chords into sections) (→ ML)                             │
+│             chords, side-slips, last-bar events) (→ ML)              │
 │             hook: a motif through a phrase form, written to fixed    │
 │             pitches, with up to 3 variants planned per 4-bar pass    │
 │             · second voice: answers in its rests or a guide-tone     │
