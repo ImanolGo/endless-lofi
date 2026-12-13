@@ -502,6 +502,7 @@ mod tests {
                 "upright bass",
                 "electric bass",
                 "vibraphone",
+                "tenor sax",
                 "nylon guitar",
                 "jazz guitar"
             ]
@@ -509,21 +510,30 @@ mod tests {
         for ins in &all {
             let bass = ["round bass", "finger bass"].contains(&ins.replaces.as_str());
             assert!(
-                bass || ["e-piano", "vibraphone", "nylon pluck", "muted guitar"]
-                    .contains(&ins.replaces.as_str()),
+                bass || [
+                    "e-piano",
+                    "vibraphone",
+                    "flute",
+                    "nylon pluck",
+                    "muted guitar"
+                ]
+                .contains(&ins.replaces.as_str()),
                 "{}",
                 ins.replaces
             );
-            // Two layers, but the guitars keep one.
-            let guitar = ["nylon pluck", "muted guitar"].contains(&ins.replaces.as_str());
-            let layers = if guitar { 1 } else { 2 };
+            // Two layers, but the guitars and the sax keep one.
+            let one = ["nylon pluck", "muted guitar", "flute"].contains(&ins.replaces.as_str());
+            let layers = if one { 1 } else { 2 };
             assert_eq!(ins.layers.len(), layers, "{}", ins.name);
             // Every key from A1 to C7 (the EP200's range; for the bass, C1 to
-            // C4; for the jazz guitar its own, B1 to D6) has a zone in every
-            // layer; others use the nearest one.
+            // C4; for the jazz guitar its own, B1 to D6; for the sax the
+            // hook's and the answers', D4 to F#6, which its zones map an
+            // octave above the recordings) has a zone in every layer;
+            // others use the nearest one.
             let keys = match ins.replaces.as_str() {
                 _ if bass => 24..=60,
                 "muted guitar" => 35..=86,
+                "flute" => 62..=90,
                 _ => 33..=96,
             };
             for layer in 0..layers as u8 {

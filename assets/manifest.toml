@@ -620,6 +620,40 @@ octave_offset = -1
 "1 E3" = "Idiophones/Struck Idiophones/Vibraphone/Soft Mallets/Vibes_soft_E3_v1_rr2_Main.wav"
 
 [[source]]
+id = "vcsl-sax"
+title = "Versilian Community Sample Library (Tenor Saxophone)"
+author = "Versilian Studios; played by Brett"
+license = "CC0-1.0"
+url = "https://github.com/sgossner/VCSL"
+raw = "https://raw.githubusercontent.com/sgossner/VCSL/master/"
+
+# Tenor saxophone, without vibrato, its soft layer (vl2; the breath is
+# noisy, so most recordings stay PCM, and one layer keeps the size down),
+# every whole tone from D2 to F#4 in its names (MIDI 50-78; middle C is C3).
+# The rare lead: it stands in for the flute, on the mood's `sampled_lead`
+# share of the tracks that pick one. The zones are mapped an octave above
+# the recordings (`octave_offset = -2`), so the hook (F4-D6) plays the sax
+# an octave down, in its warm middle register rather than its altissimo,
+# the way a tenor sounds below its written part.
+[[instrument]]
+name = "tenor sax"
+source = "vcsl-sax"
+replaces = "flute"
+rate = 22050
+length = 2.5
+fade = 0.8
+drive = 1.2
+release_ms = 120
+even = 0.8
+
+[instrument.pattern]
+path = "Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_{note}_vl{vl}_rr1.wav"
+vl = ["2"]
+lovel = [1]
+keys = [62, 64, 66, 68, 70, 72, 74, 76, 78, 80, 82, 84, 86, 88, 90]
+octave_offset = -2
+
+[[source]]
 id = "freepats-guitar"
 title = "FreePats Spanish Classical Guitar (2019-06-18)"
 author = "Roberto (FreePats project)"

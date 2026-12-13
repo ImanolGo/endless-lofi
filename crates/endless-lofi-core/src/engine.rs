@@ -156,6 +156,10 @@ const COLOUR_SEED: u64 = 0xC0_10C4_000C;
 /// Seeds the layers stream (`Engine::layer_rng`, C6): the texture figure,
 /// the ostinato cell and the hook's chop.
 const LAYER_SEED: u64 = 0x1A_7E2C_600D;
+/// The synthesized instrument whose sampled stand-in is the rare lead (a
+/// tenor sax, PLAN2 I3): it plays on the mood's `sampled_lead` share of
+/// the tracks that pick the flute, for the lead or the counter-melody.
+const RARE_LEAD: Inst = Inst::Flute;
 
 /// The texture figure's instruments (C6): bells and plucks.
 const FIGURE_INSTS: [Inst; 6] = [
@@ -563,6 +567,10 @@ struct Track {
     /// the mood's `sampled_bass`.
     bass_roll: f32,
     bass_share: f32,
+    /// The same for the rare lead (`RARE_LEAD`'s stand-in, a tenor sax),
+    /// rolled apart again, against the mood's `sampled_lead`.
+    lead_roll: f32,
+    lead_share: f32,
     /// Which stand-in plays when several could (`SampleBank::instrument_for`),
     /// hashed like `sample_roll`.
     sample_pick: u32,
@@ -1097,6 +1105,8 @@ impl Engine {
                 sampled_share: 0.0,
                 bass_roll: 1.0,
                 bass_share: 0.0,
+                lead_roll: 1.0,
+                lead_share: 0.0,
                 sample_pick: 0,
                 instruments_ready: 0,
                 resample: 0,
@@ -1363,6 +1373,8 @@ impl Engine {
     fn sampled(&self, role: Role) -> Option<usize> {
         let (roll, share) = if role == Role::Bass {
             (self.track.bass_roll, self.track.bass_share)
+        } else if self.track.inst[role as usize] == RARE_LEAD {
+            (self.track.lead_roll, self.track.lead_share)
         } else {
             (self.track.sample_roll, self.track.sampled_share)
         };
@@ -1955,6 +1967,8 @@ impl Engine {
             sampled_share: 0.0,
             bass_roll: 1.0,
             bass_share: 0.0,
+            lead_roll: 1.0,
+            lead_share: 0.0,
             sample_pick: 0,
             instruments_ready: 0,
             resample: 0,
@@ -1997,6 +2011,9 @@ impl Engine {
         self.track.bass_roll =
             hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93));
         self.track.bass_share = p.sampled_bass;
+        self.track.lead_roll =
+            hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x5851_F42D_4C95_7F2D));
+        self.track.lead_share = p.sampled_lead;
         self.track.instruments_ready = self.bank.instrument_count();
         let roll = hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x9FB2_1C65_1E98_DF25));
         self.track.resample = if roll < p.resample {
@@ -5706,6 +5723,38 @@ mod tests {
         let share = rolled.iter().filter(|&&u| u > 0).count() as f32 / rolled.len() as f32;
         assert!((0.3..0.7).contains(&share), "{share}");
         assert!((2..=5).all(|u| rolled.contains(&u)));
+    }
+
+    /// The rare lead (the flute's stand-in, a tenor sax) plays on about one
+    /// track in ten or fewer, for the lead or the counter-melody, and never
+    /// on sleep.
+    #[test]
+    fn the_rare_lead_is_rare() {
+        let sax = || {
+            let mut bank = SampleBank::new();
+            let i = bank.add_instrument("test sax", RARE_LEAD, &[0.0], 0.05);
+            let buf = bank.add_note_sample(8000.0, vec![0.3; 800]);
+            bank.add_zone(i, 0, 127, 0, buf, 72.0, 0.0);
+            bank
+        };
+        for mood in Mood::ALL {
+            let n = 300;
+            let plays = (1..=n)
+                .filter(|&seed| {
+                    let mut e = Engine::new(11_025.0, seed, mood);
+                    e.load_samples(sax());
+                    [Role::Lead, Role::Counter]
+                        .iter()
+                        .any(|&r| e.instrument_name(r as usize) == "test sax")
+                })
+                .count();
+            let share = plays as f32 / n as f32;
+            if mood == Mood::Sleep {
+                assert_eq!(plays, 0, "the sax on sleep");
+            } else {
+                assert!(plays > 0 && share <= 0.11, "{mood:?}: {share:.3}");
+            }
+        }
     }
 
     #[test]
