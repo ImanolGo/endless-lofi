@@ -610,7 +610,10 @@ mod tests {
             }
         }
         // The same seed and mood, the same still.
-        assert_eq!(SceneKind::Beach.thumbnail(3, Mood::Relax, &light), thumbs[2]);
+        assert_eq!(
+            SceneKind::Beach.thumbnail(3, Mood::Relax, &light),
+            thumbs[2]
+        );
     }
 
     #[test]
