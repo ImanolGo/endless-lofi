@@ -18,7 +18,7 @@ use crate::host::{Event, Host, Sound};
 use crate::link::{Link, MAX_TEXTURE, TEXTURE_KEYS};
 use crate::scene::Scene;
 use crate::status::{clock, Status};
-use crate::view::PixelScene;
+use crate::view::{PixelScene, SceneKind};
 
 /// The platform, as the root component's prop. Equal when it is the same
 /// host.
@@ -75,6 +75,8 @@ enum Action {
     /// A texture's key (R, H, T): silence it if it is heard, otherwise
     /// give it back to the mood, or turn it up if the mood has it off.
     TextureKey(usize),
+    /// The next scene (S): follow the mood, then each scene in turn.
+    Scene,
 }
 
 /// The screen's state. Every field is a `Copy` handle, so `Ui` is too.
@@ -94,6 +96,8 @@ struct Ui {
     /// Zen mode, and whether its controls have faded.
     zen: Signal<bool>,
     faded: Signal<bool>,
+    /// The scene the listener picked, or `None` to follow the mood.
+    scene: Signal<Option<SceneKind>>,
     /// Seconds since the last input: no signal, so pointer moves don't
     /// redraw anything.
     quiet: CopyValue<u32>,
@@ -193,6 +197,17 @@ impl Ui {
                 self.wake();
             }
             Action::FullScreen => self.host().full_screen(),
+            Action::Scene => {
+                let all = SceneKind::ALL;
+                let next = match *self.scene.peek() {
+                    None => Some(all[0]),
+                    Some(k) => all
+                        .iter()
+                        .position(|&a| a == k)
+                        .and_then(|i| all.get(i + 1).copied()),
+                };
+                self.scene.set(next);
+            }
             Action::TextureKey(i) => {
                 let mood_level = self.status.peek().as_ref().map_or(0.0, |s| s.textures[i]);
                 let level = if self.texture_level(i) > 0.01 {
@@ -327,6 +342,7 @@ impl Ui {
                 " " | "k" => self.act(Action::Toggle),
                 "n" => self.act(Action::Skip),
                 "z" => self.act(Action::Zen),
+                "s" => self.act(Action::Scene),
                 "f" => self.act(Action::FullScreen),
                 "r" => self.act(Action::TextureKey(0)),
                 "h" => self.act(Action::TextureKey(1)),
@@ -406,6 +422,7 @@ pub fn App(host: HostRef) -> Element {
     });
     let zen = use_signal(|| false);
     let faded = use_signal(|| false);
+    let scene = use_signal(|| None);
     let quiet = use_hook(|| CopyValue::new(0u32));
     let ui = Ui {
         link,
@@ -420,6 +437,7 @@ pub fn App(host: HostRef) -> Element {
         events,
         zen,
         faded,
+        scene,
         quiet,
     };
     if ui_cell.peek().is_none() {
@@ -466,6 +484,7 @@ pub fn App(host: HostRef) -> Element {
     };
     let rms = st.as_ref().map_or(0.0, |s| s.rms);
     let bpm = st.as_ref().map_or(80.0, |s| s.bpm);
+    let section = st.as_ref().map(|s| s.section.clone()).unwrap_or_default();
     // What the textures play at (the user's, or the mood's), for the scene.
     let textures: [f32; 3] = std::array::from_fn(|i| {
         link_now.textures[i]
@@ -508,6 +527,8 @@ pub fn App(host: HostRef) -> Element {
                         bpm,
                         rms,
                         textures,
+                        section,
+                        scene,
                         // A tap on the window, the deck or the lamp opens its
                         // texture's slider.
                         on_tap: move |i: usize| {
@@ -617,9 +638,21 @@ pub fn App(host: HostRef) -> Element {
                             onkeydown: own_click_keys,
                             "full screen"
                         }
+                        if pixel_scene {
+                            button {
+                                class: "chip small",
+                                title: "The picture: follow the mood, or one scene (S)",
+                                onclick: move |_| ui.act(Action::Scene),
+                                onkeydown: own_click_keys,
+                                {match scene() {
+                                    None => "scene: auto".to_string(),
+                                    Some(k) => format!("scene: {}", k.name()),
+                                }}
+                            }
+                        }
                     }
                     p { class: "keys dim",
-                        "Keys: Space play/pause · N next · 1–5 moods · R rain · H hiss · T room · F full screen · Z zen"
+                        "Keys: Space play/pause · N next · 1–5 moods · R rain · H hiss · T room · S scene · F full screen · Z zen"
                     }
                     p { class: "credits dim",
                         "Drums: Karoryfer Samples, Versilian Studios (CC0). Wurlitzer: Greg Sullivan, SFZ by kinwie (CC BY 3.0). Rhodes: Studio Rhodes LA by Chen Junhao (CC Sampling+ 1.0). Upright piano: VCSL, Simon Dalzell (CC0). Upright bass: Karoryfer Samples (CC0). Vibraphone: VCSL (CC0). Nylon guitar: FreePats (CC0). Jazz guitar: FreePats (CC0). Tenor sax: VCSL (CC0). "
