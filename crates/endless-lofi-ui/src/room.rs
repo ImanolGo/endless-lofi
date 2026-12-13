@@ -18,22 +18,22 @@ use crate::view::{self, View};
 /// Palette indices of the room (the view keeps 1–10 and 20–24; 0 is the
 /// wall).
 const WALL_SHADE: u8 = 11;
-const FRAME: u8 = 12;
-const DESK: u8 = 13;
-const DESK_TOP: u8 = 14;
-const METAL: u8 = 15;
-const BULB: u8 = 16;
-const GLOW: u8 = 17;
-const MUG: u8 = 18;
-const STEAM: u8 = 19;
+pub(crate) const FRAME: u8 = 12;
+pub(crate) const DESK: u8 = 13;
+pub(crate) const DESK_TOP: u8 = 14;
+pub(crate) const METAL: u8 = 15;
+pub(crate) const BULB: u8 = 16;
+pub(crate) const GLOW: u8 = 17;
+pub(crate) const MUG: u8 = 18;
+pub(crate) const STEAM: u8 = 19;
 const DECK: u8 = 25;
 const REEL: u8 = 26;
 const LEAF: u8 = 27;
 const POT: u8 = 28;
-const RAIN: u8 = 29;
+pub(crate) const RAIN: u8 = 29;
 const SPARK: u8 = 30;
 /// Stars and the moon: bright at night, the sky's colour by day.
-const NIGHT: u8 = 31;
+pub(crate) const NIGHT: u8 = 31;
 
 /// Rows of desk at the bottom of the frame.
 const DESK_H: usize = 40;
@@ -60,6 +60,8 @@ pub struct Light {
     pub bpm: f32,
     /// The lamp's glow, 0..=2 palette steps above its rest.
     pub glow: u8,
+    /// In a tunnel (the night train, on a section change).
+    pub tunnel: bool,
 }
 
 impl Default for Light {
@@ -70,6 +72,7 @@ impl Default for Light {
             textures: [0.0; 3],
             bpm: 80.0,
             glow: 0,
+            tunnel: false,
         }
     }
 }
@@ -191,7 +194,7 @@ impl Room {
         frame.clear(0);
         // The wall darkens a little towards the desk.
         frame.rows((l.desk - 8) as usize, l.desk as usize, WALL_SHADE);
-        self.window(tick, starlight(mood, light.hour) > 0.05, light, &l, frame);
+        self.window(tick, is_dark(mood, light.hour), light, &l, frame);
         frame.rows(l.desk as usize, l.h as usize, DESK);
         frame.rows(l.desk as usize, l.desk as usize + 1, DESK_TOP);
         deck(tick, light, &l, frame);
@@ -226,7 +229,7 @@ impl Room {
 }
 
 /// Fill a rectangle of the frame, clipped.
-fn fill(f: &mut Frame, x: i32, y: i32, w: i32, h: i32, c: u8) {
+pub(crate) fn fill(f: &mut Frame, x: i32, y: i32, w: i32, h: i32, c: u8) {
     let (x0, x1) = (x.clamp(0, f.w as i32), (x + w).clamp(0, f.w as i32));
     for row in y.max(0)..(y + h).min(f.h as i32) {
         let r = row as usize * f.w;
@@ -234,14 +237,14 @@ fn fill(f: &mut Frame, x: i32, y: i32, w: i32, h: i32, c: u8) {
     }
 }
 
-fn set(f: &mut Frame, x: i32, y: i32, c: u8) {
+pub(crate) fn set(f: &mut Frame, x: i32, y: i32, c: u8) {
     if (0..f.w as i32).contains(&x) && (0..f.h as i32).contains(&y) {
         f.px[y as usize * f.w + x as usize] = c;
     }
 }
 
 /// Copy all of `src` into `f` at (`x`, `y`), clipped.
-fn paste(f: &mut Frame, src: &Frame, x: i32, y: i32) {
+pub(crate) fn paste(f: &mut Frame, src: &Frame, x: i32, y: i32) {
     for sy in 0..src.h {
         let fy = y + sy as i32;
         if !(0..f.h as i32).contains(&fy) {
@@ -257,7 +260,7 @@ fn paste(f: &mut Frame, src: &Frame, x: i32, y: i32) {
 }
 
 /// A hash of a few numbers, for positions that need no state.
-fn mix(a: u64, b: u64) -> u32 {
+pub(crate) fn mix(a: u64, b: u64) -> u32 {
     let mut z = a ^ b.wrapping_mul(0x9E37_79B9_7F4A_7C15);
     z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -265,12 +268,12 @@ fn mix(a: u64, b: u64) -> u32 {
 }
 
 /// How many of `most` a level (0..1) asks for.
-fn count(level: f32, most: usize) -> usize {
+pub(crate) fn count(level: f32, most: usize) -> usize {
     ((level.clamp(0.0, 1.0) * most as f32).round() as usize).min(most)
 }
 
 /// Stars in the upper sky, and the moon in its phase.
-fn stars(seed: u64, light: &Light, g: &mut Frame) {
+pub(crate) fn stars(seed: u64, light: &Light, g: &mut Frame) {
     let (w, h) = (g.w as u32, (g.h as u32 * 2 / 5).max(1));
     let mut rng = Lcg(seed ^ 0x57a2);
     for _ in 0..(g.w / 8) {
@@ -452,6 +455,11 @@ fn clock_sky(hour: f32) -> ([Rgb; 4], f32) {
     (sky, a.2 + (b.2 - a.2) * t)
 }
 
+/// Whether the stars and the moon are out.
+pub(crate) fn is_dark(mood: Mood, hour: Option<f32>) -> bool {
+    starlight(mood, hour) > 0.05
+}
+
 /// How bright the stars and the moon are (0..1): by the clock, or by the
 /// mood where there is none. Sleep is always night.
 fn starlight(mood: Mood, hour: Option<f32>) -> f32 {
@@ -515,6 +523,7 @@ mod tests {
             textures: [0.6, 0.4, 0.5],
             bpm: 84.0,
             glow: 1,
+            tunnel: false,
         }
     }
 

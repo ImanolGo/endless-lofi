@@ -12,6 +12,7 @@ pub mod pixels;
 pub mod room;
 mod scene;
 pub mod status;
+pub mod train;
 pub mod view;
 
 pub use app::{App, HostRef};

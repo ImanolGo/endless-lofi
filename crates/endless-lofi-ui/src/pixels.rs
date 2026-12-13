@@ -76,8 +76,14 @@ impl Strip {
 
     /// Fill a rectangle, clipped to the strip.
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: u8) {
-        let (x0, x1) = (x.max(0) as usize, (x + w).clamp(0, self.w as i32) as usize);
-        let (y0, y1) = (y.max(0) as usize, (y + h).clamp(0, self.h as i32) as usize);
+        let (x0, x1) = (
+            x.clamp(0, self.w as i32) as usize,
+            (x + w).clamp(0, self.w as i32) as usize,
+        );
+        let (y0, y1) = (
+            y.clamp(0, self.h as i32) as usize,
+            (y + h).clamp(0, self.h as i32) as usize,
+        );
         for row in y0..y1 {
             self.px[row * self.w + x0..row * self.w + x1.max(x0)].fill(c);
         }
