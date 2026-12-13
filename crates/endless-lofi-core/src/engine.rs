@@ -161,6 +161,11 @@ const LAYER_SEED: u64 = 0x1A_7E2C_600D;
 /// the tracks that pick the flute, for the lead or the counter-melody.
 const RARE_LEAD: Inst = Inst::Flute;
 
+/// A bass the moods still list but no track plays (see where instruments
+/// are picked): the synthesized pluck bass, a saw through a one-pole
+/// filter, sounded like a General MIDI synth bass.
+const RETIRED_BASS: Inst = Inst::PluckBass;
+
 /// The texture figure's instruments (C6): bells and plucks.
 const FIGURE_INSTS: [Inst; 6] = [
     Inst::Bells,
@@ -1890,7 +1895,22 @@ impl Engine {
             *self.rng.pick(p.pads),
             *self.rng.pick(p.basses),
         ];
-        let patch = inst.map(|i| i.patch(&mut self.rng));
+        let mut inst = inst;
+        let mut patch = inst.map(|i| i.patch(&mut self.rng));
+        // The synthesized pluck bass is retired: it stays in the moods'
+        // lists, so every other pick (and the main stream) stays put, and a
+        // track that draws it plays the round or the finger bass instead,
+        // both recorded on many tracks. The swap and its patch are hashed.
+        let b = Role::Bass as usize;
+        if inst[b] == RETIRED_BASS {
+            let roll = self.seed ^ (self.track_count + 1).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+            inst[b] = if hash01(roll) < 0.5 {
+                Inst::RoundBass
+            } else {
+                Inst::FingerBass
+            };
+            patch[b] = inst[b].patch(&mut Rng::new(roll));
+        }
 
         let voicing = *self.rng.pick(p.voicings);
         // Bass line: a pattern for the loop; section B may switch.
@@ -5922,6 +5942,25 @@ mod tests {
         assert!(with.iter().any(|h| perc(&h)), "no percussion hit");
         assert_eq!(kit.len(), without.len());
         assert!(kit.iter().zip(&without).all(|(a, b)| a == b));
+    }
+
+    /// No track plays the retired pluck bass, though the moods list it:
+    /// its tracks get the round or the finger bass.
+    #[test]
+    fn the_pluck_bass_is_retired() {
+        let mut swapped = 0;
+        for mood in Mood::ALL {
+            for seed in 1..=150 {
+                let e = Engine::new(11_025.0, seed, mood);
+                let bass = e.track.inst[Role::Bass as usize];
+                assert_ne!(bass, RETIRED_BASS, "{mood:?} seed {seed}");
+                swapped += usize::from(matches!(bass, Inst::RoundBass | Inst::FingerBass));
+            }
+        }
+        assert!(swapped > 0);
+        assert!(Mood::ALL
+            .iter()
+            .any(|m| m.params().basses.contains(&RETIRED_BASS)));
     }
 
     #[test]

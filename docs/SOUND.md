@@ -12,7 +12,7 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 | Vibraphone, bells | FM presets: vibes (partials 1 : 4, motor tremolo), bells (inharmonic 3.5 ratio); sampled VCSL vibraphone (soft mallets) stands in for the vibes on the keys' share of tracks | — | **Vibes done (S5 step 4)** | VCSL → CC0 |
 | Organ, flute | Organ: 3 drawbar sines + percussion + slow tremolo. Flute: sine harmonics + breath noise + delayed vibrato; a sampled tenor sax stands in for it on about one track in twelve (the rare lead, PLAN2 I3), an octave down | — | Optional | VCSL tenor sax → CC0 |
 | Acoustic piano | Sampled Knight upright, as a second stand-in for the e-piano | — (hard to synthesize well) | **Done (S5 step 2)** | VCSL Knight upright → CC0 (in use) · Salamander (trimmed) → CC BY 3.0 · FreePats small piano → CC0 |
-| Bass | Round (sine + 2nd harmonic), sub (near-pure sine), pluck (polyBLEP saw through a closing filter); a sampled upright stands in for the round bass, and a sampled flatwound electric (Swagbass) for the finger bass, on 40–70% of tracks | — | **Done (S5 step 3)** | Karoryfer Meatbass (upright, pizzicato), Swagbass (electric, fingered) → CC0 (in use) / Growlybass → CC0 |
+| Bass | Round (sine + 2nd harmonic), sub (near-pure sine), pluck (polyBLEP saw through a closing filter; retired, its tracks play the round or finger bass); a sampled upright stands in for the round bass, and a sampled flatwound electric (Swagbass) for the finger bass, on 40–70% of tracks | — | **Done (S5 step 3)** | Karoryfer Meatbass (upright, pizzicato), Swagbass (electric, fingered) → CC0 (in use) / Growlybass → CC0 |
 | Pad | 3 polyBLEP saws + LPF with slow LFO: warm pad, brighter string pad | chorus, pan LFOs | No | — |
 | Pluck / guitar | Karplus-Strong with tuning all-pass, pick-position comb and two body resonators: nylon, muted guitar, harp; a sampled nylon guitar stands in for the nylon pluck, and a sampled clean jazz electric for the muted guitar, on the keys' share of tracks | Dispersion for stiffer strings | **Nylon done (S5 step 5); jazz guitar (I3)** | FreePats Spanish Classical Guitar, FSBS Electric Guitar Clean #2 (Jazz) → CC0 |
 | Kick | **Sampled** (S3), from five CC0 kits; the 808-style voice (sine with a fast pitch drop to the key's root or fifth, click, drive) is the alternative | — | Done | Karoryfer Big Rusty, Swirly, Unruly, Gogodze Phu Vol II; Virtuosity Drums (Versilian, Karoryfer) → CC0 |
@@ -71,6 +71,7 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
   - pick and ladder basses in work and energize.
 
   They join the round, sub and pluck basses rather than replacing them, until the A/B decides.
+- **The pluck bass is retired** (after listening: a saw through a one-pole filter, the same on every note, it sounded like a General MIDI synth bass). The moods still list it, so no other pick moves; a track that draws it plays the round or the finger bass instead (hashed, half each), and so a recording on many of them (`RETIRED_BASS`, `the_pluck_bass_is_retired`).
 - **A/B:** `cargo run --release --example instruments -- <dir>` now also renders the basses on a soft-to-hard line.
 - **Not done:** the recorded electric basses (FreePats Yamaha RBX, Karoryfer's Jazz-bass types), which come with I3's compressed sample format.
 
