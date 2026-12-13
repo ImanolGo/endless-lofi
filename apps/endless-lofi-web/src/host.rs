@@ -114,6 +114,10 @@ impl Host for WebHost {
     fn reduced_motion(&self) -> bool {
         web::reduced_motion()
     }
+
+    fn full_screen(&self) {
+        web::toggle_full_screen()
+    }
 }
 
 fn describe(e: &JsValue) -> String {

@@ -88,6 +88,10 @@ body {
   .backdrop.pixel { height: 58%; }
 }
 
+/* Zen mode (PLAN2 U3): the controls fade while the music plays, and any
+   input brings them back. */
+.app.faded .panel { opacity: 0; pointer-events: none; }
+.app.faded { cursor: none; }
 .panel {
   position: absolute;
   left: 0;
@@ -98,7 +102,7 @@ body {
   gap: 14px;
   padding: 72px max(20px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   background: linear-gradient(to top, var(--panel) 62%, transparent);
-  transition: background 1.5s;
+  transition: background 1.5s, opacity 1.2s;
 }
 @media (min-width: 760px) {
   .panel {

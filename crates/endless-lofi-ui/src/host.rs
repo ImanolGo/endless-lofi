@@ -107,4 +107,7 @@ pub trait Host {
     fn reduced_motion(&self) -> bool {
         false
     }
+    /// Enter full screen, keeping the screen awake while in it, or leave
+    /// it. Where there is none, nothing.
+    fn full_screen(&self) {}
 }
