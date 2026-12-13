@@ -81,6 +81,16 @@ fn main() -> std::io::Result<()> {
             engine.set_texture(t, Some(v.parse().expect("ENDLESS_LOFI_TEXTURES: a level")));
         }
     }
+    // ENDLESS_LOFI_PLACE=room|train|beach|rooftop: whose sound the room
+    // tone is, as a scene the user picked; otherwise the mood's place.
+    if let Ok(name) = std::env::var("ENDLESS_LOFI_PLACE") {
+        let place = endless_lofi_core::fx::Place::ALL
+            .into_iter()
+            .find(|p| format!("{p:?}").eq_ignore_ascii_case(&name))
+            .expect("ENDLESS_LOFI_PLACE: room, train, beach or rooftop");
+        engine.set_place(Some(place));
+    }
+    eprintln!("  place: {:?} ({})", engine.place(), engine.place().sound());
     let frames = sr * seconds;
     let mut w = BufWriter::new(File::create(&path)?);
     write_header(&mut w, sr, frames)?;

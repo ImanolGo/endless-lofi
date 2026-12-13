@@ -801,3 +801,83 @@ length = 40.0
 crossfade = 3.0
 rate = 32000
 filter = "highpass=f=100,highpass=f=100"
+
+# The places' sounds, as room tone (endless_lofi_core::fx::Place): each
+# 48 s from the steadiest stretch of its recording (1 s RMS within 3–5 dB;
+# the waves keep their swell).
+
+[[source]]
+id = "fs-479041"
+title = "Crickets during the night, close to the beach in Mexico"
+author = "felix.blume"
+license = "CC0-1.0"
+url = "https://freesound.org/s/479041/"
+raw = "https://cdn.freesound.org/previews/479/"
+
+[[texture]]
+name = "crickets"
+source = "fs-479041"
+path = "479041_1661766-hq.mp3"
+# The room: crickets outside the window. The surf under them taken out.
+start = 241.0
+length = 48.0
+crossfade = 4.0
+rate = 24000
+filter = "highpass=f=250,highpass=f=250,lowpass=f=9000"
+
+[[source]]
+id = "fs-648696"
+title = "On board of a Frecciarossa train.wav"
+author = "ujonathan"
+license = "CC0-1.0"
+url = "https://freesound.org/s/648696/"
+raw = "https://cdn.freesound.org/previews/648/"
+
+[[texture]]
+name = "train"
+source = "fs-648696"
+path = "648696_13894315-hq.mp3"
+# The night train: a smooth high-speed rumble, no announcements.
+start = 591.0
+length = 48.0
+crossfade = 4.0
+rate = 16000
+filter = "highpass=f=60,highpass=f=60,lowpass=f=6000"
+
+[[source]]
+id = "fs-510236"
+title = "Wave on the beach in Thailand, at 20 meters form the water, during the night"
+author = "felix.blume"
+license = "CC0-1.0"
+url = "https://freesound.org/s/510236/"
+raw = "https://cdn.freesound.org/previews/510/"
+
+[[texture]]
+name = "ocean"
+source = "fs-510236"
+path = "510236_1661766-hq.mp3"
+# The beach: waves about every 6 s; their thump under 120 Hz taken out.
+start = 2.0
+length = 48.0
+crossfade = 4.0
+rate = 24000
+filter = "highpass=f=120,highpass=f=120,lowpass=f=10000"
+
+[[source]]
+id = "fs-426894"
+title = "Ambience_Berlin_Rooftop.wav"
+author = "danner"
+license = "CC0-1.0"
+url = "https://freesound.org/s/426894/"
+raw = "https://cdn.freesound.org/previews/426/"
+
+[[texture]]
+name = "city"
+source = "fs-426894"
+path = "426894_1266177-hq.mp3"
+# The rooftop: a city's distant hum at dusk, the calmest stretch.
+start = 243.0
+length = 48.0
+crossfade = 4.0
+rate = 16000
+filter = "highpass=f=80,highpass=f=80,lowpass=f=6000"

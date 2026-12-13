@@ -1,8 +1,9 @@
 //! The lo-fi effects chain. All buffers are allocated in constructors,
 //! never inside `process` calls (those run on the audio thread).
 
+use crate::mood::Mood;
 use crate::rng::{Pink, Rng};
-use std::f32::consts::{PI, TAU};
+use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// RBJ biquad low-pass, processed in stereo.
 /// Ref: Audio EQ Cookbook, https://www.w3.org/TR/audio-eq-cookbook/
@@ -1553,9 +1554,53 @@ impl Texture {
     }
 }
 
-/// The recorded beds (docs/PLAN2.md I4) and the texture each plays under:
-/// rain replaces the synthesized rain, vinyl crackle joins the tape hiss.
-pub const BEDS: [(&str, Texture); 2] = [("rain", Texture::Rain), ("crackle", Texture::TapeHiss)];
+/// Where the music is heard, as the picture shows it (docs/PLAN2.md U):
+/// its recording plays as the room tone, so the night train rumbles, the
+/// beach has its sea, the rooftop its city and the room crickets outside.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Room = 0,
+    Train = 1,
+    Beach = 2,
+    Rooftop = 3,
+}
+
+impl Place {
+    pub const ALL: [Place; 4] = [Place::Room, Place::Train, Place::Beach, Place::Rooftop];
+
+    /// The place each mood is heard in, unless one is chosen (the
+    /// scene's default in the app): focus on the night train, relax on the
+    /// beach, sleep on either by the seed, energize on the rooftop and
+    /// work in the room.
+    pub fn for_mood(mood: Mood, seed: u64) -> Place {
+        match mood {
+            Mood::Focus => Place::Train,
+            Mood::Relax => Place::Beach,
+            Mood::Sleep if seed % 2 == 0 => Place::Train,
+            Mood::Sleep => Place::Beach,
+            Mood::Energize => Place::Rooftop,
+            Mood::Work => Place::Room,
+        }
+    }
+
+    /// What its room tone is: the name of its bed in `BEDS`.
+    pub fn sound(self) -> &'static str {
+        BEDS[2 + self as usize].0
+    }
+}
+
+/// The recorded beds (docs/PLAN2.md I4), the texture each plays under and
+/// the place it belongs to: rain replaces the synthesized rain, vinyl
+/// crackle joins the tape hiss, and the place's sound replaces the
+/// synthesized room tone.
+pub const BEDS: [(&str, Texture, Option<Place>); 6] = [
+    ("rain", Texture::Rain, None),
+    ("crackle", Texture::TapeHiss, None),
+    ("crickets", Texture::Room, Some(Place::Room)),
+    ("train", Texture::Room, Some(Place::Train)),
+    ("ocean", Texture::Room, Some(Place::Beach)),
+    ("city", Texture::Room, Some(Place::Rooftop)),
+];
 
 /// A recorded texture: a stereo loop at its own rate, its crossfade baked
 /// in when it was built (`cargo xtask assets`), so it loops seamlessly.
@@ -1627,8 +1672,13 @@ pub struct Ambience {
     room_lp2: [f32; 2],
     /// Recorded beds, by `BEDS` index, once loaded; and where each starts
     /// on a track that brings it in, on a stream of its own.
-    beds: [Option<Bed>; 2],
+    beds: [Option<Bed>; 6],
     bed_rng: Rng,
+    /// The place whose sound is the room tone, the one it is leaving and
+    /// how far the crossfade between them has gone (0..1).
+    place: Place,
+    left_place: Place,
+    place_fade: f32,
 }
 
 impl Ambience {
@@ -1648,7 +1698,9 @@ impl Ambience {
     /// RMS each bed plays at, at a level of 1.0: rain where the
     /// synthesized rain sits (−30 dBFS), the crackle a little under the
     /// hiss it joins (−47 dBFS).
-    const BED_RMS: [f32; 2] = [0.0316, 0.0045];
+    /// The places' sounds sit a little over the synthesized room tone
+    /// (−38 dBFS against −40), as recordings have quiet stretches.
+    const BED_RMS: [f32; 6] = [0.0316, 0.0045, 0.0126, 0.0126, 0.0126, 0.0126];
 
     /// Hand over a recorded bed: `name` from `BEDS`, mono or stereo frames
     /// at `rate`, and its RMS (or `None` to measure it). Allocates nothing
@@ -1663,7 +1715,7 @@ impl Ambience {
         rms: Option<f32>,
         sr: f32,
     ) -> bool {
-        let Some(i) = BEDS.iter().position(|(n, _)| *n == name) else {
+        let Some(i) = BEDS.iter().position(|(n, _, _)| *n == name) else {
             return false;
         };
         if left.is_empty() || right.len() != left.len() {
@@ -1691,11 +1743,31 @@ impl Ambience {
         true
     }
 
-    /// Whether a recorded bed plays under texture `t`.
+    /// Whether a recorded bed plays under texture `t` (for room tone, the
+    /// current place's).
     pub fn has_bed(&self, t: Texture) -> bool {
         BEDS.iter()
             .zip(&self.beds)
-            .any(|((_, bt), b)| *bt == t && b.is_some())
+            .any(|((_, bt, p), b)| *bt == t && p.map_or(true, |p| p == self.place) && b.is_some())
+    }
+
+    /// Hear the room tone of `place`, crossfading over ~2 s if it plays.
+    pub fn set_place(&mut self, place: Place) {
+        if place == self.place {
+            return;
+        }
+        self.left_place = self.place;
+        self.place = place;
+        self.place_fade = if self.gain[Texture::Room as usize] > 1e-4 {
+            0.0
+        } else {
+            1.0
+        };
+    }
+
+    /// The place whose sound is the room tone.
+    pub fn place(&self) -> Place {
+        self.place
     }
 
     pub fn new(seed: u64) -> Self {
@@ -1718,8 +1790,11 @@ impl Ambience {
             hiss_lp2: [0.0; 2],
             room_lp: [0.0; 2],
             room_lp2: [0.0; 2],
-            beds: [None, None],
+            beds: [const { None }; 6],
             bed_rng: Rng::new(seed ^ 0xBED5_0000),
+            place: Place::Room,
+            left_place: Place::Room,
+            place_fade: 1.0,
         }
     }
 
@@ -1756,7 +1831,7 @@ impl Ambience {
         }
         // A silent bed starts somewhere else in its loop, so each track
         // that brings it in hears another stretch of the recording.
-        for ((_, t), bed) in BEDS.iter().zip(&mut self.beds) {
+        for ((_, t, _), bed) in BEDS.iter().zip(&mut self.beds) {
             if let Some(b) = bed {
                 if self.gain[*t as usize] < 1e-3 {
                     let last = (b.left.len() - 1) as f32;
@@ -1847,7 +1922,26 @@ impl Ambience {
             }
         }
 
-        if self.gain[2] > 1e-4 {
+        let room = self.gain[2] > 1e-4;
+        let (now, was) = (2 + self.place as usize, 2 + self.left_place as usize);
+        if room && self.beds[now].is_some() {
+            // The place's sound, crossfaded (equal power) from the last
+            // place's over ~2 s; from silence if that one hasn't loaded.
+            if self.place_fade < 1.0 {
+                self.place_fade = (self.place_fade + 1.0 / (2.0 * sr)).min(1.0);
+            }
+            let (a, b) = (
+                (FRAC_PI_2 * self.place_fade).sin(),
+                (FRAC_PI_2 * self.place_fade).cos(),
+            );
+            for (i, w) in [(now, a), (was, b)] {
+                if let (true, Some(bed)) = (w > 1e-3, &mut self.beds[i]) {
+                    let [l, r] = bed.next();
+                    out[0] += l * self.gain[2] * w;
+                    out[1] += r * self.gain[2] * w;
+                }
+            }
+        } else if room {
             let g = self.gain[2] * Self::SCALE[2];
             // Two one-poles at ~120 Hz: a soft, low room rumble.
             let a = 1.0 - (-TAU * 120.0 / sr).exp();
@@ -1912,6 +2006,62 @@ mod tests {
         a.gain[0] = 0.0;
         a.new_track([0.0; 3]);
         assert_ne!(a.beds[0].as_ref().unwrap().pos, pos);
+    }
+
+    #[test]
+    fn the_room_tone_is_the_places_sound_and_crossfades_between_places() {
+        let sr = 44_100.0;
+        let bed = |seed: u64| {
+            let mut r = Rng::new(seed);
+            let l: Vec<f32> = (0..44_100).map(|_| r.bipolar() * 0.3).collect();
+            (l.clone(), l)
+        };
+        let mut a = Ambience::new(5);
+        for (name, seed) in [("ocean", 1), ("train", 2)] {
+            let (l, r) = bed(seed);
+            assert!(a.set_bed(name, sr, l, r, None, sr));
+        }
+        // The room's crickets haven't loaded: its room tone is synthesized.
+        assert_eq!(a.place(), Place::Room);
+        assert!(!a.has_bed(Texture::Room));
+        a.set_place(Place::Beach);
+        assert!(a.has_bed(Texture::Room));
+        a.set_user(Texture::Room, Some(1.0));
+        a.gain[2] = 1.0;
+        let x: Vec<f32> = (0..(sr * 2.0) as usize)
+            .flat_map(|_| a.process(sr))
+            .collect();
+        let db = rms_db(&x);
+        assert!((db - -38.0).abs() < 1.0, "{db:.1} dBFS");
+        // To the train while it plays: a 2 s equal-power crossfade, at
+        // about the same level throughout, then the train alone.
+        a.set_place(Place::Train);
+        assert!(a.place_fade < 0.01);
+        let x: Vec<f32> = (0..(sr * 3.0) as usize)
+            .flat_map(|_| a.process(sr))
+            .collect();
+        let mid = rms_db(&x[(sr * 1.6) as usize..(sr * 2.4) as usize]);
+        assert!((mid - -38.0).abs() < 1.5, "{mid:.1} dBFS mid-fade");
+        assert_eq!(a.place_fade, 1.0);
+        // While the room tone is silent a new place needs no fade.
+        a.gain[2] = 0.0;
+        a.set_user(Texture::Room, Some(0.0));
+        a.set_place(Place::Rooftop);
+        assert_eq!(a.place_fade, 1.0);
+    }
+
+    #[test]
+    fn each_mood_has_its_place() {
+        assert_eq!(Place::for_mood(Mood::Focus, 1), Place::Train);
+        assert_eq!(Place::for_mood(Mood::Relax, 1), Place::Beach);
+        assert_eq!(Place::for_mood(Mood::Energize, 1), Place::Rooftop);
+        assert_eq!(Place::for_mood(Mood::Work, 1), Place::Room);
+        assert_ne!(
+            Place::for_mood(Mood::Sleep, 1),
+            Place::for_mood(Mood::Sleep, 2)
+        );
+        let sounds = Place::ALL.map(Place::sound);
+        assert_eq!(sounds, ["crickets", "train", "ocean", "city"]);
     }
 
     #[test]

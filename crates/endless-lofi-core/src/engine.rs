@@ -11,8 +11,8 @@ use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS, PERCUSSION};
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
-    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, Plate, Tape, TapeEcho, TapeStop, Texture, Vinyl,
-    Wear, WowFlutter,
+    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, Place, Plate, Tape, TapeEcho, TapeStop, Texture,
+    Vinyl, Wear, WowFlutter,
 };
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
@@ -924,6 +924,8 @@ pub struct Engine {
     /// The track to reach after a new seed (`Command::SetTrack`): the
     /// engine composes up to it, silent, a few steps per frame.
     seek: Option<u64>,
+    /// The place chosen for the room tone, or `None` for the mood's.
+    place: Option<Place>,
     /// Transport (`Play`/`Pause` fade), sleep timer and output volume.
     playing: bool,
     transport: f32,
@@ -1080,6 +1082,7 @@ impl Engine {
             pending_seed: None,
             seed,
             seek: None,
+            place: None,
             playing: true,
             transport: 1.0,
             sleep: None,
@@ -1281,6 +1284,7 @@ impl Engine {
                     fade: fade_seconds.clamp(0.0, seconds) * self.sr,
                 });
             }
+            Command::SetPlace(p) => self.set_place(p),
             Command::SetVolume(v) => {
                 self.volume_target = if v.is_finite() {
                     v.clamp(0.0, 1.0)
@@ -1297,6 +1301,19 @@ impl Engine {
     /// same either way, and so are the mood's later texture choices.
     pub fn set_texture(&mut self, texture: Texture, level: Option<f32>) {
         self.ambience.set_user(texture, level);
+    }
+
+    /// Hear `Some(place)`'s sound as the room tone, or the mood's place
+    /// (`None`, the default). Crossfades when it plays.
+    pub fn set_place(&mut self, place: Option<Place>) {
+        self.place = place;
+        self.ambience
+            .set_place(place.unwrap_or(Place::for_mood(self.mood, self.seed)));
+    }
+
+    /// The place whose sound is the room tone.
+    pub fn place(&self) -> Place {
+        self.ambience.place()
     }
 
     /// The user's setting for a texture: `None` when the mood decides.
@@ -2209,6 +2226,8 @@ impl Engine {
         let drum_hz = self.tone_rng.range(p.drum_lpf_hz.0, p.drum_lpf_hz.1);
         self.drum_lpf.set(self.sr, drum_hz, 0.707);
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
+        self.ambience
+            .set_place(self.place.unwrap_or(Place::for_mood(self.mood, self.seed)));
         self.ambience.new_track(p.textures);
         self.track_count += 1;
         self.bar = 0;
@@ -5193,6 +5212,23 @@ mod tests {
         // 30 s of the first track at its tempo.
         let beats = 30.0 * e.status().bpm / 60.0;
         assert!((wraps as f32 - beats).abs() <= 1.0, "{wraps} vs {beats}");
+    }
+
+    #[test]
+    fn the_place_follows_the_mood_unless_one_is_chosen() {
+        let mut e = Engine::new(44_100.0, 3, Mood::Relax);
+        assert_eq!(e.place(), Place::Beach);
+        e.apply(Command::SetPlace(Some(Place::Rooftop)));
+        assert_eq!(e.place(), Place::Rooftop);
+        // A chosen place stays across tracks; `None` hands it back.
+        e.apply(Command::Skip);
+        let mut buf = [0.0f32; 512];
+        for _ in 0..2000 {
+            e.render(&mut buf);
+        }
+        assert_eq!(e.place(), Place::Rooftop);
+        e.apply(Command::SetPlace(None));
+        assert_eq!(e.place(), Place::Beach);
     }
 
     #[test]

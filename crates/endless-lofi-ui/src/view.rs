@@ -10,6 +10,7 @@
 //! Animation frames stop by themselves while the page is hidden.
 
 use dioxus::prelude::*;
+use endless_lofi_core::fx::Place;
 use endless_lofi_core::Mood;
 
 use crate::app::HostRef;
@@ -58,13 +59,33 @@ impl SceneKind {
     /// night train for focus, the beach for relax, one of the two for
     /// sleep (by the seed), the rooftop for energize, the room for work.
     pub fn for_mood(mood: Mood, seed: u64) -> SceneKind {
-        match mood {
-            Mood::Focus => SceneKind::Train,
-            Mood::Relax => SceneKind::Beach,
-            Mood::Sleep if seed % 2 == 0 => SceneKind::Train,
-            Mood::Sleep => SceneKind::Beach,
-            Mood::Energize => SceneKind::Rooftop,
-            Mood::Work => SceneKind::Room,
+        // The engine's place for the mood, so the picture and the room
+        // tone agree.
+        match Place::for_mood(mood, seed) {
+            Place::Room => SceneKind::Room,
+            Place::Train => SceneKind::Train,
+            Place::Beach => SceneKind::Beach,
+            Place::Rooftop => SceneKind::Rooftop,
+        }
+    }
+
+    /// The place whose sound plays as the room tone in this scene.
+    pub fn place(self) -> Place {
+        match self {
+            SceneKind::Room => Place::Room,
+            SceneKind::Train => Place::Train,
+            SceneKind::Beach => Place::Beach,
+            SceneKind::Rooftop => Place::Rooftop,
+        }
+    }
+
+    /// What its room tone is called on the slider.
+    pub fn sound(self) -> &'static str {
+        match self {
+            SceneKind::Room => "crickets",
+            SceneKind::Train => "train",
+            SceneKind::Beach => "sea",
+            SceneKind::Rooftop => "city",
         }
     }
 

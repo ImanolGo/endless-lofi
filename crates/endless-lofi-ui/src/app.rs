@@ -244,8 +244,12 @@ impl Ui {
                         .and_then(|i| all.get(i + 1).copied()),
                 };
                 self.scene.set(next);
+                self.send(Command::SetPlace(next.map(|k| k.place())));
             }
-            Action::PickScene(k) => self.scene.set(k),
+            Action::PickScene(k) => {
+                self.scene.set(k);
+                self.send(Command::SetPlace(k.map(|k| k.place())));
+            }
             Action::Clock => {
                 let on = !*self.show_clock.peek();
                 self.show_clock.set(on);
@@ -366,6 +370,7 @@ impl Ui {
                         }
                     }
                     a.send(Command::SetVolume(volume_gain(*self.volume.peek())));
+                    a.send(Command::SetPlace((*self.scene.peek()).map(|k| k.place())));
                     if self.sleep.peek().is_some() {
                         a.send(sleep_command(*self.sleep.peek()));
                     }
@@ -770,7 +775,7 @@ pub fn App(host: HostRef) -> Element {
                 details { class: "drawer",
                     summary { onkeydown: own_click_keys, "sound" }
                     for i in 0..3 {
-                        TextureSlider { key: "{i}", i, ui_link: link, status: st.clone(), on_change: move |level| ui.act(Action::Texture(i, level)) }
+                        TextureSlider { key: "{i}", i, ui_link: link, status: st.clone(), place: pixel_scene.then(|| scene().unwrap_or_else(|| SceneKind::for_mood(mood, seed)).sound()), on_change: move |level| ui.act(Action::Texture(i, level)) }
                     }
                     label { class: "slider",
                         span { class: "name", "volume" }
@@ -855,12 +860,17 @@ fn TextureSlider(
     i: usize,
     ui_link: Signal<Link>,
     status: Option<Status>,
+    /// With the pixel scenes, what the room tone is in the scene shown.
+    place: Option<&'static str>,
     on_change: EventHandler<Option<f32>>,
 ) -> Element {
     let user = ui_link().textures[i];
     let target = status.as_ref().map_or(0.0, |s| s.textures[i]);
     let level = user.unwrap_or(target);
-    let name = Texture::ALL[i].name();
+    let name = match (Texture::ALL[i], place) {
+        (Texture::Room, Some(p)) => p,
+        (t, _) => t.name(),
+    };
     let id = TEXTURE_KEYS[i];
     rsx! {
         div { class: "slider",

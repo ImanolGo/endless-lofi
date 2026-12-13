@@ -7,7 +7,7 @@
 //! sample at a time, so they are sample-accurate and keep working with the
 //! screen off.
 
-use crate::fx::Texture;
+use crate::fx::{Place, Texture};
 use crate::mood::Mood;
 
 /// How long `Pause` and `Play` fade (s).
@@ -40,6 +40,9 @@ pub enum Command {
     /// Output volume, a linear gain from 0 to 1 (glides over ~50 ms). It
     /// comes after the limiter, so the mix itself doesn't change.
     SetVolume(f32),
+    /// The place whose sound is the room tone (`Some`), as the picture
+    /// shows it, or the mood's (`None`). See `Engine::set_place`.
+    SetPlace(Option<Place>),
 }
 
 /// A `Command` as plain numbers, for shells that cross a language boundary:
@@ -90,6 +93,8 @@ impl Command {
                     (t & 0xFFFF) as f32,
                 )
             }
+            // `b` = 1 when a place is chosen, 0 when the mood decides.
+            Command::SetPlace(p) => w(8, p.map_or(0, |p| p as u32), p.is_some() as u32, 0.0, 0.0),
         }
     }
 }
@@ -120,6 +125,10 @@ impl Words {
                     track: ((x as u64 & 0xFFFF) << 16) | (y as u64 & 0xFFFF),
                 }
             }
+            8 => Command::SetPlace(match b {
+                0 => None,
+                _ => Some(*Place::ALL.get(a as usize)?),
+            }),
             _ => return None,
         })
     }
@@ -150,7 +159,9 @@ mod tests {
                 seed: 42,
                 track: 123_456,
             },
+            Command::SetPlace(None),
         ];
+        all.extend(Place::ALL.map(|p| Command::SetPlace(Some(p))));
         all.extend(Mood::ALL.map(Command::SetMood));
         for t in Texture::ALL {
             all.push(Command::SetTexture(t, None));
