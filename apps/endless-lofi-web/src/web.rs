@@ -276,12 +276,12 @@ pub async fn next_frame() -> f64 {
     rx.await.unwrap_or(f64::NAN)
 }
 
-/// True if the page was opened with `?pixels`: the scene on the pixel
-/// renderer (PLAN2 U1) while it is measured, the SVG room otherwise.
+/// The scene on the pixel renderer (PLAN2 U1), unless the page was opened
+/// with `?svg`: the earlier SVG room, kept for comparison.
 pub fn wants_pixel_scene() -> bool {
-    window()
+    !window()
         .and_then(|w| w.location().search().ok())
-        .is_some_and(|q| q.trim_start_matches('?').split('&').any(|p| p == "pixels"))
+        .is_some_and(|q| q.trim_start_matches('?').split('&').any(|p| p == "svg"))
 }
 
 /// The `prefers-reduced-motion` media query.
