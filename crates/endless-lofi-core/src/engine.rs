@@ -1312,6 +1312,7 @@ impl Engine {
             };
         }
         level_instruments(&mut bank, 0);
+        self.take_beds(&mut bank);
         // Loaded before playback: the first track has them too.
         self.track.instruments_ready = bank.instrument_count();
         self.bank = bank;
@@ -1324,10 +1325,24 @@ impl Engine {
     /// when the instruments' levels are stored (`SampleBank::set_level`):
     /// it moves buffers, so the web app can call it on the audio thread
     /// once it has decoded them. `from`'s drum kits are ignored.
-    pub fn add_instruments(&mut self, from: SampleBank) {
+    pub fn add_instruments(&mut self, mut from: SampleBank) {
+        self.take_beds(&mut from);
         let first = self.bank.instruments.len();
         self.bank.append_instruments(from);
         level_instruments(&mut self.bank, first);
+    }
+
+    /// Move a bank's texture beds into the ambience (no allocation).
+    fn take_beds(&mut self, bank: &mut SampleBank) {
+        for b in bank.beds.drain(..) {
+            self.ambience
+                .set_bed(&b.name, b.rate, b.left, b.right, b.rms, self.sr);
+        }
+    }
+
+    /// Whether a recorded bed plays under texture `t` (docs/PLAN2.md I4).
+    pub fn has_bed(&self, t: Texture) -> bool {
+        self.ambience.has_bed(t)
     }
 
     /// Play loaded sampled instruments on every track (`Some(true)`), on

@@ -17,10 +17,10 @@ mod instruments;
 pub mod qoa;
 #[cfg(feature = "engine")]
 pub use instruments::KeysLoader;
-pub use instruments::{default_instruments, Header, Instrument, Stream, Zone, KEYS};
+pub use instruments::{default_instruments, Header, Instrument, Stream, Zone, KEYS, TEXTURE};
 /// Encode and decode melodic instruments (the `LOFIINS1` format).
 pub mod ins_format {
-    pub use crate::instruments::{decode, encode};
+    pub use crate::instruments::{decode, encode, qoa_snr_db};
 }
 
 /// Drum lanes, in the order of `endless_lofi_core::drums::Lane`.
@@ -96,7 +96,18 @@ pub fn bank() -> endless_lofi_core::SampleBank {
 #[cfg(feature = "engine")]
 pub fn add_instruments(bank: &mut endless_lofi_core::SampleBank, instruments: Vec<Instrument>) {
     use endless_lofi_core::synth::Inst;
-    for ins in instruments {
+    for mut ins in instruments {
+        // A recorded texture bed travels as an "instrument" with two
+        // recordings, left and right, and its RMS as its level.
+        if let Some(bed) = ins.replaces.strip_prefix(instruments::TEXTURE) {
+            if ins.samples.len() == 2 {
+                let right = ins.samples.pop().unwrap_or_default();
+                let left = ins.samples.pop().unwrap_or_default();
+                let rms = ins.levels.first().copied();
+                bank.add_bed(bed, ins.rate as f32, left, right, rms);
+            }
+            continue;
+        }
         let Some(replaces) = Inst::from_name(&ins.replaces) else {
             continue;
         };

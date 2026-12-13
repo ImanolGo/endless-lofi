@@ -757,3 +757,47 @@ fade = 1.0
 drive = 1.2
 release_ms = 150
 even = 0.8
+
+# ---- Recorded texture beds (docs/PLAN2.md I4) ---------------------------
+# Freesound CC0 recordings, from their public high-quality previews (the
+# originals need an account). Each `[[texture]]` is cut, filtered, looped
+# with a baked-in crossfade and stored in keys.lofikit for the texture it
+# plays under (endless_lofi_core::fx::BEDS).
+
+[[source]]
+id = "fs-833924"
+title = "Rain on the House Roof Window #001"
+author = "bassimat"
+license = "CC0-1.0"
+url = "https://freesound.org/s/833924/"
+raw = "https://cdn.freesound.org/previews/833/"
+
+[[texture]]
+name = "rain"
+source = "fs-833924"
+path = "833924_15636277-hq.mp3"
+# The steady, fuller stretch (short-term loudness within 2.2 LU); the roof's
+# rumble below 180 Hz taken out, so it stays clear of the bass.
+start = 50.0
+length = 48.0
+crossfade = 4.0
+rate = 24000
+filter = "highpass=f=180,highpass=f=180,lowpass=f=11000"
+
+[[source]]
+id = "fs-637931"
+title = "vinyl record crackle nice stereo.flac"
+author = "kyles"
+license = "CC0-1.0"
+url = "https://freesound.org/s/637931/"
+raw = "https://cdn.freesound.org/previews/637/"
+
+[[texture]]
+name = "crackle"
+source = "fs-637931"
+path = "637931_612689-hq.mp3"
+start = 2.0
+length = 40.0
+crossfade = 3.0
+rate = 32000
+filter = "highpass=f=100,highpass=f=100"
