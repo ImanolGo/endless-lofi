@@ -15,6 +15,7 @@ use endless_lofi_core::Mood;
 use crate::app::HostRef;
 use crate::beach::{self, Beach};
 use crate::pixels::{Frame, Lcg, Palette, Rgb, Strip, Ticker, COLOURS, FPS, W};
+use crate::rooftop::{self, Rooftop};
 use crate::room::{self, moon_phase, Light, Room};
 use crate::train::{self, Train};
 
@@ -33,29 +34,37 @@ pub enum SceneKind {
     Room,
     Train,
     Beach,
+    Rooftop,
 }
 
 impl SceneKind {
-    pub const ALL: [SceneKind; 3] = [SceneKind::Room, SceneKind::Train, SceneKind::Beach];
+    pub const ALL: [SceneKind; 4] = [
+        SceneKind::Room,
+        SceneKind::Train,
+        SceneKind::Beach,
+        SceneKind::Rooftop,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             SceneKind::Room => "room",
             SceneKind::Train => "night train",
             SceneKind::Beach => "beach",
+            SceneKind::Rooftop => "rooftop",
         }
     }
 
     /// The scene a mood shows when the listener hasn't picked one: the
     /// night train for focus, the beach for relax, one of the two for
-    /// sleep (by the seed), the room for work and energize.
+    /// sleep (by the seed), the rooftop for energize, the room for work.
     pub fn for_mood(mood: Mood, seed: u64) -> SceneKind {
         match mood {
             Mood::Focus => SceneKind::Train,
             Mood::Relax => SceneKind::Beach,
             Mood::Sleep if seed % 2 == 0 => SceneKind::Train,
             Mood::Sleep => SceneKind::Beach,
-            _ => SceneKind::Room,
+            Mood::Energize => SceneKind::Rooftop,
+            Mood::Work => SceneKind::Room,
         }
     }
 
@@ -73,6 +82,7 @@ impl SceneKind {
             SceneKind::Room => room::Layout::new(w, h).hit(x, y),
             SceneKind::Train => train::Layout::new(w, h).hit(x, y),
             SceneKind::Beach => beach::Layout::new(w, h).hit(x, y),
+            SceneKind::Rooftop => rooftop::Layout::new(w, h).hit(x, y),
         }
     }
 }
@@ -83,6 +93,7 @@ struct Scenes {
     room: Option<Room>,
     train: Option<Train>,
     beach: Option<Beach>,
+    rooftop: Option<Rooftop>,
 }
 
 impl Scenes {
@@ -100,6 +111,10 @@ impl Scenes {
             SceneKind::Beach => self
                 .beach
                 .get_or_insert_with(|| Beach::new(seed))
+                .draw(tick, mood, light, frame),
+            SceneKind::Rooftop => self
+                .rooftop
+                .get_or_insert_with(|| Rooftop::new(seed))
                 .draw(tick, mood, light, frame),
         }
     }
@@ -182,6 +197,7 @@ pub fn PixelScene(
                         room: None,
                         train: None,
                         beach: None,
+                        rooftop: None,
                     });
                 }
                 // Levels in 20 steps and the hour in minutes, so a frame is
@@ -380,7 +396,7 @@ pub(crate) fn hills(rng: &mut Lcg) -> Strip {
 }
 
 /// A skyline with lit windows, two frames wide.
-fn buildings(rng: &mut Lcg) -> Strip {
+pub(crate) fn buildings(rng: &mut Lcg) -> Strip {
     let mut s = Strip::new(2 * W, 90);
     let mut x = 0;
     while x < s.w as i32 {
@@ -405,7 +421,7 @@ fn buildings(rng: &mut Lcg) -> Strip {
 }
 
 /// Near roofs: low, dark shapes along the bottom, two frames wide.
-fn roofs(rng: &mut Lcg) -> Strip {
+pub(crate) fn roofs(rng: &mut Lcg) -> Strip {
     let mut s = Strip::new(2 * W, 34);
     let mut x = 0;
     while x < s.w as i32 {
