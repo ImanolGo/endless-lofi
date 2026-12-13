@@ -242,3 +242,105 @@ pub async fn sleep_ms(ms: i32) {
     });
     let _ = JsFuture::from(promise).await;
 }
+
+/// Resolves at the next animation frame with its timestamp (ms). Browsers
+/// hold animation frames while the page is hidden, so a scene waiting on
+/// this stops by itself.
+pub async fn next_frame() -> f64 {
+    let (tx, rx) = futures_channel::oneshot::channel();
+    let Some(w) = window() else {
+        return f64::NAN;
+    };
+    let cb = Closure::once_into_js(move |t: f64| {
+        let _ = tx.send(t);
+    });
+    if w.request_animation_frame(cb.unchecked_ref()).is_err() {
+        return f64::NAN;
+    }
+    rx.await.unwrap_or(f64::NAN)
+}
+
+/// True if the page was opened with `?pixels`: the scene on the pixel
+/// renderer (PLAN2 U1) while it is measured, the SVG room otherwise.
+pub fn wants_pixel_scene() -> bool {
+    window()
+        .and_then(|w| w.location().search().ok())
+        .is_some_and(|q| q.trim_start_matches('?').split('&').any(|p| p == "pixels"))
+}
+
+/// The `prefers-reduced-motion` media query.
+pub fn reduced_motion() -> bool {
+    window()
+        .and_then(|w| {
+            w.match_media("(prefers-reduced-motion: reduce)")
+                .ok()
+                .flatten()
+        })
+        .is_some_and(|q| q.matches())
+}
+
+thread_local! {
+    /// The canvas's last CSS size, so its style is only set on a change.
+    static CANVAS_CSS: std::cell::Cell<(f64, f64)> = const { std::cell::Cell::new((0.0, 0.0)) };
+}
+
+/// The size in CSS pixels of the element holding the element with id
+/// `id` (the area a canvas covers); the window's if there is none.
+pub fn screen(id: &str) -> (f64, f64) {
+    let Some(w) = window() else {
+        return (16.0, 9.0);
+    };
+    let parent = w
+        .document()
+        .and_then(|d| d.get_element_by_id(id))
+        .and_then(|e| e.parent_element());
+    if let Some(p) = parent {
+        let (cw, ch) = (p.client_width(), p.client_height());
+        if cw > 0 && ch > 0 {
+            return (cw as f64, ch as f64);
+        }
+    }
+    let size = |v: Result<JsValue, JsValue>| v.ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+    (size(w.inner_width()), size(w.inner_height()))
+}
+
+/// Put an RGBA frame of `w` × `h` on the canvas with id `id`, and size the
+/// canvas to cover its parent by a whole number of device pixels per scene
+/// pixel (CSS keeps it at the bottom, centred, and crops the rest).
+pub fn present(id: &str, rgba: &[u8], w: u32, h: u32) {
+    let Some(win) = window() else { return };
+    let Some(el) = win.document().and_then(|d| d.get_element_by_id(id)) else {
+        return;
+    };
+    let Ok(canvas) = el.dyn_into::<web_sys::HtmlCanvasElement>() else {
+        return;
+    };
+    let Ok(Some(ctx)) = canvas.get_context("2d") else {
+        return;
+    };
+    let Ok(ctx) = ctx.dyn_into::<web_sys::CanvasRenderingContext2d>() else {
+        return;
+    };
+    let Ok(img) =
+        web_sys::ImageData::new_with_u8_clamped_array_and_sh(wasm_bindgen::Clamped(rgba), w, h)
+    else {
+        return;
+    };
+    if canvas.width() != w || canvas.height() != h {
+        canvas.set_width(w);
+        canvas.set_height(h);
+    }
+    let _ = ctx.put_image_data(&img, 0.0, 0.0);
+    let dpr = win.device_pixel_ratio().max(1.0);
+    let (vw, vh) = screen(id);
+    // Device pixels per scene pixel: enough to cover both ways.
+    let k = ((vw * dpr / w as f64).max(vh * dpr / h as f64))
+        .ceil()
+        .max(1.0);
+    let css = (w as f64 * k / dpr, h as f64 * k / dpr);
+    if CANVAS_CSS.with(|c| c.replace(css)) != css {
+        let style = canvas.style();
+        let _ = style.set_property("width", &format!("{}px", css.0));
+        let _ = style.set_property("height", &format!("{}px", css.1));
+    }
+}

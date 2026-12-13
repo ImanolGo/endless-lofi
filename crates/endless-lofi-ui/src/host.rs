@@ -80,4 +80,31 @@ pub trait Host {
     /// True if `listen` sends the keyboard shortcuts itself; otherwise the
     /// screen listens for them on its root element.
     fn keys_from_page(&self) -> bool;
+    /// True to draw the scene on the pixel renderer (`pixels`, PLAN2 U1),
+    /// shown with `present`; otherwise the SVG room is drawn.
+    fn pixel_scene(&self) -> bool {
+        false
+    }
+    /// Show a `w` × `h` RGBA frame of the pixel scene on the canvas with
+    /// id `canvas`, scaled by whole device pixels to cover the backdrop.
+    fn present(&self, _canvas: &str, _rgba: &[u8], _w: u32, _h: u32) {}
+    /// The size in CSS pixels of the area the canvas with id `canvas`
+    /// covers (its parent), for the frame's shape.
+    fn screen(&self, _canvas: &str) -> (f64, f64) {
+        (16.0, 9.0)
+    }
+    /// Resolves at the next animation frame, with its time in ms (paused
+    /// while the page is hidden).
+    fn next_frame(&self) -> Later<f64> {
+        let tick = self.sleep_ms(1000 / 60);
+        Box::pin(async move {
+            tick.await;
+            f64::NAN
+        })
+    }
+    /// True if the platform asks for less motion: the scene shows one
+    /// still frame, changing only its palette.
+    fn reduced_motion(&self) -> bool {
+        false
+    }
 }

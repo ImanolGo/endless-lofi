@@ -72,11 +72,20 @@ body {
 }
 .backdrop { position: absolute; inset: 0; }
 .backdrop svg { display: block; width: 100%; height: 100%; }
+/* The pixel scene (PLAN2 U1): its size is set from Rust, a whole number of
+   device pixels per scene pixel, covering the backdrop; centred, cropped. */
+.backdrop { overflow: hidden; }
+.backdrop canvas.pixels {
+  position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
+  image-rendering: pixelated; image-rendering: crisp-edges;
+}
 /* Portrait: the whole room at the top, a little enlarged (lamp to radio),
    instead of a full-screen crop that would show only the window. */
 @media (max-aspect-ratio: 1/1) {
   .backdrop { bottom: auto; top: env(safe-area-inset-top); overflow: hidden; }
   .backdrop svg { width: 130%; height: auto; margin-left: -15%; }
+  /* The pixel scene sizes itself to its area: the screen above the panel. */
+  .backdrop.pixel { height: 58%; }
 }
 
 .panel {

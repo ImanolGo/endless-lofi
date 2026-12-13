@@ -8,8 +8,10 @@
 mod app;
 mod host;
 pub mod link;
+pub mod pixels;
 mod scene;
 pub mod status;
+pub mod view;
 
 pub use app::{App, HostRef};
 pub use host::{Event, Host, Later, Sound, Started};
