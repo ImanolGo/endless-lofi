@@ -80,6 +80,8 @@ enum Action {
     Scene,
     /// A scene from the picker, or `None` to follow the mood.
     PickScene(Option<SceneKind>),
+    /// The clock in the scene on or off (C).
+    Clock,
     /// Keep what plays as a tape on the shelf.
     KeepTape,
     /// Play a tape from the shelf, or take it off.
@@ -119,6 +121,8 @@ struct Ui {
     faded: Signal<bool>,
     /// The scene the listener picked, or `None` to follow the mood.
     scene: Signal<Option<SceneKind>>,
+    /// The clock in the scene's corner.
+    show_clock: Signal<bool>,
     /// The tapes on the shelf, or `None` where the host keeps none.
     tapes: Signal<Option<Vec<Link>>>,
     /// Seconds since the last input: no signal, so pointer moves don't
@@ -232,6 +236,10 @@ impl Ui {
                 self.scene.set(next);
             }
             Action::PickScene(k) => self.scene.set(k),
+            Action::Clock => {
+                let on = !*self.show_clock.peek();
+                self.show_clock.set(on);
+            }
             Action::TextureKey(i) => {
                 let mood_level = self.status.peek().as_ref().map_or(0.0, |s| s.textures[i]);
                 let level = if self.texture_level(i) > 0.01 {
@@ -411,6 +419,7 @@ impl Ui {
                 "n" => self.act(Action::Skip),
                 "z" => self.act(Action::Zen),
                 "s" => self.act(Action::Scene),
+                "c" => self.act(Action::Clock),
                 "f" => self.act(Action::FullScreen),
                 "r" => self.act(Action::TextureKey(0)),
                 "h" => self.act(Action::TextureKey(1)),
@@ -491,6 +500,7 @@ pub fn App(host: HostRef) -> Element {
     let zen = use_signal(|| false);
     let faded = use_signal(|| false);
     let scene = use_signal(|| None);
+    let show_clock = use_signal(|| false);
     let tapes = use_signal(|| host.peek().0.tapes().map(|t| tapes::parse(&t)));
     let quiet = use_hook(|| CopyValue::new(0u32));
     let ui = Ui {
@@ -507,6 +517,7 @@ pub fn App(host: HostRef) -> Element {
         zen,
         faded,
         scene,
+        show_clock,
         tapes,
         quiet,
     };
@@ -600,6 +611,7 @@ pub fn App(host: HostRef) -> Element {
                         textures,
                         section,
                         scene,
+                        show_clock,
                         // A tap on the window, the deck or the lamp opens its
                         // texture's slider.
                         on_tap: move |i: usize| {
@@ -756,6 +768,16 @@ pub fn App(host: HostRef) -> Element {
                             onkeydown: own_click_keys,
                             "full screen"
                         }
+                        if pixel_scene {
+                            button {
+                                class: if show_clock() { "chip small on" } else { "chip small" },
+                                "aria-pressed": "{show_clock()}",
+                                title: "The time in the picture's corner (C)",
+                                onclick: move |_| ui.act(Action::Clock),
+                                onkeydown: own_click_keys,
+                                "clock"
+                            }
+                        }
                     }
                     if pixel_scene {
                         ScenePicker {
@@ -767,7 +789,7 @@ pub fn App(host: HostRef) -> Element {
                         }
                     }
                     p { class: "keys dim",
-                        "Keys: Space play/pause · N next · 1–5 moods · R rain · H hiss · T room · S scene · F full screen · Z zen"
+                        "Keys: Space play/pause · N next · 1–5 moods · R rain · H hiss · T room · S scene · C clock · F full screen · Z zen"
                     }
                     p { class: "credits dim",
                         "Drums: Karoryfer Samples, Versilian Studios (CC0). Wurlitzer: Greg Sullivan, SFZ by kinwie (CC BY 3.0). Rhodes: Studio Rhodes LA by Chen Junhao (CC Sampling+ 1.0). Upright piano: VCSL, Simon Dalzell (CC0). Upright bass: Karoryfer Samples (CC0). Vibraphone: VCSL (CC0). Nylon guitar: FreePats (CC0). Jazz guitar: FreePats (CC0). Tenor sax: VCSL (CC0). "
