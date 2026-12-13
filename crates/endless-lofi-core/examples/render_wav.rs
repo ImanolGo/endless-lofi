@@ -70,6 +70,17 @@ fn main() -> std::io::Result<()> {
     if std::env::var("ENDLESS_LOFI_GROOVE").as_deref() == Ok("off") {
         engine.force_groove(Some(false));
     }
+    // ENDLESS_LOFI_TEXTURES=rain=1,hiss=0.8 pins texture levels, as the
+    // sliders do, to hear them on every track.
+    if let Ok(spec) = std::env::var("ENDLESS_LOFI_TEXTURES") {
+        for kv in spec.split(',').filter(|kv| !kv.is_empty()) {
+            let (k, v) = kv
+                .split_once('=')
+                .expect("ENDLESS_LOFI_TEXTURES: name=level");
+            let t = Texture::from_name(k).expect("ENDLESS_LOFI_TEXTURES: rain, hiss or room");
+            engine.set_texture(t, Some(v.parse().expect("ENDLESS_LOFI_TEXTURES: a level")));
+        }
+    }
     let frames = sr * seconds;
     let mut w = BufWriter::new(File::create(&path)?);
     write_header(&mut w, sr, frames)?;
@@ -219,6 +230,16 @@ fn bank(only: Option<&str>) -> SampleBank {
         }
     }
     for ins in endless_lofi_assets::default_instruments() {
+        // Recorded texture beds (rain, vinyl crackle); ENDLESS_LOFI_BEDS=off
+        // keeps the synthesized textures alone, for A/B.
+        if let Some(name) = ins.replaces.strip_prefix(endless_lofi_assets::TEXTURE) {
+            if std::env::var("ENDLESS_LOFI_BEDS").as_deref() != Ok("off") {
+                let mut lr = ins.samples.into_iter();
+                let (l, r) = (lr.next().unwrap_or_default(), lr.next().unwrap_or_default());
+                bank.add_bed(name, ins.rate as f32, l, r, ins.levels.first().copied());
+            }
+            continue;
+        }
         let drop = std::env::var("ENDLESS_LOFI_DROP").ok();
         if only.is_some_and(|n| n != ins.name) || drop.is_some_and(|n| n == ins.name) {
             continue;

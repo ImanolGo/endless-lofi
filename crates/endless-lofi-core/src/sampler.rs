@@ -63,11 +63,57 @@ pub struct SampleBank {
     pub(crate) buffers: Vec<Buffer>,
     kits: Vec<SampleKit>,
     pub(crate) instruments: Vec<SampledInst>,
+    /// Recorded texture beds (`fx::BEDS`), on their way to the ambience.
+    pub(crate) beds: Vec<BedData>,
+}
+
+/// A recorded texture bed as handed over: its name in `fx::BEDS`, rate,
+/// left and right frames, and RMS if known.
+pub(crate) struct BedData {
+    pub name: String,
+    pub rate: f32,
+    pub left: Vec<f32>,
+    pub right: Vec<f32>,
+    pub rms: Option<f32>,
 }
 
 impl SampleBank {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Add a recorded texture bed (docs/PLAN2.md I4): `name` from
+    /// `fx::BEDS`, stereo frames at `rate` (pass the same buffer twice for
+    /// mono), and its RMS if known (otherwise it is measured on loading).
+    pub fn add_bed(
+        &mut self,
+        name: &str,
+        rate: f32,
+        left: Vec<f32>,
+        right: Vec<f32>,
+        rms: Option<f32>,
+    ) {
+        self.beds.push(BedData {
+            name: name.to_string(),
+            rate,
+            left,
+            right,
+            rms,
+        });
+    }
+
+    /// Take a recording added with `add_note_sample` back out, leaving it
+    /// empty (for a loader that decodes beds the same way as notes).
+    pub fn take_note_sample(&mut self, buffer: usize) -> Vec<f32> {
+        self.buffers
+            .get_mut(buffer)
+            .map(|b| std::mem::take(&mut b.data))
+            .unwrap_or_default()
+    }
+
+    /// How many texture beds the bank carries.
+    pub fn bed_count(&self) -> usize {
+        self.beds.len()
     }
 
     /// Add an empty kit and return its index.

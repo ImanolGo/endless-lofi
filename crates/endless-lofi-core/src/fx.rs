@@ -1553,6 +1553,39 @@ impl Texture {
     }
 }
 
+/// The recorded beds (docs/PLAN2.md I4) and the texture each plays under:
+/// rain replaces the synthesized rain, vinyl crackle joins the tape hiss.
+pub const BEDS: [(&str, Texture); 2] = [("rain", Texture::Rain), ("crackle", Texture::TapeHiss)];
+
+/// A recorded texture: a stereo loop at its own rate, its crossfade baked
+/// in when it was built (`cargo xtask assets`), so it loops seamlessly.
+pub struct Bed {
+    left: Vec<f32>,
+    right: Vec<f32>,
+    /// Frames of the bed per output sample, and where it plays.
+    step: f32,
+    pos: f32,
+    /// Gain that brings it to the texture's level at 1.0.
+    gain: f32,
+}
+
+impl Bed {
+    /// Linear interpolation between two frames, wrapping at the end.
+    fn next(&mut self) -> [f32; 2] {
+        let n = self.left.len();
+        let i = self.pos as usize;
+        let f = self.pos - i as f32;
+        let j = if i + 1 >= n { 0 } else { i + 1 };
+        let l = self.left[i] + f * (self.left[j] - self.left[i]);
+        let r = self.right[i] + f * (self.right[j] - self.right[i]);
+        self.pos += self.step;
+        if self.pos >= n as f32 {
+            self.pos -= n as f32;
+        }
+        [l * self.gain, r * self.gain]
+    }
+}
+
 /// One rain droplet: a short, high, decaying sine "plink".
 #[derive(Clone, Copy, Default)]
 struct Drop {
@@ -1592,6 +1625,10 @@ pub struct Ambience {
     // Room tone: low-passed (brown-ish) noise.
     room_lp: [f32; 2],
     room_lp2: [f32; 2],
+    /// Recorded beds, by `BEDS` index, once loaded; and where each starts
+    /// on a track that brings it in, on a stream of its own.
+    beds: [Option<Bed>; 2],
+    bed_rng: Rng,
 }
 
 impl Ambience {
@@ -1605,6 +1642,60 @@ impl Ambience {
     pub fn reseed(&mut self, seed: u64) {
         self.rng = Rng::new(seed);
         self.choice_rng = Rng::new(seed ^ 0xC401_CE00);
+        self.bed_rng = Rng::new(seed ^ 0xBED5_0000);
+    }
+
+    /// RMS each bed plays at, at a level of 1.0: rain where the
+    /// synthesized rain sits (−30 dBFS), the crackle a little under the
+    /// hiss it joins (−47 dBFS).
+    const BED_RMS: [f32; 2] = [0.0316, 0.0045];
+
+    /// Hand over a recorded bed: `name` from `BEDS`, mono or stereo frames
+    /// at `rate`, and its RMS (or `None` to measure it). Allocates nothing
+    /// and moves the buffers in, so it may run between audio blocks.
+    /// Returns false for a name it doesn't know.
+    pub fn set_bed(
+        &mut self,
+        name: &str,
+        rate: f32,
+        left: Vec<f32>,
+        right: Vec<f32>,
+        rms: Option<f32>,
+        sr: f32,
+    ) -> bool {
+        let Some(i) = BEDS.iter().position(|(n, _)| *n == name) else {
+            return false;
+        };
+        if left.is_empty() || right.len() != left.len() {
+            return false;
+        }
+        let rms = rms
+            .filter(|r| r.is_finite() && *r > 0.0)
+            .unwrap_or_else(|| {
+                let ms = left.iter().chain(&right).map(|s| s * s).sum::<f32>();
+                (ms / (2 * left.len()) as f32).sqrt()
+            });
+        let start = self.bed_rng.range(0.0, left.len() as f32);
+        let last = (left.len() - 1) as f32;
+        self.beds[i] = Some(Bed {
+            left,
+            right,
+            step: rate / sr,
+            pos: start.min(last).floor(),
+            gain: if rms > 1e-6 {
+                Self::BED_RMS[i] / rms
+            } else {
+                0.0
+            },
+        });
+        true
+    }
+
+    /// Whether a recorded bed plays under texture `t`.
+    pub fn has_bed(&self, t: Texture) -> bool {
+        BEDS.iter()
+            .zip(&self.beds)
+            .any(|((_, bt), b)| *bt == t && b.is_some())
     }
 
     pub fn new(seed: u64) -> Self {
@@ -1627,6 +1718,8 @@ impl Ambience {
             hiss_lp2: [0.0; 2],
             room_lp: [0.0; 2],
             room_lp2: [0.0; 2],
+            beds: [None, None],
+            bed_rng: Rng::new(seed ^ 0xBED5_0000),
         }
     }
 
@@ -1661,6 +1754,16 @@ impl Ambience {
                 0.0
             };
         }
+        // A silent bed starts somewhere else in its loop, so each track
+        // that brings it in hears another stretch of the recording.
+        for ((_, t), bed) in BEDS.iter().zip(&mut self.beds) {
+            if let Some(b) = bed {
+                if self.gain[*t as usize] < 1e-3 {
+                    let last = (b.left.len() - 1) as f32;
+                    b.pos = self.bed_rng.range(0.0, last).floor();
+                }
+            }
+        }
     }
 
     /// The level a texture is fading toward: the user's, else the mood's.
@@ -1679,7 +1782,11 @@ impl Ambience {
         }
         let mut out = [0.0f32; 2];
 
-        if self.gain[0] > 1e-4 {
+        if let (true, Some(bed)) = (self.gain[0] > 1e-4, &mut self.beds[0]) {
+            let [l, r] = bed.next();
+            out[0] += l * self.gain[0];
+            out[1] += r * self.gain[0];
+        } else if self.gain[0] > 1e-4 {
             let g = self.gain[0] * Self::SCALE[0];
             // Gusts: a new random intensity every ~3 s, smoothed over ~2 s.
             if self.rng.chance(1.0 / (3.0 * sr)) {
@@ -1733,6 +1840,11 @@ impl Ambience {
                 self.hiss_lp2[ch] += a_lp * (self.hiss_lp[ch] - self.hiss_lp2[ch]);
                 out[ch] += self.hiss_lp2[ch] * g;
             }
+            if let Some(bed) = &mut self.beds[1] {
+                let [l, r] = bed.next();
+                out[0] += l * self.gain[1];
+                out[1] += r * self.gain[1];
+            }
         }
 
         if self.gain[2] > 1e-4 {
@@ -1768,6 +1880,63 @@ mod tests {
         (0..(sr * secs) as usize)
             .flat_map(|_| a.process(sr))
             .collect()
+    }
+
+    #[test]
+    fn a_recorded_bed_plays_at_its_texture_level_and_loops() {
+        let sr = 44_100.0;
+        // A bed of noise, 2 s long. (At the output's rate: the linear
+        // interpolation softens white noise played at another rate, which
+        // the real beds, low-passed under their Nyquist, don't lose.)
+        let mut r = Rng::new(3);
+        let left: Vec<f32> = (0..88_200).map(|_| r.bipolar() * 0.3).collect();
+        let right = left.iter().map(|x| -x).collect();
+        let mut a = Ambience::new(5);
+        assert!(!a.set_bed("thunder", 24_000.0, vec![0.1], vec![0.1], None, sr));
+        assert!(a.set_bed("rain", sr, left, right, None, sr));
+        assert!(a.has_bed(Texture::Rain) && !a.has_bed(Texture::Room));
+        a.set_user(Texture::Rain, Some(1.0));
+        a.gain[0] = 1.0;
+        // Five seconds play through the 2 s loop twice, and the level is
+        // the synthesized rain's.
+        let x: Vec<f32> = (0..(sr * 5.0) as usize)
+            .flat_map(|_| a.process(sr))
+            .collect();
+        let db = rms_db(&x);
+        assert!((db - -30.0).abs() < 1.0, "{db:.1} dBFS");
+        assert!(x.iter().all(|s| s.is_finite()));
+        // A bed starts somewhere else only on a track it comes in on.
+        let pos = a.beds[0].as_ref().unwrap().pos;
+        a.new_track([0.0; 3]);
+        assert_eq!(a.beds[0].as_ref().unwrap().pos, pos, "it was playing");
+        a.gain[0] = 0.0;
+        a.new_track([0.0; 3]);
+        assert_ne!(a.beds[0].as_ref().unwrap().pos, pos);
+    }
+
+    #[test]
+    fn without_beds_the_textures_are_as_they_were() {
+        // The bed's random stream is its own: no bed, the same noise.
+        let render = |bed: bool| {
+            let mut a = Ambience::new(9);
+            if bed {
+                a.set_bed(
+                    "crackle",
+                    32_000.0,
+                    vec![0.2; 64],
+                    vec![0.2; 64],
+                    None,
+                    44_100.0,
+                );
+            }
+            a.set_user(Texture::Rain, Some(1.0));
+            a.gain[0] = 1.0;
+            (0..4410)
+                .flat_map(|_| a.process(44_100.0))
+                .collect::<Vec<f32>>()
+        };
+        // The crackle plays under the hiss, which is off: the rain is the same.
+        assert_eq!(render(false), render(true));
     }
 
     #[test]

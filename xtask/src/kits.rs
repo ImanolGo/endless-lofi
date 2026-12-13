@@ -20,6 +20,8 @@ pub struct Manifest {
     pub kit: Vec<KitSpec>,
     #[serde(default)]
     pub instrument: Vec<crate::instruments::InstrumentSpec>,
+    #[serde(default)]
+    pub texture: Vec<crate::textures::TextureSpec>,
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -191,6 +193,42 @@ pub fn build(root: &Path) -> Result<(), String> {
         instruments.push(ins);
     }
     crate::instruments::set_levels(&mut instruments);
+    for spec in &manifest.texture {
+        let source = manifest
+            .source
+            .iter()
+            .find(|s| s.id == spec.source)
+            .ok_or(format!("{}: unknown source {}", spec.name, spec.source))?;
+        if !allowed(source) {
+            return Err(format!(
+                "{}: licence {} is not allowed",
+                source.id, source.license
+            ));
+        }
+        let bed = crate::textures::build(spec, source, &cache)?;
+        let snr: Vec<String> = bed
+            .samples
+            .iter()
+            .map(|s| {
+                let pcm: Vec<i16> = s
+                    .iter()
+                    .map(|&x| (x * i16::MAX as f32).round() as i16)
+                    .collect();
+                let q = endless_lofi_assets::qoa::encode(&pcm, bed.rate);
+                endless_lofi_assets::ins_format::qoa_snr_db(&pcm, &q)
+                    .map_or("?".into(), |d| format!("{d:.1}"))
+            })
+            .collect();
+        println!(
+            "  texture {}: {:.1} s loop at {} Hz, RMS {:.1} dBFS, QOA SNR {} dB",
+            spec.name,
+            bed.samples[0].len() as f64 / bed.rate as f64,
+            bed.rate,
+            20.0 * bed.levels[0].log10(),
+            snr.join(" / ")
+        );
+        instruments.push(bed);
+    }
     let bytes = endless_lofi_assets::ins_format::encode(&instruments);
     let out = root.join("crates/endless-lofi-assets/data/keys.lofikit");
     std::fs::write(&out, &bytes).map_err(|e| e.to_string())?;
@@ -220,6 +258,22 @@ pub fn build(root: &Path) -> Result<(), String> {
         println!(
             "| `crates/endless-lofi-assets/data/keys.lofikit`, instrument \"{}\" (`{}`) | {} | {} | {} | {} | resampled to {} Hz, trimmed to its onset and to {} s with a {} s fade, scaled as a whole and tape-saturated (drive {}) |",
             spec.name, spec.sfz.as_deref().or(spec.pattern.as_ref().map(|p| p.path.as_str())).or(spec.sf2.as_ref().map(|s| s.path.as_str())).unwrap_or(""), s.title, s.author, s.url, s.license, spec.rate, spec.length, spec.fade, spec.drive
+        );
+    }
+    for spec in &manifest.texture {
+        let s = manifest
+            .source
+            .iter()
+            .find(|s| s.id == spec.source)
+            .unwrap();
+        let filter = if spec.filter.is_empty() {
+            String::new()
+        } else {
+            format!(" filtered ({}),", spec.filter)
+        };
+        println!(
+            "| `crates/endless-lofi-assets/data/keys.lofikit`, texture \"{}\" | {} | {} | {} | {} | {} s from {} s of the high-quality preview,{filter} resampled to {} Hz, looped with a {} s crossfade, peak-normalized |",
+            spec.name, s.title, s.author, s.url, s.license, spec.length, spec.start, spec.rate, spec.crossfade
         );
     }
     Ok(())

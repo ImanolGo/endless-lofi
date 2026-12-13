@@ -13,6 +13,10 @@ use crate::{Error, Reader};
 /// The default melodic instruments, as built by `cargo xtask assets`.
 pub const KEYS: &[u8] = include_bytes!("../data/keys.lofikit");
 
+/// The `replaces` prefix of a recorded texture bed in the file, such as
+/// `texture:rain` (docs/PLAN2.md I4); see `endless_lofi_core::fx::BEDS`.
+pub const TEXTURE: &str = "texture:";
+
 /// A sampled instrument.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Instrument {
@@ -63,18 +67,29 @@ const CODEC_QOA: u8 = 1;
 const QOA_MIN_SNR_DB: f64 = 35.0;
 
 /// Whether the QOA file `q` keeps `pcm` clean enough.
-fn qoa_keeps(pcm: &[i16], q: &[u8]) -> bool {
-    let Ok((y, _)) = crate::qoa::decode(q) else {
-        return false;
-    };
+fn qoa_keeps(pcm: &[i16], q: &[u8], min_snr_db: f64) -> bool {
+    qoa_snr_db(pcm, q).is_some_and(|snr| snr >= min_snr_db)
+}
+
+/// QOA's signal-to-error ratio on a recording, or `None` if it fails.
+pub fn qoa_snr_db(pcm: &[i16], q: &[u8]) -> Option<f64> {
+    let (y, _) = crate::qoa::decode(q).ok()?;
     let (mut sig, mut err) = (0.0f64, 0.0f64);
     for (&x, &y) in pcm.iter().zip(&y) {
         let x = x as f64 / i16::MAX as f64;
         sig += x * x;
         err += (x - y as f64).powi(2);
     }
-    err == 0.0 || 10.0 * (sig / err).log10() >= QOA_MIN_SNR_DB
+    Some(if err == 0.0 {
+        f64::INFINITY
+    } else {
+        10.0 * (sig / err).log10()
+    })
 }
+
+/// The SNR a texture bed needs for QOA: its error is noise shaped like the
+/// recording itself (rain, crackle), heard 30 dB and more under the music.
+const QOA_MIN_SNR_DB_TEXTURE: f64 = 12.0;
 
 /// QOA frames (5120 samples each) a `KeysLoader` step decodes.
 #[cfg(feature = "engine")]
@@ -122,7 +137,12 @@ pub fn encode(instruments: &[Instrument]) -> Vec<u8> {
                 .map(|&x| (x.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16)
                 .collect();
             let q = crate::qoa::encode(&pcm, ins.rate);
-            if qoa_keeps(&pcm, &q) {
+            let min = if ins.replaces.starts_with(TEXTURE) {
+                QOA_MIN_SNR_DB_TEXTURE
+            } else {
+                QOA_MIN_SNR_DB
+            };
+            if qoa_keeps(&pcm, &q, min) {
                 out.push(CODEC_QOA);
                 out.extend((q.len() as u32).to_le_bytes());
                 out.extend(q);
@@ -391,8 +411,14 @@ impl<B: AsRef<[u8]>> KeysLoader<B> {
             return Ok(true);
         }
         let zones = self.stream.zones(h)?;
-        let (_, mut bank, buffers) = self.current.take().unwrap();
-        if bank.instrument_count() == 1 {
+        let (h, mut bank, buffers) = self.current.take().unwrap();
+        if let (Some(bed), 2) = (h.replaces.strip_prefix(TEXTURE), buffers.len()) {
+            let right = bank.take_note_sample(buffers[1]);
+            let left = bank.take_note_sample(buffers[0]);
+            let mut beds = SampleBank::new();
+            beds.add_bed(bed, h.rate as f32, left, right, h.levels.first().copied());
+            engine.add_instruments(beds);
+        } else if bank.instrument_count() == 1 {
             for z in zones {
                 let root = z.root_cents as f32 / 100.0;
                 bank.add_zone(
@@ -490,8 +516,29 @@ mod tests {
     }
 
     #[test]
+    fn the_texture_beds_are_stereo_loops_with_their_level() {
+        let beds: Vec<Instrument> = default_instruments()
+            .into_iter()
+            .filter(|i| i.replaces.starts_with(TEXTURE))
+            .collect();
+        let names: Vec<&str> = beds.iter().map(|b| &b.replaces[TEXTURE.len()..]).collect();
+        assert_eq!(names, ["rain", "crackle"]);
+        for b in &beds {
+            assert_eq!(b.samples.len(), 2, "{}", b.name);
+            assert_eq!(b.samples[0].len(), b.samples[1].len());
+            // At least half a minute, so the loop isn't heard as one.
+            assert!(b.samples[0].len() as u32 >= 30 * b.rate, "{}", b.name);
+            assert!(b.levels[0] > 0.001 && b.levels[0] < 0.3, "{}", b.name);
+            assert!(b.zones.is_empty());
+        }
+    }
+
+    #[test]
     fn the_default_instruments_cover_the_keyboard() {
-        let all = default_instruments();
+        let all: Vec<Instrument> = default_instruments()
+            .into_iter()
+            .filter(|i| !i.replaces.starts_with(TEXTURE))
+            .collect();
         let names: Vec<&str> = all.iter().map(|i| i.name.as_str()).collect();
         assert_eq!(
             names,
@@ -562,6 +609,9 @@ mod tests {
     #[test]
     fn stored_levels_match_the_synth() {
         for ins in default_instruments() {
+            if ins.replaces.starts_with(TEXTURE) {
+                continue;
+            }
             let mut fresh = ins.clone();
             fresh.levels = vec![f32::NAN; ins.layers.len()];
             let mut bank = endless_lofi_core::SampleBank::new();
