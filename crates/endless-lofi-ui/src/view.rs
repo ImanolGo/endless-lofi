@@ -13,6 +13,7 @@ use dioxus::prelude::*;
 use endless_lofi_core::Mood;
 
 use crate::app::HostRef;
+use crate::beach::{self, Beach};
 use crate::pixels::{Frame, Lcg, Palette, Rgb, Strip, Ticker, COLOURS, FPS, W};
 use crate::room::{self, moon_phase, Light, Room};
 use crate::train::{self, Train};
@@ -31,24 +32,38 @@ const REST_MS: u32 = (1000.0 / FPS) as u32 - 25;
 pub enum SceneKind {
     Room,
     Train,
+    Beach,
 }
 
 impl SceneKind {
-    pub const ALL: [SceneKind; 2] = [SceneKind::Room, SceneKind::Train];
+    pub const ALL: [SceneKind; 3] = [SceneKind::Room, SceneKind::Train, SceneKind::Beach];
 
     pub fn name(self) -> &'static str {
         match self {
             SceneKind::Room => "room",
             SceneKind::Train => "night train",
+            SceneKind::Beach => "beach",
         }
     }
 
     /// The scene a mood shows when the listener hasn't picked one: the
-    /// night train for focus and sleep, the room for the others.
-    pub fn for_mood(mood: Mood) -> SceneKind {
+    /// night train for focus, the beach for relax, one of the two for
+    /// sleep (by the seed), the room for work and energize.
+    pub fn for_mood(mood: Mood, seed: u64) -> SceneKind {
         match mood {
-            Mood::Focus | Mood::Sleep => SceneKind::Train,
+            Mood::Focus => SceneKind::Train,
+            Mood::Relax => SceneKind::Beach,
+            Mood::Sleep if seed % 2 == 0 => SceneKind::Train,
+            Mood::Sleep => SceneKind::Beach,
             _ => SceneKind::Room,
+        }
+    }
+
+    /// The scene's palette.
+    pub fn palette(self, mood: Mood, tick: u64, light: &Light) -> crate::pixels::Palette {
+        match self {
+            SceneKind::Beach => beach::palette(mood, tick, light),
+            _ => room::palette(mood, tick, light),
         }
     }
 
@@ -57,6 +72,7 @@ impl SceneKind {
         match self {
             SceneKind::Room => room::Layout::new(w, h).hit(x, y),
             SceneKind::Train => train::Layout::new(w, h).hit(x, y),
+            SceneKind::Beach => beach::Layout::new(w, h).hit(x, y),
         }
     }
 }
@@ -66,6 +82,7 @@ struct Scenes {
     seed: u64,
     room: Option<Room>,
     train: Option<Train>,
+    beach: Option<Beach>,
 }
 
 impl Scenes {
@@ -79,6 +96,10 @@ impl Scenes {
             SceneKind::Train => self
                 .train
                 .get_or_insert_with(|| Train::new(seed))
+                .draw(tick, mood, light, frame),
+            SceneKind::Beach => self
+                .beach
+                .get_or_insert_with(|| Beach::new(seed))
                 .draw(tick, mood, light, frame),
         }
     }
@@ -138,7 +159,7 @@ pub fn PixelScene(
                     }
                     last_section = sec;
                 }
-                let kind = scene().unwrap_or_else(|| SceneKind::for_mood(mood()));
+                let kind = scene().unwrap_or_else(|| SceneKind::for_mood(mood(), seed()));
                 let light = Light {
                     hour: clock.1,
                     moon: clock.2,
@@ -160,6 +181,7 @@ pub fn PixelScene(
                         seed: s,
                         room: None,
                         train: None,
+                        beach: None,
                     });
                 }
                 // Levels in 20 steps and the hour in minutes, so a frame is
@@ -179,7 +201,7 @@ pub fn PixelScene(
                     if let Some(sc) = &mut scenes {
                         sc.draw(kind, t, m, &light, &mut frame);
                     }
-                    frame.rgba(&room::palette(m, t, &light), &mut rgba);
+                    frame.rgba(&kind.palette(m, t, &light), &mut rgba);
                     host.present(CANVAS, &rgba, frame.w as u32, frame.h as u32);
                     shown = Some(key);
                 }
@@ -201,7 +223,7 @@ pub fn PixelScene(
                 let p = e.element_coordinates();
                 let x = (p.x / cw * w as f64) as i32;
                 let y = (p.y / ch * h as f64) as i32;
-                let kind = scene().unwrap_or_else(|| SceneKind::for_mood(mood()));
+                let kind = scene().unwrap_or_else(|| SceneKind::for_mood(mood(), seed()));
                 if let Some(i) = kind.hit(w, h, x, y) {
                     on_tap.call(i);
                 }
