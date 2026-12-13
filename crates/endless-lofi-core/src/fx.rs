@@ -1602,6 +1602,33 @@ pub const BEDS: [(&str, Texture, Option<Place>); 6] = [
     ("city", Texture::Room, Some(Place::Rooftop)),
 ];
 
+/// One-shots (docs/PLAN2.md I4): the small sounds of someone in the room,
+/// played now and then under the music. A page turn or a cup set down
+/// comes every 45–150 s while the room tone plays, at its level. (The
+/// needle drop between tracks is synthesized with the crackle,
+/// `Vinyl::needle`.)
+pub const SHOTS: [&str; 2] = ["page", "cup"];
+
+/// The most one-shot variants held.
+const MAX_SHOTS: usize = 16;
+
+/// A one-shot variant: a mono recording at its own rate, peak −1 dBFS.
+struct Shot {
+    kind: usize,
+    data: Vec<f32>,
+    /// Frames of it per output sample.
+    step: f32,
+}
+
+/// The one-shot playing: its slot, where it is, its gain and pan.
+#[derive(Clone, Copy)]
+struct ShotVoice {
+    slot: usize,
+    pos: f32,
+    gain: f32,
+    pan: f32,
+}
+
 /// A recorded texture: a stereo loop at its own rate, its crossfade baked
 /// in when it was built (`cargo xtask assets`), so it loops seamlessly.
 pub struct Bed {
@@ -1679,6 +1706,14 @@ pub struct Ambience {
     place: Place,
     left_place: Place,
     place_fade: f32,
+    /// One-shot variants once loaded, the one playing, the last variant of
+    /// each kind (not twice in a row), seconds to the next, and their own
+    /// random stream.
+    shots: [Option<Shot>; MAX_SHOTS],
+    shot: Option<ShotVoice>,
+    last_shot: [usize; 2],
+    next_shot_s: f32,
+    shot_rng: Rng,
 }
 
 impl Ambience {
@@ -1693,6 +1728,9 @@ impl Ambience {
         self.rng = Rng::new(seed);
         self.choice_rng = Rng::new(seed ^ 0xC401_CE00);
         self.bed_rng = Rng::new(seed ^ 0xBED5_0000);
+        self.shot_rng = Rng::new(seed ^ 0x5407_0000);
+        self.next_shot_s = self.shot_rng.range(20.0, 90.0);
+        self.shot = None;
     }
 
     /// RMS each bed plays at, at a level of 1.0: rain where the
@@ -1770,6 +1808,98 @@ impl Ambience {
         self.place
     }
 
+    /// Hand over a one-shot variant of `kind` (from `SHOTS`): a mono
+    /// recording at `rate`. Moves it in, allocating nothing. False for a
+    /// kind it doesn't know, or when it holds `MAX_SHOTS` already.
+    pub fn add_shot(&mut self, kind: &str, rate: f32, data: Vec<f32>, sr: f32) -> bool {
+        let Some(kind) = SHOTS.iter().position(|k| *k == kind) else {
+            return false;
+        };
+        let Some(slot) = self.shots.iter_mut().find(|s| s.is_none()) else {
+            return false;
+        };
+        if data.is_empty() {
+            return false;
+        }
+        *slot = Some(Shot {
+            kind,
+            data,
+            step: rate / sr,
+        });
+        true
+    }
+
+    /// How many one-shot variants of `kind` are loaded.
+    pub fn shot_count(&self, kind: &str) -> usize {
+        let k = SHOTS.iter().position(|s| *s == kind);
+        self.shots
+            .iter()
+            .flatten()
+            .filter(|s| Some(s.kind) == k)
+            .count()
+    }
+
+    /// Start a variant of `kind` (not the last one, if there are others)
+    /// with its peak at `peak_db` dBFS times `level`. False if none is
+    /// loaded.
+    fn play_shot(&mut self, kind: usize, peak_db: f32, level: f32) -> bool {
+        let n = self
+            .shots
+            .iter()
+            .flatten()
+            .filter(|s| s.kind == kind)
+            .count();
+        if n == 0 {
+            return false;
+        }
+        let mut pick = self.shot_rng.below(n);
+        if n > 1 && pick == self.last_shot[kind] {
+            pick = (pick + 1) % n;
+        }
+        self.last_shot[kind] = pick;
+        let slot = self
+            .shots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.as_ref().is_some_and(|s| s.kind == kind))
+            .nth(pick)
+            .map(|(i, _)| i)
+            .unwrap_or(0);
+        // The variants peak at −1 dBFS (0.89).
+        let gain = 10f32.powf(peak_db / 20.0) / 0.89 * level;
+        let pan = self.shot_rng.range(-0.4, 0.4);
+        self.shot = Some(ShotVoice {
+            slot,
+            pos: 0.0,
+            gain,
+            pan,
+        });
+        true
+    }
+
+    /// The one-shot's next sample, panned; it ends by itself.
+    fn shot_frame(&mut self) -> [f32; 2] {
+        let Some(v) = &mut self.shot else {
+            return [0.0; 2];
+        };
+        let Some(s) = &self.shots[v.slot] else {
+            self.shot = None;
+            return [0.0; 2];
+        };
+        let i = v.pos as usize;
+        if i + 1 >= s.data.len() {
+            self.shot = None;
+            return [0.0; 2];
+        }
+        let f = v.pos - i as f32;
+        let x = (s.data[i] + f * (s.data[i + 1] - s.data[i])) * v.gain;
+        v.pos += s.step;
+        [
+            x * (0.5 * (1.0 - v.pan)).sqrt(),
+            x * (0.5 * (1.0 + v.pan)).sqrt(),
+        ]
+    }
+
     pub fn new(seed: u64) -> Self {
         Self {
             rng: Rng::new(seed),
@@ -1795,6 +1925,11 @@ impl Ambience {
             place: Place::Room,
             left_place: Place::Room,
             place_fade: 1.0,
+            shots: [const { None }; MAX_SHOTS],
+            shot: None,
+            last_shot: [usize::MAX; 2],
+            next_shot_s: 60.0,
+            shot_rng: Rng::new(seed ^ 0x5407_0000),
         }
     }
 
@@ -1953,6 +2088,24 @@ impl Ambience {
                 out[ch] += self.room_lp2[ch] * 8.0 * g;
             }
         }
+
+        // Now and then, while the room tone plays, someone turns a page or
+        // sets a cup down, at the room tone's level.
+        if self.gain[2] > 0.05 && self.shot.is_none() {
+            self.next_shot_s -= 1.0 / sr;
+            if self.next_shot_s <= 0.0 {
+                self.next_shot_s = self.shot_rng.range(45.0, 150.0);
+                let (kind, peak_db) = if self.shot_rng.chance(0.6) {
+                    (0, -20.0)
+                } else {
+                    (1, -17.0)
+                };
+                self.play_shot(kind, peak_db, self.gain[2].min(1.0));
+            }
+        }
+        let [l, r] = self.shot_frame();
+        out[0] += l;
+        out[1] += r;
         out
     }
 }
@@ -1974,6 +2127,40 @@ mod tests {
         (0..(sr * secs) as usize)
             .flat_map(|_| a.process(sr))
             .collect()
+    }
+
+    #[test]
+    fn one_shots_come_now_and_then_under_the_room_tone() {
+        let sr = 8_000.0;
+        let mut a = Ambience::new(3);
+        // Unknown kinds and empty recordings are refused.
+        assert!(!a.add_shot("bell", sr, vec![0.5; 10], sr));
+        assert!(!a.add_shot("page", sr, Vec::new(), sr));
+        for _ in 0..2 {
+            assert!(a.add_shot("page", sr, vec![0.89; 800], sr));
+            assert!(a.add_shot("cup", sr, vec![0.89; 800], sr));
+        }
+        assert_eq!(a.shot_count("page"), 2);
+        // No room tone: no one-shots.
+        let quiet = (0..(sr * 200.0) as usize)
+            .map(|_| a.process(sr))
+            .any(|f| f[0] != 0.0);
+        assert!(!quiet);
+        // The room tone on: a few one-shots in 5 minutes, each peaking at
+        // −17 dBFS at most.
+        a.set_user(Texture::Room, Some(1.0));
+        a.gain[2] = 1.0;
+        let (mut starts, mut peak) = (0, 0.0f32);
+        for _ in 0..(sr * 300.0) as usize {
+            let was = a.shot.is_some();
+            a.process(sr);
+            if let (false, Some(v)) = (was, a.shot) {
+                starts += 1;
+                peak = peak.max(0.89 * v.gain);
+            }
+        }
+        assert!((2..=7).contains(&starts), "{starts} one-shots");
+        assert!(peak < 10f32.powf(-16.0 / 20.0), "peak {peak}");
     }
 
     #[test]

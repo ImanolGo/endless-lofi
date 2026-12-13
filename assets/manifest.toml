@@ -881,3 +881,83 @@ length = 48.0
 crossfade = 4.0
 rate = 16000
 filter = "highpass=f=80,highpass=f=80,lowpass=f=6000"
+
+# One-shots (docs/PLAN2.md I4): a page turned, a cup set down, played now
+# and then under the room tone (`fx::SHOTS`).
+
+[[source]]
+id = "fs-397548"
+title = "Page Turn 01"
+author = "LilMati"
+license = "CC0-1.0"
+url = "https://freesound.org/s/397548/"
+raw = "https://cdn.freesound.org/previews/397/"
+
+[[source]]
+id = "fs-346835"
+title = "PageTurn.wav"
+author = "yatoimtop"
+license = "CC0-1.0"
+url = "https://freesound.org/s/346835/"
+raw = "https://cdn.freesound.org/previews/346/"
+
+[[source]]
+id = "fs-839346"
+title = "Mug On Table: Setting Down and Picking Up"
+author = "haus.the.child"
+license = "CC0-1.0"
+url = "https://freesound.org/s/839346/"
+raw = "https://cdn.freesound.org/previews/839/"
+
+[[source]]
+id = "fs-513775"
+title = "putting coffee mug to table.wav"
+author = "lartti"
+license = "CC0-1.0"
+url = "https://freesound.org/s/513775/"
+raw = "https://cdn.freesound.org/previews/513/"
+
+[[oneshot]]
+name = "page-turn"
+kind = "page"
+source = "fs-397548"
+path = "397548_6142149-hq.mp3"
+# A single page, the first half second.
+cuts = [[0.0, 0.5]]
+fade = 0.12
+rate = 22050
+filter = "highpass=f=90"
+
+[[oneshot]]
+name = "page-flip"
+kind = "page"
+source = "fs-346835"
+path = "346835_2816123-hq.mp3"
+# A lighter page.
+cuts = [[0.0, 0.52]]
+fade = 0.12
+rate = 22050
+filter = "highpass=f=90"
+
+[[oneshot]]
+name = "mug-set-down"
+kind = "cup"
+source = "fs-839346"
+path = "839346_16563371-hq.mp3"
+# Three of its set-downs; the others are picked up or knocked.
+cuts = [[1.08, 0.9], [9.41, 0.9], [12.28, 0.9]]
+fade = 0.12
+rate = 22050
+filter = "highpass=f=90"
+
+[[oneshot]]
+name = "coffee-mug"
+kind = "cup"
+source = "fs-513775"
+path = "513775_1654547-hq.mp3"
+# The set-down, after a rustle.
+cuts = [[0.68, 0.55]]
+fade = 0.12
+rate = 22050
+filter = "highpass=f=90"
+

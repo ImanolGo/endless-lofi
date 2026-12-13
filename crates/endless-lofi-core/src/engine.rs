@@ -1372,8 +1372,12 @@ impl Engine {
     /// Move a bank's texture beds into the ambience (no allocation).
     fn take_beds(&mut self, bank: &mut SampleBank) {
         for b in bank.beds.drain(..) {
-            self.ambience
-                .set_bed(&b.name, b.rate, b.left, b.right, b.rms, self.sr);
+            if let Some(kind) = b.name.strip_prefix("shot:") {
+                self.ambience.add_shot(kind, b.rate, b.left, self.sr);
+            } else {
+                self.ambience
+                    .set_bed(&b.name, b.rate, b.left, b.right, b.rms, self.sr);
+            }
         }
     }
 

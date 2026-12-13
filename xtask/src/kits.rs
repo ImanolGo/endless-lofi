@@ -22,6 +22,8 @@ pub struct Manifest {
     pub instrument: Vec<crate::instruments::InstrumentSpec>,
     #[serde(default)]
     pub texture: Vec<crate::textures::TextureSpec>,
+    #[serde(default)]
+    pub oneshot: Vec<crate::textures::OneShotSpec>,
 }
 
 #[derive(Deserialize, Clone, Copy)]
@@ -229,6 +231,34 @@ pub fn build(root: &Path) -> Result<(), String> {
         );
         instruments.push(bed);
     }
+    for spec in &manifest.oneshot {
+        let source = manifest
+            .source
+            .iter()
+            .find(|s| s.id == spec.source)
+            .ok_or(format!("{}: unknown source {}", spec.name, spec.source))?;
+        if !allowed(source) {
+            return Err(format!(
+                "{}: licence {} is not allowed",
+                source.id, source.license
+            ));
+        }
+        let shot = crate::textures::build_oneshot(spec, source, &cache)?;
+        let lengths: Vec<String> = shot
+            .samples
+            .iter()
+            .map(|x| format!("{:.2}", x.len() as f64 / shot.rate as f64))
+            .collect();
+        println!(
+            "  one-shot {} ({}): {} variants at {} Hz, {} s",
+            spec.name,
+            spec.kind,
+            shot.samples.len(),
+            shot.rate,
+            lengths.join(", ")
+        );
+        instruments.push(shot);
+    }
     let bytes = endless_lofi_assets::ins_format::encode(&instruments);
     let out = root.join("crates/endless-lofi-assets/data/keys.lofikit");
     std::fs::write(&out, &bytes).map_err(|e| e.to_string())?;
@@ -274,6 +304,18 @@ pub fn build(root: &Path) -> Result<(), String> {
         println!(
             "| `crates/endless-lofi-assets/data/keys.lofikit`, texture \"{}\" | {} | {} | {} | {} | {} s from {} s of the high-quality preview,{filter} resampled to {} Hz, looped with a {} s crossfade, peak-normalized |",
             spec.name, s.title, s.author, s.url, s.license, spec.length, spec.start, spec.rate, spec.crossfade
+        );
+    }
+    for spec in &manifest.oneshot {
+        let s = manifest
+            .source
+            .iter()
+            .find(|s| s.id == spec.source)
+            .unwrap();
+        let cuts: Vec<String> = spec.cuts.iter().map(|c| format!("{}", c[0])).collect();
+        println!(
+            "| `crates/endless-lofi-assets/data/keys.lofikit`, one-shot \"{}\" | {} | {} | {} | {} | cut at {} s of the high-quality preview, mono, resampled to {} Hz, faded, peak-normalized |",
+            spec.kind, s.title, s.author, s.url, s.license, cuts.join(", "), spec.rate
         );
     }
     Ok(())
