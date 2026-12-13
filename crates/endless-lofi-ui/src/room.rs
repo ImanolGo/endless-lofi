@@ -31,7 +31,7 @@ const REEL: u8 = 26;
 const LEAF: u8 = 27;
 const POT: u8 = 28;
 pub(crate) const RAIN: u8 = 29;
-const SPARK: u8 = 30;
+pub(crate) const SPARK: u8 = 30;
 /// Stars and the moon: bright at night, the sky's colour by day.
 pub(crate) const NIGHT: u8 = 31;
 
@@ -323,7 +323,7 @@ fn rain(tick: u64, seed: u64, level: f32, g: &mut Frame) {
 }
 
 /// Tape grain for hiss: a few sparks that move every tick.
-fn grain(tick: u64, seed: u64, level: f32, f: &mut Frame) {
+pub(crate) fn grain(tick: u64, seed: u64, level: f32, f: &mut Frame) {
     let (w, h) = (f.w as u32, f.h as u32);
     for i in 0..count(level, GRAIN) as u64 {
         let r = mix(seed ^ tick.wrapping_mul(0x2545_F491), i);

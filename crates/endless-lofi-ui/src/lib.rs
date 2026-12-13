@@ -6,6 +6,7 @@
 //! (`endless_lofi_wasm::write_status`) and sends `Command`s.
 
 mod app;
+pub mod beach;
 mod host;
 pub mod link;
 pub mod pixels;
