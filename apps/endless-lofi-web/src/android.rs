@@ -157,4 +157,38 @@ impl Host for AndroidHost {
     fn keys_from_page(&self) -> bool {
         false
     }
+
+    // The scene on the pixel renderer, as on the web: the app is the same
+    // page in a WebView.
+    fn pixel_scene(&self) -> bool {
+        web::wants_pixel_scene()
+    }
+
+    fn present(&self, canvas: &str, rgba: &[u8], w: u32, h: u32) {
+        web::present(canvas, rgba, w, h)
+    }
+
+    fn screen(&self, canvas: &str) -> (f64, f64) {
+        web::screen(canvas)
+    }
+
+    fn next_frame(&self) -> Later<f64> {
+        Box::pin(web::next_frame())
+    }
+
+    fn reduced_motion(&self) -> bool {
+        web::reduced_motion()
+    }
+
+    fn local_time(&self) -> Option<(f32, f64)> {
+        Some(web::local_time())
+    }
+
+    fn canvas_size(&self, canvas: &str) -> (f64, f64) {
+        web::canvas_size(canvas)
+    }
+
+    fn reveal(&self, id: &str) {
+        web::reveal(id)
+    }
 }
