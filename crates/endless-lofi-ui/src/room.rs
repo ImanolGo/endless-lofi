@@ -12,6 +12,7 @@
 
 use endless_lofi_core::Mood;
 
+use crate::companion::{self, Pose};
 use crate::pixels::{Frame, Lcg, Palette, Rgb};
 use crate::view::{self, View};
 
@@ -45,6 +46,8 @@ const MOTES: usize = 16;
 /// Ticks per step of the steam and the plant: 5 and 7 share no factor.
 const STEAM_STEP: u64 = 5;
 const PLANT_STEP: u64 = 7;
+/// The cat may move to the sill for a window of this many ticks (2 min).
+const SILL_WINDOW: u64 = 1440;
 
 /// What the room shows besides the seed and the tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -62,6 +65,8 @@ pub struct Light {
     pub glow: u8,
     /// In a tunnel (the night train, on a section change).
     pub tunnel: bool,
+    /// Just after a section change: the companion perks up.
+    pub perk: bool,
 }
 
 impl Default for Light {
@@ -73,6 +78,7 @@ impl Default for Light {
             bpm: 80.0,
             glow: 0,
             tunnel: false,
+            perk: false,
         }
     }
 }
@@ -200,7 +206,21 @@ impl Room {
         deck(tick, light, &l, frame);
         mug(tick, &l, frame);
         lamp(tick, light, &l, frame);
+        // The cat sits on the desk; in one two-minute window in four it
+        // has moved to the sill and curled up there.
+        let dark = is_dark(mood, light.hour);
+        if self.cat_on_sill(tick) {
+            let x = l.win.2 - 6 - companion::width(Pose::Curl);
+            companion::cat(frame, x, l.win.3 + 3, Pose::Curl, tick, light.perk, dark);
+        } else {
+            companion::cat(frame, l.mug + 16, l.desk, Pose::Sit, tick, light.perk, dark);
+        }
         grain(tick, self.seed, light.textures[1], frame);
+    }
+
+    /// Whether the cat is on the sill (a rare event, seeded).
+    pub(crate) fn cat_on_sill(&self, tick: u64) -> bool {
+        mix(self.seed ^ 0x5111, tick / SILL_WINDOW) % 4 == 0
     }
 
     fn window(&mut self, tick: u64, night: bool, light: &Light, l: &Layout, frame: &mut Frame) {
@@ -524,6 +544,7 @@ mod tests {
             bpm: 84.0,
             glow: 1,
             tunnel: false,
+            perk: false,
         }
     }
 
@@ -539,9 +560,9 @@ mod tests {
     }
 
     const GOLDEN: [u64; 3] = [
-        7_456_815_075_563_424_446,
-        7_323_022_142_631_545_503,
-        9_433_745_657_257_219_350,
+        13_395_369_709_944_811_889,
+        3_067_255_677_621_233_736,
+        3_882_506_783_335_303_749,
     ];
 
     #[test]
@@ -565,6 +586,18 @@ mod tests {
         assert_eq!(at(0), at(STEAM_STEP - 1));
         assert_ne!(at(0), at(STEAM_STEP));
         assert_ne!(at(STEAM_STEP), at(PLANT_STEP));
+    }
+
+    #[test]
+    fn the_cat_moves_to_the_sill_now_and_then() {
+        let r = Room::new(1);
+        let on = (0..80).filter(|&k| r.cat_on_sill(k * SILL_WINDOW)).count();
+        assert!((8..=40).contains(&on), "{on} of 80");
+        // The same seed, the same windows: a link shows the same cat.
+        let again = Room::new(1);
+        assert!(
+            (0..80).all(|k| r.cat_on_sill(k * SILL_WINDOW) == again.cat_on_sill(k * SILL_WINDOW))
+        );
     }
 
     #[test]

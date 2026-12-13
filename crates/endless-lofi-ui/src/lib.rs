@@ -7,6 +7,7 @@
 
 mod app;
 pub mod beach;
+pub mod companion;
 mod host;
 pub mod link;
 pub mod pixels;
