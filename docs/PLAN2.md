@@ -253,7 +253,7 @@ The bass has four sounds (round, sub and pluck synths, and the sampled Meatbass 
 - Replace or layer the synthesized beds with Freesound CC0 recordings (check each page): rain (584945 and others), vinyl crackle (637931), café (732984), fireplace, crickets, ocean at night, train interior, and one-shots (needle drop, page turn, cup). Loop with long crossfades; QOA or Vorbis outside the core; fetched after start on the web.
 - New texture kinds become controls (`Texture` grows: café, fire, night, ocean, train), each tied to a scene (U).
 - One-shots at random gaps of 8 to 30 s, 12 to 18 dB under the music's peaks.
-- Rain and vinyl crackle done (I4_PR): two Freesound CC0 recordings (833924, 637931), from their public high-quality previews, cut, filtered, looped with a baked-in crossfade by `cargo xtask assets` (`[[texture]]`) and carried in `keys.lofikit` as two-channel entries that replace `texture:rain` and `texture:crackle`, so the web fetch and the worklet's step-by-step loading take them with the instruments. The core plays each as `fx::Bed` at the level of its texture: rain replaces the synthesized rain, crackle joins the hiss. Loudness is unchanged in every mood (mean of seeds 1–3); the audits move in noise floor, flux and the 2–4 kHz octaves.
+- Rain and vinyl crackle done (#89): two Freesound CC0 recordings (833924, 637931), from their public high-quality previews, cut, filtered, looped with a baked-in crossfade by `cargo xtask assets` (`[[texture]]`) and carried in `keys.lofikit` as two-channel entries that replace `texture:rain` and `texture:crackle`, so the web fetch and the worklet's step-by-step loading take them with the instruments. The core plays each as `fx::Bed` at the level of its texture: rain replaces the synthesized rain, crackle joins the hiss. Loudness is unchanged in every mood (mean of seeds 1–3); the audits move in noise floor, flux and the 2–4 kHz octaves.
 
 ### L. Learned, offline
 
@@ -331,7 +331,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 15c | B1 a better bass sound | yes | 14 | Synth models first; recorded basses after I3 | done (#66, #70); pluck bass retired (#86) |
 | 16 | C4 harmony colour, C6 layers and chops | yes | 7 | Colour and events | done (#71, #72) |
 | 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR | QOA done (#68); Rhodes (#73); jazz guitar (#74); kalimba skipped (eight tines, C♯5 at the top); two kits (#75); rare lead, a tenor sax (#76); percussion (#79); snaps and claps still to find |
-| 18 | I4 recorded textures | yes | 17 | With the scenes that show them | rain and vinyl crackle (I4_PR); new kinds (café, fire, night, ocean, train) next |
+| 18 | I4 recorded textures | yes | 17 | With the scenes that show them | rain and vinyl crackle (#89); new kinds (café, fire, night, ocean, train) next |
 | 19 | V2 session shape | yes | 6 | Hours, not tracks | |
 | 20 | L1 sound-matched presets | yes | 14 | Variety inside each voice | |
 | 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B | |
