@@ -114,7 +114,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 **The screen:**
 - [x] U0 a new icon: a loop of tape as an infinity sign (`tools/icon.py`), with maskable, monochrome and favicon versions
 - [x] U1 a scene renderer: an indexed framebuffer in Rust on one canvas, 10 to 12 frames per second, palette cycling (#77: `pixels.rs` and the first scene on it, the view out of the window, behind `?pixels` until it is measured on a phone; the SVG room stays the default)
-- [x] U2 the room, alive: window parallax, sky by the clock, the texture sliders made visible (U2_PR: `room.rs`, still behind `?pixels` until it is tried on a phone)
+- [x] U2 the room, alive: window parallax, sky by the clock, the texture sliders made visible (#80: `room.rs`, still behind `?pixels` until it is tried on a phone)
 - [x] U3 zen mode and keyboard shortcuts (#78: Z or the drawer's zen chip fades the controls after 8 s without input while the music plays; R/H/T toggle the textures, F full screen with a wake lock; S waits for a second scene, the pixel clock for a font)
 - [ ] U4–U6 scenes: night train, beach at night, rooftop at dusk; a scene picker
 - [ ] U7 a companion, rare events, the now-playing line as a cassette label
