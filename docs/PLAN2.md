@@ -277,7 +277,7 @@ None of these change the sound. Follow the web workflow in AGENTS.md (try it in 
 - Present with one `<canvas>` and `putImageData`, scaled by a whole number of device pixels with `image-rendering: pixelated`. Tick at 10 to 12 frames per second from a time-accumulating `requestAnimationFrame`; draw only when something changed; stop when hidden, paused or under `prefers-reduced-motion` (one still frame, palette changes only).
 - Layers are generated once per seed into strips; a frame is whole-pixel offset copies plus palette cycling. Mood and time of day are palettes, not redraws.
 - Measure the cost on a mid-range phone before building more on it; the SVG room stays as the fallback until then.
-- Done (U1_PR): `crates/endless-lofi-ui/src/pixels.rs` (frames, palettes with cycling, strips blitted with wrap, a 12 fps ticker that rests between ticks) and `view.rs` (the view out of the window: hills, skyline and roofs drifting a pixel every 4, 2 and 1 s, windows twinkling by palette, the mood as the palette alone; golden hashes in the tests). The frame takes the shape of its area: 320 × 180 on a 16:9 screen, 180 pixels on its short side otherwise (180 × 232 above the panel on a phone held upright), at most 400 on its long side. It is drawn at `?pixels` only. In headless Chromium at a phone's size, the main thread spent 22 ms a second on the pixel scene against 63–134 ms on the SVG room with its CSS animations; with the CPU slowed 4×, 88 against 168–230. A real mid-range phone is still to measure.
+- Done (#77): `crates/endless-lofi-ui/src/pixels.rs` (frames, palettes with cycling, strips blitted with wrap, a 12 fps ticker that rests between ticks) and `view.rs` (the view out of the window: hills, skyline and roofs drifting a pixel every 4, 2 and 1 s, windows twinkling by palette, the mood as the palette alone; golden hashes in the tests). The frame takes the shape of its area: 320 × 180 on a 16:9 screen, 180 pixels on its short side otherwise (180 × 232 above the panel on a phone held upright), at most 400 on its long side. It is drawn at `?pixels` only. In headless Chromium at a phone's size, the main thread spent 22 ms a second on the pixel scene against 63–134 ms on the SVG room with its CSS animations; with the CPU slowed 4×, 88 against 168–230. A real mid-range phone is still to measure.
 
 **U2. The room, alive.** The first scene on the new renderer.
 - The window gets depth: three seeded parallax layers (far hills or skyline, mid buildings with lit windows, near roofs) that drift slowly; the sky follows the real clock (dawn, day, dusk, night) and the mood's palette; a moon phase from the date.
@@ -325,7 +325,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 19 | V2 session shape | yes | 6 | Hours, not tracks | |
 | 20 | L1 sound-matched presets | yes | 14 | Variety inside each voice | |
 | 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B | |
-| a | U1 renderer | no | | Start any time | done (U1_PR; behind `?pixels` until measured on a phone) |
+| a | U1 renderer | no | | Start any time | done (#77; behind `?pixels` until measured on a phone) |
 | b | U2 the room, alive | no | a | | |
 | c | U3 zen mode and keys | no | | Independent of the renderer | |
 | d | U4–U6 scenes, scene picker | no | a | One scene per PR | |
