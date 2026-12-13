@@ -19,7 +19,7 @@ use crate::link::{Link, MAX_TEXTURE, TEXTURE_KEYS};
 use crate::scene::Scene;
 use crate::status::{clock, Status};
 use crate::tapes;
-use crate::view::{PixelScene, SceneKind};
+use crate::view::{PixelScene, SceneKind, ScenePicker};
 
 /// The platform, as the root component's prop. Equal when it is the same
 /// host.
@@ -78,6 +78,8 @@ enum Action {
     TextureKey(usize),
     /// The next scene (S): follow the mood, then each scene in turn.
     Scene,
+    /// A scene from the picker, or `None` to follow the mood.
+    PickScene(Option<SceneKind>),
     /// Keep what plays as a tape on the shelf.
     KeepTape,
     /// Play a tape from the shelf, or take it off.
@@ -229,6 +231,7 @@ impl Ui {
                 };
                 self.scene.set(next);
             }
+            Action::PickScene(k) => self.scene.set(k),
             Action::TextureKey(i) => {
                 let mood_level = self.status.peek().as_ref().map_or(0.0, |s| s.textures[i]);
                 let level = if self.texture_level(i) > 0.01 {
@@ -753,17 +756,14 @@ pub fn App(host: HostRef) -> Element {
                             onkeydown: own_click_keys,
                             "full screen"
                         }
-                        if pixel_scene {
-                            button {
-                                class: "chip small",
-                                title: "The picture: follow the mood, or one scene (S)",
-                                onclick: move |_| ui.act(Action::Scene),
-                                onkeydown: own_click_keys,
-                                {match scene() {
-                                    None => "scene: auto".to_string(),
-                                    Some(k) => format!("scene: {}", k.name()),
-                                }}
-                            }
+                    }
+                    if pixel_scene {
+                        ScenePicker {
+                            host: ui.host.peek().clone(),
+                            seed,
+                            mood,
+                            scene,
+                            pick: move |k: Option<SceneKind>| ui.act(Action::PickScene(k)),
                         }
                     }
                     p { class: "keys dim",

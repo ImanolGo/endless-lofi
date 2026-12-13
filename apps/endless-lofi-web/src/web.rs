@@ -324,29 +324,10 @@ pub fn screen(id: &str) -> (f64, f64) {
 /// canvas to cover its parent by a whole number of device pixels per scene
 /// pixel (CSS keeps it at the bottom, centred, and crops the rest).
 pub fn present(id: &str, rgba: &[u8], w: u32, h: u32) {
+    let Some(canvas) = paint(id, rgba, w, h) else {
+        return;
+    };
     let Some(win) = window() else { return };
-    let Some(el) = win.document().and_then(|d| d.get_element_by_id(id)) else {
-        return;
-    };
-    let Ok(canvas) = el.dyn_into::<web_sys::HtmlCanvasElement>() else {
-        return;
-    };
-    let Ok(Some(ctx)) = canvas.get_context("2d") else {
-        return;
-    };
-    let Ok(ctx) = ctx.dyn_into::<web_sys::CanvasRenderingContext2d>() else {
-        return;
-    };
-    let Ok(img) =
-        web_sys::ImageData::new_with_u8_clamped_array_and_sh(wasm_bindgen::Clamped(rgba), w, h)
-    else {
-        return;
-    };
-    if canvas.width() != w || canvas.height() != h {
-        canvas.set_width(w);
-        canvas.set_height(h);
-    }
-    let _ = ctx.put_image_data(&img, 0.0, 0.0);
     let dpr = win.device_pixel_ratio().max(1.0);
     let (vw, vh) = screen(id);
     // Device pixels per scene pixel: enough to cover both ways.
@@ -359,6 +340,28 @@ pub fn present(id: &str, rgba: &[u8], w: u32, h: u32) {
         let _ = style.set_property("width", &format!("{}px", css.0));
         let _ = style.set_property("height", &format!("{}px", css.1));
     }
+}
+
+/// Put an RGBA frame on the canvas with id `id`, resizing its backing
+/// store to the frame; its size on screen is left to the page.
+pub fn paint(id: &str, rgba: &[u8], w: u32, h: u32) -> Option<web_sys::HtmlCanvasElement> {
+    let win = window()?;
+    let el = win.document()?.get_element_by_id(id)?;
+    let canvas = el.dyn_into::<web_sys::HtmlCanvasElement>().ok()?;
+    let ctx = canvas
+        .get_context("2d")
+        .ok()??
+        .dyn_into::<web_sys::CanvasRenderingContext2d>()
+        .ok()?;
+    let img =
+        web_sys::ImageData::new_with_u8_clamped_array_and_sh(wasm_bindgen::Clamped(rgba), w, h)
+            .ok()?;
+    if canvas.width() != w || canvas.height() != h {
+        canvas.set_width(w);
+        canvas.set_height(h);
+    }
+    let _ = ctx.put_image_data(&img, 0.0, 0.0);
+    Some(canvas)
 }
 
 thread_local! {

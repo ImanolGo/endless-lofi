@@ -95,6 +95,9 @@ pub trait Host {
     /// Show a `w` × `h` RGBA frame of the pixel scene on the canvas with
     /// id `canvas`, scaled by whole device pixels to cover the backdrop.
     fn present(&self, _canvas: &str, _rgba: &[u8], _w: u32, _h: u32) {}
+    /// Put a `w` × `h` RGBA frame on the canvas with id `canvas` as it is,
+    /// its size on screen left to the page (the scene picker's thumbnails).
+    fn paint(&self, _canvas: &str, _rgba: &[u8], _w: u32, _h: u32) {}
     /// The size in CSS pixels of the area the canvas with id `canvas`
     /// covers (its parent), for the frame's shape.
     fn screen(&self, _canvas: &str) -> (f64, f64) {
