@@ -334,8 +334,8 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 19 | V2 session shape | yes | 6 | Hours, not tracks | |
 | 20 | L1 sound-matched presets | yes | 14 | Variety inside each voice | |
 | 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B | |
-| a | U1 renderer | no | | Start any time | done (#77; the default since PIXELS_PR, `?svg` for the SVG room) |
-| b | U2 the room, alive | no | a | | done (#80; the default since PIXELS_PR) |
+| a | U1 renderer | no | | Start any time | done (#77; the default since #88, `?svg` for the SVG room) |
+| b | U2 the room, alive | no | a | | done (#80; the default since #88) |
 | c | U3 zen mode and keys | no | | Independent of the renderer | done (#78; S in #87; the clock to come) |
 | d | U4–U6 scenes, scene picker | no | a | One scene per PR | night train (#87), beach (#82), rooftop (#83); picker thumbnails to come |
 | e | U7 companion, events, cassette label | no | b | | done: companion and events (#84), cassette label and tapes (#85) |
