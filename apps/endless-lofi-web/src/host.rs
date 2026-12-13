@@ -66,9 +66,18 @@ impl Host for WebHost {
         web::set_hash(fragment)
     }
 
-    fn share(&self, fragment: &str) -> Later<&'static str> {
+    fn share(&self, fragment: &str, title: &str) -> Later<&'static str> {
         let url = web::share_url(fragment);
-        Box::pin(async move { web::share(&url, "endless-lofi").await })
+        let title = title.to_string();
+        Box::pin(async move { web::share(&url, &title).await })
+    }
+
+    fn tapes(&self) -> Option<String> {
+        web::stored(web::TAPES_KEY)
+    }
+
+    fn save_tapes(&self, tapes: &str) {
+        web::store(web::TAPES_KEY, tapes)
     }
 
     fn sleep_ms(&self, ms: u32) -> Later<()> {

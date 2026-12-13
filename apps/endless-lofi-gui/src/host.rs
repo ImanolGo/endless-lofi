@@ -112,7 +112,21 @@ impl Host for DesktopHost {
         }
     }
 
-    fn share(&self, fragment: &str) -> Later<&'static str> {
+    fn tapes(&self) -> Option<String> {
+        let f = tapes_file()?;
+        Some(std::fs::read_to_string(f).unwrap_or_default())
+    }
+
+    fn save_tapes(&self, tapes: &str) {
+        if let Some(f) = tapes_file() {
+            if let Some(dir) = f.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            let _ = std::fs::write(f, tapes);
+        }
+    }
+
+    fn share(&self, fragment: &str, _title: &str) -> Later<&'static str> {
         let url = format!("{WEB_APP}{fragment}");
         let mut clipboard = self.clipboard.borrow_mut();
         if clipboard.is_none() {
@@ -187,6 +201,11 @@ impl Host for DesktopHost {
 }
 
 /// `endless-lofi/link` in the platform's settings folder.
+/// The tapes on the shelf, next to the settings.
+fn tapes_file() -> Option<PathBuf> {
+    Some(settings_file()?.with_file_name("tapes"))
+}
+
 fn settings_file() -> Option<PathBuf> {
     let home = || std::env::var_os("HOME").map(PathBuf::from);
     let dir = if cfg!(windows) {

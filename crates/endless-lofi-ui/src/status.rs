@@ -58,6 +58,26 @@ impl Status {
         format!("{} · {}", self.details(), self.section)
     }
 
+    /// The cassette label's line, which is also what a share says: key,
+    /// tempo and seed.
+    pub fn label(&self) -> String {
+        format!("{} · {:.0} bpm · seed {}", self.key, self.bpm, self.seed)
+    }
+
+    /// What is on the tape: the instruments, the drums and the section.
+    pub fn contents(&self) -> String {
+        let i = &self.instruments;
+        let drums = if self.drums == "none" {
+            String::new()
+        } else {
+            format!(" · {} drums", self.kit)
+        };
+        format!(
+            "{}, {}, {}{drums} · {}",
+            i.keys, i.lead, i.bass, self.section
+        )
+    }
+
     /// What stays the same for the whole track: key, tempo, instruments,
     /// and the drum kit when the mood has drums.
     pub fn details(&self) -> String {
@@ -107,6 +127,17 @@ mod tests {
         assert_eq!(st.sleep, None);
         assert!(
             st.now_playing().contains(" drums · "),
+            "{}",
+            st.now_playing()
+        );
+        // The cassette label: key, tempo and seed; then what is on it.
+        assert_eq!(
+            st.label(),
+            format!("{} · {:.0} bpm · seed 42", st.key, st.bpm)
+        );
+        assert!(st.contents().ends_with(&format!(" · {}", st.section)));
+        assert!(
+            st.now_playing().ends_with(&st.contents()),
             "{}",
             st.now_playing()
         );

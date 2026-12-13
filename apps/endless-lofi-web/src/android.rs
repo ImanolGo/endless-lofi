@@ -116,7 +116,15 @@ impl Host for AndroidHost {
         }
     }
 
-    fn share(&self, fragment: &str) -> Later<&'static str> {
+    fn tapes(&self) -> Option<String> {
+        web::stored(web::TAPES_KEY)
+    }
+
+    fn save_tapes(&self, tapes: &str) {
+        web::store(web::TAPES_KEY, tapes)
+    }
+
+    fn share(&self, fragment: &str, _title: &str) -> Later<&'static str> {
         bridge_share(&format!("{WEB_APP}{fragment}"));
         Box::pin(async { "" })
     }
