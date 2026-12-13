@@ -388,3 +388,32 @@ pub fn toggle_full_screen() {
         }
     }
 }
+
+/// The local time in hours and the days since 1970 (UTC).
+pub fn local_time() -> (f32, f64) {
+    let d = js_sys::Date::new_0();
+    let hour = d.get_hours() as f32 + d.get_minutes() as f32 / 60.0;
+    (hour, d.get_time() / 86_400_000.0)
+}
+
+/// The CSS size the canvas was last shown at (`present`).
+pub fn canvas_size(_id: &str) -> (f64, f64) {
+    CANVAS_CSS.with(|c| c.get())
+}
+
+/// Open the `<details>` holding the element with id `id`, if any, and
+/// focus the element.
+pub fn reveal(id: &str) {
+    let Some(el) = window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(id))
+    else {
+        return;
+    };
+    if let Ok(Some(details)) = el.closest("details") {
+        let _ = details.set_attribute("open", "");
+    }
+    if let Ok(el) = el.dyn_into::<web_sys::HtmlElement>() {
+        let _ = el.focus();
+    }
+}

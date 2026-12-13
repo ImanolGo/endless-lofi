@@ -465,6 +465,14 @@ pub fn App(host: HostRef) -> Element {
         None => st.as_ref().map_or(0.0, |s| s.textures[0]),
     };
     let rms = st.as_ref().map_or(0.0, |s| s.rms);
+    let bpm = st.as_ref().map_or(80.0, |s| s.bpm);
+    // What the textures play at (the user's, or the mood's), for the scene.
+    let textures: [f32; 3] = std::array::from_fn(|i| {
+        link_now.textures[i]
+            .or_else(|| st.as_ref().map(|s| s.textures[i]))
+            .unwrap_or(0.0)
+            .min(1.0)
+    });
     let pixel_scene = ui.host().pixel_scene();
     let line = match (&phase(), &st) {
         (Phase::Failed(msg), _) => msg.clone(),
@@ -492,7 +500,21 @@ pub fn App(host: HostRef) -> Element {
             },
             div { class: if pixel_scene { "backdrop pixel" } else { "backdrop" },
                 if pixel_scene {
-                    PixelScene { host: ui.host.peek().clone(), seed, mood, moving: is_playing }
+                    PixelScene {
+                        host: ui.host.peek().clone(),
+                        seed,
+                        mood,
+                        moving: is_playing,
+                        bpm,
+                        rms,
+                        textures,
+                        // A tap on the window, the deck or the lamp opens its
+                        // texture's slider.
+                        on_tap: move |i: usize| {
+                            ui.wake();
+                            ui.host().reveal(&format!("tex-{}", TEXTURE_KEYS[i]));
+                        },
+                    }
                 } else {
                     Scene { seed, rms, rain, playing: is_playing }
                 }

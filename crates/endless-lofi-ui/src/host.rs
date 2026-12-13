@@ -110,4 +110,17 @@ pub trait Host {
     /// Enter full screen, keeping the screen awake while in it, or leave
     /// it. Where there is none, nothing.
     fn full_screen(&self) {}
+    /// The local time in hours (0..24) and the days since 1970 (UTC), for
+    /// the scene's sky and moon; `None` where there is no clock to ask.
+    fn local_time(&self) -> Option<(f32, f64)> {
+        None
+    }
+    /// The size in CSS pixels the canvas with id `canvas` is shown at, to
+    /// map a tap on it to scene pixels; (0, 0) if unknown.
+    fn canvas_size(&self, _canvas: &str) -> (f64, f64) {
+        (0.0, 0.0)
+    }
+    /// Show the control with id `id` (opening the drawer it is in) and
+    /// focus it.
+    fn reveal(&self, _id: &str) {}
 }
