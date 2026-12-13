@@ -76,6 +76,7 @@ impl Mood {
                 sampled_keys: 0.75,
                 sampled_bass: 0.6,
                 sampled_lead: 0.2,
+                percussion: 0.25,
                 resample: 0.35,
                 groove: HIP_HOP | SOUL,
                 hat_density: 0.8,
@@ -173,6 +174,7 @@ impl Mood {
                 sampled_keys: 0.75,
                 sampled_bass: 0.5,
                 sampled_lead: 0.25,
+                percussion: 0.3,
                 resample: 0.3,
                 groove: HIP_HOP | SOUL,
                 hat_density: 0.9,
@@ -264,6 +266,7 @@ impl Mood {
                 sampled_keys: 0.6,
                 sampled_bass: 0.4,
                 sampled_lead: 0.2,
+                percussion: 0.35,
                 resample: 0.2,
                 groove: HIP_HOP | SOUL | FUNK,
                 hat_density: 1.0,
@@ -348,6 +351,7 @@ impl Mood {
                 sampled_keys: 0.8,
                 sampled_bass: 0.7,
                 sampled_lead: 0.35,
+                percussion: 0.3,
                 resample: 0.45,
                 groove: HIP_HOP | SOUL,
                 hat_density: 0.55,
@@ -422,6 +426,7 @@ impl Mood {
                 sampled_keys: 0.8,
                 sampled_bass: 0.0,
                 sampled_lead: 0.0,
+                percussion: 0.0,
                 resample: 0.5,
                 groove: 0,
                 hat_density: 0.0,
@@ -512,6 +517,10 @@ pub struct MoodParams {
     /// that about one track in twelve plays it (the flute is picked on 22%
     /// to 43% of tracks, by mood); `the_rare_lead_is_rare` checks it.
     pub sampled_lead: f32,
+    /// Share of tracks with a hand-percussion part over the groove
+    /// (`drums::PERCUSSION`, PLAN2 I3): a tambourine, congas or both,
+    /// from the drums' entry or only in the B sections.
+    pub percussion: f32,
     /// Share of tracks whose sampled keys part is "resampled": each note
     /// plays the recording from 2 to 5 semitones higher, slowed down to
     /// its pitch, as when producers pitch a bounced keys part down. Darker,

@@ -101,6 +101,10 @@ impl Feel {
             // Ghost notes on odd 16ths swing with the hats.
             Lane::Snare | Lane::Rim => (swing(self.hat_swing), self.snare_ms + push),
             Lane::Hat | Lane::OpenHat | Lane::Shaker => (swing(self.hat_swing), self.hat_ms + push),
+            // Hand percussion swings with the hats.
+            Lane::Tambourine | Lane::Conga | Lane::Tumba => {
+                (swing(self.hat_swing), self.hat_ms + push)
+            }
         }
     }
 
@@ -118,11 +122,13 @@ impl Feel {
         match lane {
             Lane::Kick => beat_one,
             Lane::Snare | Lane::Rim => 1.0,
-            Lane::Hat | Lane::OpenHat | Lane::Shaker => match step % 4 {
+            Lane::Hat | Lane::OpenHat | Lane::Shaker | Lane::Tambourine => match step % 4 {
                 0 => beat_one,
                 2 => self.offbeat,
                 _ => self.offbeat * 0.7,
             },
+            // Hand drums keep their pattern's accents and ghosts.
+            Lane::Conga | Lane::Tumba => 1.0,
         }
     }
 }
@@ -136,10 +142,27 @@ pub enum Lane {
     Hat = 3,
     OpenHat = 4,
     Shaker = 5,
+    /// Hand percussion (PLAN2 I3): played from `PERCUSSION`, not from the
+    /// kit's grooves. The conga is the high drum, the tumba the low one.
+    Tambourine = 6,
+    Conga = 7,
+    Tumba = 8,
 }
 
 impl Lane {
-    pub const ALL: [Lane; 6] = [
+    pub const ALL: [Lane; 9] = [
+        Lane::Kick,
+        Lane::Snare,
+        Lane::Rim,
+        Lane::Hat,
+        Lane::OpenHat,
+        Lane::Shaker,
+        Lane::Tambourine,
+        Lane::Conga,
+        Lane::Tumba,
+    ];
+    /// The lanes of a kit's grooves (`Pattern::lanes`).
+    pub const KIT: [Lane; 6] = [
         Lane::Kick,
         Lane::Snare,
         Lane::Rim,
@@ -147,13 +170,15 @@ impl Lane {
         Lane::OpenHat,
         Lane::Shaker,
     ];
+    /// The lanes of a percussion part (`Percussion::lanes`).
+    pub const PERC: [Lane; 3] = [Lane::Tambourine, Lane::Conga, Lane::Tumba];
 }
 
 pub struct Pattern {
     pub name: &'static str,
     /// Moods that may use it, as `theory::FOCUS | ...`.
     pub moods: u8,
-    /// One string per `Lane`, in `Lane::ALL` order; "" for an unused lane.
+    /// One string per `Lane::KIT` lane, in order; "" for an unused lane.
     pub lanes: [&'static str; 6],
 }
 
@@ -365,6 +390,58 @@ pub const PATTERNS: &[Pattern] = &[
     ),
 ];
 
+/// A hand-percussion part, played over the groove on some tracks (PLAN2
+/// I3), in the same notation.
+pub struct Percussion {
+    pub name: &'static str,
+    pub moods: u8,
+    /// One string per `Lane::PERC` lane (tambourine, conga, tumba), in
+    /// order; "" for an unused lane. No chance hits: every pass plays the
+    /// same part, and the part takes nothing from the random streams.
+    pub lanes: [&'static str; 3],
+}
+
+const fn perc(name: &'static str, moods: u8, lanes: [&'static str; 3]) -> Percussion {
+    Percussion { name, moods, lanes }
+}
+
+/// Lanes: tambourine, conga, tumba. Sparse on purpose: a layer the ear
+/// finds a few bars in, never a second drummer.
+pub const PERCUSSION: &[Percussion] = &[
+    perc(
+        "tambourine backbeat",
+        F | W | E,
+        ["....x.......x...", "", ""],
+    ),
+    perc("tambourine offbeats", W | E, ["..o...o...o...o.", "", ""]),
+    perc("tambourine shuffle", W | E, ["..o.x.o...o.x.o.", "", ""]),
+    perc("tumbao", F | W | R, ["", "g...x...g...x.x.", ""]),
+    perc(
+        "conga and tumba",
+        F | W | R | E,
+        ["", "......x.........", "..........o.x..."],
+    ),
+    perc(
+        "hand drums, sparse",
+        F | R,
+        [
+            "",
+            "................x..o............",
+            "x.....................o.........",
+        ],
+    ),
+    perc(
+        "congas, busy",
+        W | E,
+        ["", "..x...x.g.x...x.", "x..........x...."],
+    ),
+    perc(
+        "tambourine and congas",
+        W | E,
+        ["....x.......x...", "......x.......x.", "x.........o....."],
+    ),
+];
+
 /// Snare fills for the second half of a section's last bar (steps 8–15).
 pub const FILLS: &[&str] = &[
     "........x..gx.x.",
@@ -391,6 +468,14 @@ mod tests {
             let backbeat = [Lane::Snare, Lane::Rim, Lane::Hat, Lane::Shaker];
             assert!(backbeat.iter().any(|&l| !p.lanes[l as usize].is_empty()));
         }
+        for p in PERCUSSION {
+            assert!(p.lanes.iter().any(|l| !l.is_empty()), "{}", p.name);
+            for lane in p.lanes {
+                assert!(matches!(lane.len(), 0 | 16 | 32), "{}: {lane}", p.name);
+                // No chance hits (see `Percussion::lanes`).
+                assert!(lane.bytes().all(|b| b"Xxog.".contains(&b)), "{}", p.name);
+            }
+        }
         for f in FILLS {
             assert_eq!(f.len(), 16);
             assert!(f[..8].bytes().all(|b| b == b'.'), "fills start mid-bar");
@@ -403,8 +488,13 @@ mod tests {
             let n = PATTERNS.iter().filter(|p| p.moods & bit != 0).count();
             assert!(n >= 5, "mood {bit}: {n}");
         }
-        // Sleep has no drums.
+        // Sleep has no drums, nor percussion.
         assert!(PATTERNS.iter().all(|p| p.moods & SLEEP == 0));
+        assert!(PERCUSSION.iter().all(|p| p.moods & SLEEP == 0));
+        for bit in [FOCUS, WORK, ENERGIZE, RELAX] {
+            let n = PERCUSSION.iter().filter(|p| p.moods & bit != 0).count();
+            assert!(n >= 3, "mood {bit}: {n} percussion parts");
+        }
         assert!(PATTERNS.len() >= 10);
     }
 
