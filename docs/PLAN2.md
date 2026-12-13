@@ -294,6 +294,7 @@ None of these change the sound. Follow the web workflow in AGENTS.md (try it in 
 - **Beach at night** (relax, sleep): stars and moon, horizon, palette-cycled wave bands, sand, palm silhouettes; foam that glows on kicks; fireflies; a far boat light; a rare shooting star.
 - **Rooftop at dusk** (work, energize): gradient sky, far skyline, water tank and antennas, a radio on the parapet; windows that light up as the session ages; a blinking aircraft light.
 - Then, as wanted: rainy café window, mountain cabin with a fire and aurora, greenhouse, space-station window.
+- Night train done (U4_PR): `train.rs`, a window seat with a curtain, a table and a cup. Stars and the moon by the clock, far hills, villages with lit windows, the near ground and a telegraph pole pass at speeds from the tempo (the pole once a bar); a tunnel for two and a half seconds on a section change, its lamps rushing past; rain runs diagonally. It shares the room's palette. `SceneKind::for_mood` picks it for focus and sleep and the room for the others; S (or the drawer's scene chip, shown with the pixel scene) cycles follow-the-mood, room, night train. A tap on the window opens the rain slider, on the table the room tone's.
 - A scene picker (thumbnails drawn by the same renderer) with "follow the mood" as the default. Scenes and the new textures of I4 go together: the café scene with the café bed, the cabin with the fire.
 
 **U7. Company and small surprises.** No person at a desk: that picture belongs to someone else. A small companion that appears in every scene in a different pose (a cat, or a little tape-headed robot) with two or three loops and a reaction on section changes. Rare events (a far window lighting, a shooting star, the cat moving to the sill), seeded so a link shows them again. The now-playing line as a cassette label (key, tempo, seed), which is also the share card; saved seeds as tapes on a shelf.
@@ -329,8 +330,8 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B | |
 | a | U1 renderer | no | | Start any time | done (#77; behind `?pixels` until measured on a phone) |
 | b | U2 the room, alive | no | a | | done (#80; behind `?pixels`) |
-| c | U3 zen mode and keys | no | | Independent of the renderer | done (#78; S and the clock to come) |
-| d | U4–U6 scenes, scene picker | no | a | One scene per PR | |
+| c | U3 zen mode and keys | no | | Independent of the renderer | done (#78; S in U4_PR; the clock to come) |
+| d | U4–U6 scenes, scene picker | no | a | One scene per PR | night train (U4_PR); beach and rooftop next |
 | e | U7 companion, events, cassette label | no | b | | |
 
 After steps 2 to 9 the owner should hear the difference this round is about. If the first listening pass after step 5 says the music is now pleasant but samey, do 6 to 8 before anything else; if it says it still sounds synthetic, bring 14 and 17 forward.

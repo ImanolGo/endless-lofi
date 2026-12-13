@@ -14,7 +14,8 @@ use endless_lofi_core::Mood;
 
 use crate::app::HostRef;
 use crate::pixels::{Frame, Lcg, Palette, Rgb, Strip, Ticker, COLOURS, FPS, W};
-use crate::room::{self, moon_phase, Layout, Light, Room};
+use crate::room::{self, moon_phase, Light, Room};
+use crate::train::{self, Train};
 
 /// The canvas's element id.
 const CANVAS: &str = "pixel-scene";
@@ -24,6 +25,67 @@ const STILL_MS: u32 = 250;
 /// little under a tick, so the page wakes about twice a tick rather than
 /// on every display refresh.
 const REST_MS: u32 = (1000.0 / FPS) as u32 - 25;
+
+/// The scenes on the pixel renderer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SceneKind {
+    Room,
+    Train,
+}
+
+impl SceneKind {
+    pub const ALL: [SceneKind; 2] = [SceneKind::Room, SceneKind::Train];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            SceneKind::Room => "room",
+            SceneKind::Train => "night train",
+        }
+    }
+
+    /// The scene a mood shows when the listener hasn't picked one: the
+    /// night train for focus and sleep, the room for the others.
+    pub fn for_mood(mood: Mood) -> SceneKind {
+        match mood {
+            Mood::Focus | Mood::Sleep => SceneKind::Train,
+            _ => SceneKind::Room,
+        }
+    }
+
+    /// What a tap at frame pixel (`x`, `y`) of a `w` × `h` frame opens.
+    pub fn hit(self, w: usize, h: usize, x: i32, y: i32) -> Option<usize> {
+        match self {
+            SceneKind::Room => room::Layout::new(w, h).hit(x, y),
+            SceneKind::Train => train::Layout::new(w, h).hit(x, y),
+        }
+    }
+}
+
+/// One seed's scenes, each made when first shown.
+struct Scenes {
+    seed: u64,
+    room: Option<Room>,
+    train: Option<Train>,
+}
+
+impl Scenes {
+    fn draw(&mut self, kind: SceneKind, tick: u64, mood: Mood, light: &Light, frame: &mut Frame) {
+        let seed = self.seed;
+        match kind {
+            SceneKind::Room => self
+                .room
+                .get_or_insert_with(|| Room::new(seed))
+                .draw(tick, mood, light, frame),
+            SceneKind::Train => self
+                .train
+                .get_or_insert_with(|| Train::new(seed))
+                .draw(tick, mood, light, frame),
+        }
+    }
+}
+
+/// Ticks a tunnel lasts after a section change.
+const TUNNEL_TICKS: u64 = 30;
 
 /// The pixel scene on its canvas: the room (`room.rs`) around the view.
 /// A tap on the window, the tape deck or the lamp calls `on_tap` with the
@@ -37,6 +99,9 @@ pub fn PixelScene(
     bpm: ReadSignal<f32>,
     rms: ReadSignal<f32>,
     textures: ReadSignal<[f32; 3]>,
+    section: ReadSignal<String>,
+    /// The listener's pick, or `None` to follow the mood.
+    scene: ReadSignal<Option<SceneKind>>,
     on_tap: EventHandler<usize>,
 ) -> Element {
     let mut size = use_hook(|| CopyValue::new((W, crate::pixels::H)));
@@ -47,7 +112,10 @@ pub fn PixelScene(
             let still = host.reduced_motion();
             let (mut ticker, mut rgba) = (Ticker::default(), Vec::new());
             let mut frame = Frame::default();
-            let mut room: Option<(u64, Room)> = None;
+            let mut scenes: Option<Scenes> = None;
+            // The section seen last, and the tick its tunnel ends.
+            let mut last_section = String::new();
+            let mut tunnel_end = 0;
             let mut shown = None;
             let mut clock = (f64::NEG_INFINITY, None, 4);
             loop {
@@ -63,12 +131,21 @@ pub fn PixelScene(
                     let t = host.local_time();
                     clock = (now, t.map(|t| t.0), t.map_or(4, |t| moon_phase(t.1)));
                 }
+                let sec = section();
+                if sec != last_section {
+                    if !last_section.is_empty() {
+                        tunnel_end = ticker.tick + TUNNEL_TICKS;
+                    }
+                    last_section = sec;
+                }
+                let kind = scene().unwrap_or_else(|| SceneKind::for_mood(mood()));
                 let light = Light {
                     hour: clock.1,
                     moon: clock.2,
                     textures: textures(),
                     bpm: bpm(),
                     glow: if moving() { Light::glow_for(rms()) } else { 0 },
+                    tunnel: kind == SceneKind::Train && ticker.tick < tunnel_end,
                 };
                 let (s, m, t) = (seed(), mood(), ticker.tick);
                 let (sw, sh) = host.screen(CANVAS);
@@ -78,8 +155,12 @@ pub fn PixelScene(
                     size.set((frame.w, frame.h));
                     shown = None;
                 }
-                if room.as_ref().map(|r| r.0) != Some(s) {
-                    room = Some((s, Room::new(s)));
+                if scenes.as_ref().map(|r| r.seed) != Some(s) {
+                    scenes = Some(Scenes {
+                        seed: s,
+                        room: None,
+                        train: None,
+                    });
                 }
                 // Levels in 20 steps and the hour in minutes, so a frame is
                 // drawn only when something shows a change.
@@ -91,10 +172,12 @@ pub fn PixelScene(
                     light.glow,
                     light.hour.map(|h| (h * 60.0) as u32),
                     light.moon,
+                    kind,
+                    light.tunnel,
                 );
                 if shown != Some(key) {
-                    if let Some((_, r)) = &mut room {
-                        r.draw(t, m, &light, &mut frame);
+                    if let Some(sc) = &mut scenes {
+                        sc.draw(kind, t, m, &light, &mut frame);
                     }
                     frame.rgba(&room::palette(m, t, &light), &mut rgba);
                     host.present(CANVAS, &rgba, frame.w as u32, frame.h as u32);
@@ -118,7 +201,8 @@ pub fn PixelScene(
                 let p = e.element_coordinates();
                 let x = (p.x / cw * w as f64) as i32;
                 let y = (p.y / ch * h as f64) as i32;
-                if let Some(i) = Layout::new(w, h).hit(x, y) {
+                let kind = scene().unwrap_or_else(|| SceneKind::for_mood(mood()));
+                if let Some(i) = kind.hit(w, h, x, y) {
                     on_tap.call(i);
                 }
             },
@@ -128,15 +212,15 @@ pub fn PixelScene(
 
 /// Palette indices.
 const SKY: u8 = 1; // 1..=4, top to horizon
-const HILLS: u8 = 5;
-const MID: u8 = 6;
+pub(crate) const HILLS: u8 = 5;
+pub(crate) const MID: u8 = 6;
 const MID_EDGE: u8 = 7;
-const NEAR: u8 = 8;
-const NEAR_EDGE: u8 = 9;
-const DARK_WINDOW: u8 = 10;
+pub(crate) const NEAR: u8 = 8;
+pub(crate) const NEAR_EDGE: u8 = 9;
+pub(crate) const DARK_WINDOW: u8 = 10;
 /// Lit windows: entries `LIT..LIT + LIT_N` cycle, one of them dimmer.
-const LIT: u8 = 20;
-const LIT_N: u8 = 5;
+pub(crate) const LIT: u8 = 20;
+pub(crate) const LIT_N: u8 = 5;
 
 /// Sky bands' lower edges, in rows above the bottom of the frame (the
 /// last reaches the bottom): the layers stand on the bottom edge, so a
@@ -174,6 +258,11 @@ impl View {
 
     /// The sky's bands alone (things in the sky go between the two).
     pub fn draw_sky(&self, frame: &mut Frame) {
+        View::sky_bands(frame);
+    }
+
+    /// The sky's four bands, standing on the frame's bottom edge.
+    pub fn sky_bands(frame: &mut Frame) {
         let h = frame.h;
         let mut top = 0;
         for (i, &above) in BANDS.iter().enumerate() {
@@ -251,7 +340,7 @@ pub fn room_colours(mood: Mood) -> [Rgb; 3] {
 /// Rolling hills, two frames wide so the drift wraps seamlessly: heights
 /// every 40 pixels, joined by a smoothstep in integers (no floating point,
 /// so every platform draws the same pixels).
-fn hills(rng: &mut Lcg) -> Strip {
+pub(crate) fn hills(rng: &mut Lcg) -> Strip {
     const STEP: usize = 40;
     let mut s = Strip::new(2 * W, 110);
     let n = s.w / STEP;
