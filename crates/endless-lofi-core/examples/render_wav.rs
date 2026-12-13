@@ -5,7 +5,7 @@
 use endless_lofi_core::drums::Lane;
 use endless_lofi_core::fx::Texture;
 use endless_lofi_core::synth::Inst;
-use endless_lofi_core::{Engine, Mood, SampleBank};
+use endless_lofi_core::{Command, Engine, Mood, SampleBank};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -95,6 +95,28 @@ fn main() -> std::io::Result<()> {
     let mut w = BufWriter::new(File::create(&path)?);
     write_header(&mut w, sr, frames)?;
 
+    // ENDLESS_LOFI_AT="40:relax,80:skip,120:seed=7" changes the mood,
+    // skips or takes a new seed at those seconds, as a listener would, to
+    // hear the switches.
+    let mut events: Vec<(u32, Command)> = std::env::var("ENDLESS_LOFI_AT")
+        .unwrap_or_default()
+        .split(',')
+        .filter(|e| !e.is_empty())
+        .map(|e| {
+            let (at, what) = e.split_once(':').expect("ENDLESS_LOFI_AT: <s>:<what>");
+            let at: u32 = at.parse().expect("ENDLESS_LOFI_AT: seconds");
+            let command = match what {
+                "skip" => Command::Skip,
+                _ if what.starts_with("seed=") => {
+                    Command::SetSeed(what[5..].parse().expect("ENDLESS_LOFI_AT: seed"))
+                }
+                _ => Command::SetMood(Mood::from_name(what).expect("ENDLESS_LOFI_AT: a mood")),
+            };
+            (at * sr, command)
+        })
+        .rev()
+        .collect();
+
     let mut buf = vec![0.0f32; 1024 * 2];
     let mut written = 0;
     // Timeline for listening notes: when each track and section starts.
@@ -182,6 +204,11 @@ fn main() -> std::io::Result<()> {
         if st.drums != seen_drums {
             seen_drums = st.drums;
             eprintln!("  {at}   drums: {}", st.drums);
+        }
+        while events.last().is_some_and(|(at, _)| *at <= written) {
+            let (_, command) = events.pop().unwrap();
+            eprintln!("  {at}   >> {command:?}");
+            engine.apply(command);
         }
         let n = (frames - written).min(1024) as usize;
         engine.render(&mut buf[..n * 2]);

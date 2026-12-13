@@ -43,6 +43,12 @@ const DOUBLE_ABOVE_VEL: f32 = 0.25;
 /// the outro to `OUTRO_DB`, over the steady noise bed.
 const INTRO_DB: f32 = -8.0;
 const OUTRO_DB: f32 = -10.0;
+/// A change the listener asks for (a mood, a skip, a seed) fades the
+/// music out over `SWITCH_OUT_S` and starts the next track at once, its
+/// first notes coming up over `SWITCH_IN_S` (the old reverb tails stay
+/// under it). Tracks that end by themselves keep their outro.
+const SWITCH_OUT_S: f32 = 0.6;
+const SWITCH_IN_S: f32 = 0.2;
 /// How long a track lasts (s), rolled per track.
 const TRACK_SECONDS: (f32, f32) = (130.0, 170.0);
 const MAX_VOICES: usize = 96;
@@ -917,7 +923,8 @@ pub struct Engine {
     params: MoodParams,
     pending_mood: Option<Mood>,
     /// Requested by `Command::Skip` and `Command::SetSeed`: leave the
-    /// track at the next bar, and start over from a new seed.
+    /// track (after a quick fade, see `SWITCH_OUT_S`; before anything has
+    /// played, at the next bar), and start over from a new seed.
     skip: bool,
     pending_seed: Option<u64>,
     seed: u64,
@@ -1053,6 +1060,10 @@ pub struct Engine {
     /// fades, and where it is heading.
     fade: f32,
     fade_target: f32,
+    /// A listener's change under way: frames left of its fade-out.
+    switching: Option<f32>,
+    /// The music's gain through a switch: down to 0, then back up.
+    switch_gain: f32,
     crunch: Crunch,
     frame: u64,
     /// Every drum hit as (lane, bar, step, delay, velocity), for tests.
@@ -1233,6 +1244,8 @@ impl Engine {
             out_gain: db_to_gain(params.level_db),
             fade: db_to_gain(INTRO_DB),
             fade_target: db_to_gain(INTRO_DB),
+            switching: None,
+            switch_gain: 1.0,
             crunch: Crunch::new(),
             frame: 0,
             #[cfg(test)]
@@ -1255,12 +1268,21 @@ impl Engine {
         match command {
             Command::Play => self.playing = true,
             Command::Pause => self.playing = false,
-            Command::SetMood(m) => self.set_mood(m),
+            Command::SetMood(m) => {
+                self.set_mood(m);
+                if self.pending_mood.is_some() {
+                    self.begin_switch();
+                }
+            }
             Command::SetTexture(t, level) => self.set_texture(t, level),
-            Command::Skip => self.skip = true,
+            Command::Skip => {
+                self.skip = true;
+                self.begin_switch();
+            }
             Command::SetSeed(seed) => {
                 self.pending_seed = Some(seed);
                 self.seek = None;
+                self.begin_switch();
             }
             Command::SetTrack { seed, track } => {
                 self.pending_seed = Some(seed);
@@ -1273,6 +1295,8 @@ impl Engine {
                     self.step = 0;
                     self.samples_to_step = 0.0;
                     self.track_frames = 0;
+                } else {
+                    self.begin_switch();
                 }
             }
             Command::SleepTimer {
@@ -1293,6 +1317,36 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Start a listener's change: fade the music out, then the next track
+    /// (`switch_now`). Paused, it happens on the first frame played.
+    /// Before anything has played the change waits for the first bar, as
+    /// it always has, so a session starts with its intro.
+    fn begin_switch(&mut self) {
+        if self.frames_played == 0 || self.switching.is_some() {
+            return;
+        }
+        // Silent (paused and faded), there is nothing to fade out.
+        let out = if self.transport > 0.0 {
+            SWITCH_OUT_S * self.sr
+        } else {
+            0.0
+        };
+        self.switching = Some(out);
+    }
+
+    /// The music has faded out: drop what still rings, stop a tape stop,
+    /// and start the next track (with the new mood or seed) on its first
+    /// step.
+    fn switch_now(&mut self) {
+        self.voices.clear();
+        if self.tape_stop.is_stopping() {
+            self.tape_stop.reset();
+        }
+        self.new_track();
+        self.step = 0;
+        self.samples_to_step = 0.0;
     }
 
     /// Set a background texture's level: `Some(level)` pins it (0 = off,
@@ -3094,6 +3148,19 @@ impl Engine {
 
     /// One output frame, and the bus taps for [`render_stems`](Self::render_stems).
     fn next_frame(&mut self) -> ([f32; 2], Stems) {
+        match self.switching {
+            Some(left) if left <= 0.0 => {
+                self.switching = None;
+                self.switch_gain = 0.0;
+                self.switch_now();
+            }
+            Some(left) => {
+                self.switching = Some(left - 1.0);
+                // A squared ramp: most of the drop early.
+                self.switch_gain = (left / (SWITCH_OUT_S * self.sr)).clamp(0.0, 1.0).powi(2);
+            }
+            None => self.switch_gain = (self.switch_gain + 1.0 / (SWITCH_IN_S * self.sr)).min(1.0),
+        }
         self.samples_to_step -= 1.0;
         if self.samples_to_step <= 0.0 {
             self.on_step();
@@ -3253,7 +3320,8 @@ impl Engine {
         // The fade follows its target over about 50 ms (updates come every
         // 256 samples).
         self.fade += (self.fade_target - self.fade) / (0.05 * self.sr);
-        mix = mix.map(|x| x * MASTER * self.fade);
+        // (In this order, so a gain of 1 changes nothing.)
+        mix = mix.map(|x| x * MASTER * self.fade * self.switch_gain);
 
         // Vinyl and textures carry on through a track transition (outside
         // the fade), under a low-pass of their own at the track's ceiling
@@ -3424,6 +3492,7 @@ impl Engine {
         if self.bar >= self.track.song.bars {
             self.new_track();
         } else if (self.pending_mood.is_some() || self.skip || self.pending_seed.is_some())
+            && self.switching.is_none()
             && self.bar < self.last_bar()
         {
             // Jump to the transition bar so a mood change, skip or new seed
@@ -6636,12 +6705,50 @@ mod tests {
         let mut e = Engine::new(8_000.0, 3, Mood::Focus);
         peak(&mut e, 5.0);
         e.apply(Command::Skip);
-        // The rest of this bar and the transition bar: under 8 s at any tempo.
-        peak(&mut e, 8.0);
+        // A quick fade, then the next track from its start.
+        peak(&mut e, SWITCH_OUT_S - 0.05);
+        assert_eq!(e.status().track, 1, "not before the fade is out");
+        peak(&mut e, 0.1);
         assert_eq!(e.status().track, 2);
-        assert!(e.status().track_elapsed_s < 8.0);
+        assert!(e.status().track_elapsed_s < 0.1);
         // And it only skips once.
         peak(&mut e, 20.0);
+        assert_eq!(e.status().track, 2);
+    }
+
+    #[test]
+    fn a_mood_change_fades_out_and_starts_the_new_mood() {
+        let sr = 8_000.0;
+        let mut e = Engine::new(sr, 5, Mood::Focus);
+        // The noise beds off, to hear the music alone.
+        for t in Texture::ALL {
+            e.set_texture(t, Some(0.0));
+        }
+        peak(&mut e, 20.0);
+        let before = peak(&mut e, 1.0);
+        e.apply(Command::SetMood(Mood::Energize));
+        peak(&mut e, SWITCH_OUT_S * 0.75);
+        // The fade's last stretch: well down.
+        let tail = peak(&mut e, SWITCH_OUT_S * 0.2);
+        assert!(tail < before * 0.25, "{tail} vs {before}");
+        peak(&mut e, 0.1);
+        let st = e.status();
+        assert_eq!((st.mood, st.track), (Mood::Energize, 2));
+        // The new track comes in: sound within its first seconds.
+        assert!(peak(&mut e, 3.0) > 0.01);
+    }
+
+    #[test]
+    fn a_switch_asked_while_paused_happens_on_play() {
+        let mut e = Engine::new(8_000.0, 3, Mood::Relax);
+        peak(&mut e, 5.0);
+        e.apply(Command::Pause);
+        peak(&mut e, 2.0);
+        e.apply(Command::Skip);
+        peak(&mut e, 1.0);
+        assert_eq!(e.status().track, 1);
+        e.apply(Command::Play);
+        peak(&mut e, 0.05);
         assert_eq!(e.status().track, 2);
     }
 
