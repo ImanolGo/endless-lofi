@@ -27,7 +27,8 @@ Verify each license on the actual download page before adding anything.
 ### Instruments (multisampled)
 - **Versilian VCSL**: CC0. Pianos, keys, misc instruments. https://versilian-studios.com/vcsl/
 - **sfzinstruments.github.io**: SFZ collection with licenses listed per instrument.
-  - Karoryfer *Gogodze Phu Vol II*: CC0 dampened 70s drum kit, great for lo-fi.
+  - Karoryfer *Gogodze Phu Vol II*: CC0 dampened 70s drum kit, great for lo-fi (in use).
+  - Versilian Studios and Karoryfer *Virtuosity Drums*: CC0 jazz kit with a "lofi" mic, snares-off articulations and a percussion set (in use: the kit and its shaker).
   - Karoryfer *Growlybass*, *Meatbass* (upright), *Swagbass* (electric, flatwound; in use): CC0.
   - Karoryfer *Emilyguitar*: CC0 electric guitar.
   - *jRhodes3c / 3d* (1977 Rhodes): CC BY-NC(-SA). The best free Rhodes, but NC.
@@ -48,7 +49,7 @@ Verify each license on the actual download page before adding anything.
 |---|---|---|
 | Keys instrument | 2 velocity layers, every minor third, 3–5 s notes, mono 32 kHz Ogg/Opus | 2–3 MB each |
 | Bass | 1–2 layers | ~1 MB |
-| Drum kit | ~40 one-shots | 0.5–1 MB (now: three kits, 69 one-shots, 1.25 MB) |
+| Drum kit | ~40 one-shots | 0.5–1 MB (now: five kits, 191 one-shots, 2.3 MB) |
 | Texture loop | 30–60 s stereo | 0.5–1 MB |
 | **Total (all kits)** | | **≤ 40 MB native, ≤ 8 MB initial web download** |
 
@@ -56,7 +57,7 @@ For lo-fi, compression artifacts are hidden by the low-pass filter and the noise
 
 ## In the app now
 
-Three drum kits (kick, snare, rim, closed and open hat; 2 velocity layers for kick, snare and closed hat; 3 round robins each), from Karoryfer's CC0 kits Big Rusty, Swirly and Unruly: 1.25 MB in `crates/endless-lofi-assets/data/drums.lofikit`, embedded in the binary. Swirly has no side stick, so its rim, and every kit's shaker, stay synthesized.
+Five drum kits (kick, snare, rim, closed and open hat; 2 velocity layers for kick, snare and closed hat; 3 or 4 round robins each), from the CC0 kits Big Rusty, Swirly and Unruly (Karoryfer), Gogodze Phu Vol II (Karoryfer, close mics mixed with its "retro" mic) and Virtuosity Drums (Versilian Studios and Karoryfer, close mics mixed with its "lofi" mic; kick and snare with the snares off, a dry, boxy backbeat; neighbouring velocities stand in for round robins on its snare and side stick, which have none): 2.3 MB in `crates/endless-lofi-assets/data/drums.lofikit`, embedded in the binary. Swirly has no side stick, so its rim stays synthesized; Virtuosity brings a recorded shaker, and the other kits' shaker stays synthesized. `ENDLESS_LOFI_KIT=<name>` makes `render_wav` play one kit on every track (`Engine::force_kit`), for A/B.
 
 - **Manifest:** `assets/manifest.toml` lists every source file, its source repository, author and licence, and the treatment. `cargo xtask assets` downloads the files into `training/data/samples/` (gitignored), rebuilds the kit file and prints the credits table. It refuses any licence other than CC0, public domain or CC BY (3.0 or 4.0).
 - **Format:** a small in-house one (`LOFIKIT1`: a header, then 16-bit mono PCM per round robin), so `endless-lofi-assets` needs no decoder dependency. The source FLAC and WAV files are decoded only by the xtask (`claxon`, `hound`).
@@ -75,7 +76,7 @@ Eight sampled instruments (PLAN.md S5, steps 1 to 5; PLAN2 B1, I3), 6.8 MB in `c
 
 - **Mapping:** the xtask reads the source's SFZ file (a subset: groups by `lovel`, regions with key range, key centre, `tune` and `volume`, `#define` and `default_path`), or builds zones from a file-name pattern, each recorded key playing up to halfway to its neighbours. For the Wurlitzer the mp and f layers are kept (24 zones, about every third to sixth key); velocities below the f layer play mp.
 - **Format:** `LOFIINS3`, next to `LOFIKIT1`: the instrument, its layers with their level-matching gains, its mono recordings and its zones (key range, layer, root in cents, level). Since PLAN2 I3 each recording is coded with QOA (the Quite OK Audio format, 3.2 bits a sample, decoded with integers by a hand-written decoder in `qoa.rs`). A recording that comes back under 35 dB of SNR stays 16-bit PCM: 9 of 121, six of them the nylon guitar's bright, noisy attacks. Measured against the PCM file, the instruments come back at 43–50 dB of SNR, and the error on their quiet tails stays under −73 dBFS, below the mix's tape hiss and crackle. `LOFIINS2` files (all PCM) still load. The drum kits stay 16-bit PCM (`LOFIKIT1`): they are small, and their transients are QOA's hardest case. The gains are worked out by `cargo xtask assets` (`sampler::instrument_level`, which runs the synth), so loading only decodes; the test `stored_levels_match_the_synth` fails if the synth changes without a rebuild.
-- **On the web:** `engine.wasm` embeds only the drums (1.5 MB; the first download is about 1.2 MB gzipped). Once the music plays, the page fetches `keys.lofikit` and transfers it to the AudioWorklet, which copies it in 512 KB a block and then decodes two QOA frames (10,240 samples) a block (`lofi_keys_step`). In node the slowest step takes 0.26 ms against the block's 2.7 ms; PCM's took 0.31 ms. All of it takes about 1.9 s. Each instrument plays from the next track that starts after it is in, so no track changes sound halfway; the notes are the same either way. The service worker keeps the file for offline use.
+- **On the web:** `engine.wasm` embeds only the drums (2.7 MB with the five kits; the first download is about 1.7 MB gzipped). Once the music plays, the page fetches `keys.lofikit` and transfers it to the AudioWorklet, which copies it in 512 KB a block and then decodes two QOA frames (10,240 samples) a block (`lofi_keys_step`). In node the slowest step takes 0.26 ms against the block's 2.7 ms; PCM's took 0.31 ms. All of it takes about 1.9 s. Each instrument plays from the next track that starts after it is in, so no track changes sound halfway; the notes are the same either way. The service worker keeps the file for offline use.
 - **Treatment:** resampled, trimmed to the onset, cut to length with a 1 s fade, scaled as a whole (so the layers keep their levels) and gently tape-saturated. Each recording is then stored at full scale with its zones turned down to match, so quiet layers keep all 16 bits.
 - **Playback** (core): the zone nearest the key in the velocity's layer, repitched by resampling with up to ±4 cents of drift per note, a release (90 ms Wurlitzer, 150 ms piano, 80 ms bass, 250 ms vibraphone, 200 ms guitar), and one gain per velocity layer that matches notes at the layer's middle velocity to the synthesized instrument: around middle C over 300 ms, or for basses around E2 over a second (a plucked note decays where the synth sustains). Velocity sets the level as on the synth, and the layer the timbre.
 

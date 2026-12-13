@@ -47,6 +47,14 @@ fn main() -> std::io::Result<()> {
     if let Ok(up) = std::env::var("ENDLESS_LOFI_RESAMPLE") {
         engine.force_resample(Some(up.parse().expect("ENDLESS_LOFI_RESAMPLE: semitones")));
     }
+    // ENDLESS_LOFI_KIT=<name> plays that sampled kit on every track (such
+    // as "virtuosity"), for A/B; the music is the same.
+    if let Ok(kit) = std::env::var("ENDLESS_LOFI_KIT") {
+        assert!(
+            engine.force_kit(Some(&kit)),
+            "ENDLESS_LOFI_KIT: no kit {kit}"
+        );
+    }
     // ENDLESS_LOFI_GROOVE=off plays the drums with the hand-written feel
     // alone, without the drummers' templates, for A/B.
     if std::env::var("ENDLESS_LOFI_GROOVE").as_deref() == Ok("off") {

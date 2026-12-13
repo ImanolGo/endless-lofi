@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn the_default_kits_are_complete_and_small() {
         let kits = default_drums();
-        assert_eq!(kits.len(), 3, "three default kits");
+        assert_eq!(kits.len(), 5, "five default kits");
         for kit in &kits {
             // Every kit has a kick, a snare and closed hats, both layers.
             for (lane, layer) in [(0, 0), (0, 1), (1, 0), (1, 1), (3, 0), (3, 1)] {
@@ -300,7 +300,8 @@ mod tests {
                 }
             }
         }
-        // Budget: docs/PLAN.md S3 asks for under 2 MB.
-        assert!(DRUMS.len() < 2 << 20, "{} bytes", DRUMS.len());
+        // Budget: docs/PLAN.md S3 asked for under 2 MB for three kits;
+        // five fit in 3 MB (docs/ASSETS.md).
+        assert!(DRUMS.len() < 3 << 20, "{} bytes", DRUMS.len());
     }
 }

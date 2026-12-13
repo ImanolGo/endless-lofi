@@ -938,6 +938,8 @@ pub struct Engine {
     bank: SampleBank,
     /// Overrides the mood's `sampled_keys` share (`force_sampled`).
     sampled_force: Option<bool>,
+    /// A sampled kit, by index, played on every track (`force_kit`).
+    kit_force: Option<usize>,
     /// Overrides each track's `resample` (`force_resample`).
     resample_force: Option<u8>,
     /// `Some(false)`: no drummer's template (`force_groove`).
@@ -1122,6 +1124,7 @@ impl Engine {
             voices: Vec::with_capacity(MAX_VOICES),
             bank: SampleBank::new(),
             sampled_force: None,
+            kit_force: None,
             resample_force: None,
             groove_force: None,
             voice_seed: seed.wrapping_mul(31),
@@ -1318,6 +1321,20 @@ impl Engine {
         self.resample_force = semitones;
     }
 
+    /// Play the loaded kit named `name` on every track, or each track's
+    /// pick (`None`, the default). For A/B listening: the music is the
+    /// same either way. Returns false if no kit has that name.
+    pub fn force_kit(&mut self, name: Option<&str>) -> bool {
+        self.kit_force = match name {
+            None => None,
+            Some(n) => match (0..self.bank.kit_count()).find(|&k| self.bank.kit_name(k) == n) {
+                Some(k) => Some(k),
+                None => return false,
+            },
+        };
+        true
+    }
+
     /// Play the drums with each track's drummer template (`None` or
     /// `Some(true)`, the default) or with the hand-written feel alone
     /// (`Some(false)`). For A/B listening: the notes are the same.
@@ -1376,6 +1393,9 @@ impl Engine {
     /// The sampled kit the current track plays, if any.
     fn sample_kit(&self) -> Option<usize> {
         let n = self.bank.kit_count();
+        if let Some(k) = self.kit_force.filter(|&k| k < n) {
+            return Some(k);
+        }
         (n > 0 && !self.track.use_808).then(|| self.track.kit_pick as usize % n)
     }
 
