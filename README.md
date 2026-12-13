@@ -12,7 +12,7 @@
 [![Web app](https://github.com/ImanolGo/endless-lofi/actions/workflows/pages.yml/badge.svg)](https://imanolgo.github.io/endless-lofi/)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
 
-[![The app playing four moods: focus, energize, relax and sleep](docs/media/demo.gif)](docs/media/demo.mp4)
+[![The app playing four moods, each in its pixel scene: focus on a night train, energize on a rooftop, relax and sleep on a beach](docs/media/demo.gif)](docs/media/demo.mp4)
 
 *27 seconds of four moods. [Watch it with sound](docs/media/demo.mp4): the picture is the web app, the sound is what it played.*
 
