@@ -56,6 +56,15 @@ fn main() -> std::io::Result<()> {
             "ENDLESS_LOFI_KIT: no kit {kit}"
         );
     }
+    // ENDLESS_LOFI_PERC=<part> plays that hand-percussion part on every
+    // track (such as "tumbao"), or none with "off", for A/B; the rest of
+    // the music is the same.
+    if let Ok(part) = std::env::var("ENDLESS_LOFI_PERC") {
+        assert!(
+            engine.force_percussion(Some(&part)),
+            "ENDLESS_LOFI_PERC: no part {part}"
+        );
+    }
     // ENDLESS_LOFI_GROOVE=off plays the drums with the hand-written feel
     // alone, without the drummers' templates, for A/B.
     if std::env::var("ENDLESS_LOFI_GROOVE").as_deref() == Ok("off") {
@@ -98,7 +107,11 @@ fn main() -> std::io::Result<()> {
                 st.bass
             );
             if st.drums != "none" {
-                eprintln!("         drums: {} kit", engine.drum_kit());
+                let perc = match engine.percussion() {
+                    "" => String::new(),
+                    p => format!(" · percussion: {p}"),
+                };
+                eprintln!("         drums: {} kit{perc}", engine.drum_kit());
             }
             let (figure, inst, cell, chop) = engine.texture_layers();
             if !figure.is_empty() || cell > 0 || chop != "none" {

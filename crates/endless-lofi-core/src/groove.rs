@@ -45,6 +45,7 @@ impl Template {
             Lane::Kick => 0,
             Lane::Snare | Lane::Rim => 1,
             Lane::Hat | Lane::OpenHat | Lane::Shaker => 2,
+            Lane::Tambourine | Lane::Conga | Lane::Tumba => 2,
         }
     }
 

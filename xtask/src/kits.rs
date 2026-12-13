@@ -325,7 +325,15 @@ pub(crate) fn decode(path: &Path) -> Result<(Vec<f64>, u32), String> {
             )
         }
         Some("wav") => {
-            let mut r = hound::WavReader::open(path).map_err(|e| err(&e))?;
+            let mut r = match hound::WavReader::open(path) {
+                Ok(r) => r,
+                // Some libraries write PCM with an extended fmt chunk,
+                // which hound refuses: read those directly.
+                Err(e) => match pcm_wav(&std::fs::read(path).map_err(|e| err(&e))?) {
+                    Some(v) => return Ok(v),
+                    None => return Err(err(&e)),
+                },
+            };
             let spec = r.spec();
             if spec.sample_format == hound::SampleFormat::Float {
                 let samples: Vec<f32> =
@@ -353,6 +361,56 @@ pub(crate) fn decode(path: &Path) -> Result<(Vec<f64>, u32), String> {
         .map(|f| f.iter().map(|&s| s as f64).sum::<f64>() * scale / channels as f64)
         .collect();
     Ok((mono, rate))
+}
+
+/// A 16- or 24-bit integer PCM WAV, read without hound (whose reader
+/// refuses a PCM fmt chunk longer than 16 bytes): mono samples in −1..1
+/// and the rate. `None` for anything else.
+fn pcm_wav(b: &[u8]) -> Option<(Vec<f64>, u32)> {
+    let u16_at = |i: usize| Some(u16::from_le_bytes(b.get(i..i + 2)?.try_into().ok()?));
+    let u32_at = |i: usize| Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?));
+    if b.get(0..4)? != b"RIFF" || b.get(8..12)? != b"WAVE" {
+        return None;
+    }
+    let (mut at, mut fmt, mut data) = (12, None, None);
+    while at + 8 <= b.len() {
+        let len = u32_at(at + 4)? as usize;
+        let body = at + 8;
+        match b.get(at..at + 4)? {
+            b"fmt " => fmt = Some(body),
+            b"data" => data = Some((body, len.min(b.len() - body))),
+            _ => {}
+        }
+        at = body + len + (len & 1);
+    }
+    let f = fmt?;
+    let (format, channels, rate, bits) =
+        (u16_at(f)?, u16_at(f + 2)?, u32_at(f + 4)?, u16_at(f + 14)?);
+    if format != 1 || channels == 0 || !matches!(bits, 16 | 24) {
+        return None;
+    }
+    let (start, len) = data?;
+    let width = bits as usize / 8;
+    let ch = channels as usize;
+    let scale = 1.0 / (1u64 << (bits - 1)) as f64;
+    let mono = b[start..start + len]
+        .chunks_exact(width * ch)
+        .map(|frame| {
+            let sum: f64 = frame
+                .chunks_exact(width)
+                .map(|s| {
+                    let v = if width == 2 {
+                        i16::from_le_bytes([s[0], s[1]]) as i32
+                    } else {
+                        i32::from_le_bytes([0, s[0], s[1], s[2]]) >> 8
+                    };
+                    v as f64 * scale
+                })
+                .sum();
+            sum / ch as f64
+        })
+        .collect();
+    Some((mono, rate))
 }
 
 /// The lo-fi treatment of one hit.

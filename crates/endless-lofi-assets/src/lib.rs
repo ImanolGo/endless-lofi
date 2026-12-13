@@ -24,7 +24,17 @@ pub mod ins_format {
 }
 
 /// Drum lanes, in the order of `endless_lofi_core::drums::Lane`.
-pub const LANES: [&str; 6] = ["kick", "snare", "rim", "hat", "open_hat", "shaker"];
+pub const LANES: [&str; 9] = [
+    "kick",
+    "snare",
+    "rim",
+    "hat",
+    "open_hat",
+    "shaker",
+    "tambourine",
+    "conga",
+    "tumba",
+];
 
 /// The default drum kits, as built by `cargo xtask assets`.
 pub const DRUMS: &[u8] = include_bytes!("../data/drums.lofikit");

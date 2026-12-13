@@ -49,11 +49,13 @@ pub struct Zone {
     pub root: f32,
 }
 
+const LANES: usize = Lane::ALL.len();
+
 /// A kit: for each lane and velocity layer, its round robins.
 pub struct SampleKit {
     pub name: String,
-    hits: [[Vec<usize>; 2]; 6],
-    next: [[usize; 2]; 6],
+    hits: [[Vec<usize>; 2]; LANES],
+    next: [[usize; 2]; LANES],
 }
 
 #[derive(Default)]
@@ -73,7 +75,7 @@ impl SampleBank {
         self.kits.push(SampleKit {
             name: name.to_string(),
             hits: Default::default(),
-            next: [[0; 2]; 6],
+            next: [[0; 2]; LANES],
         });
         self.kits.len() - 1
     }
@@ -293,6 +295,12 @@ impl SampleBank {
         self.kits[kit].hits[lane as usize]
             .iter()
             .any(|l| !l.is_empty())
+    }
+
+    /// The first kit with samples for `lane`: hand percussion comes from
+    /// whichever kit brought it, whatever kit the track plays.
+    pub fn kit_with(&self, lane: Lane) -> Option<usize> {
+        (0..self.kits.len()).find(|&k| self.has(k, lane))
     }
 
     /// The buffer for a hit of `lane` at `vel`: the layer the velocity asks

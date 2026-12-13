@@ -8,7 +8,7 @@
 use crate::arrange::{self, Comp, Layers, Pick, COMPS};
 use crate::bassline::{self, Approach, Lock, Touch, WalkUp, WALK_NOTES};
 use crate::control::{Command, PAUSE_FADE_S};
-use crate::drums::{self, Feel, Lane, FILLS, PATTERNS};
+use crate::drums::{self, Feel, Lane, FILLS, PATTERNS, PERCUSSION};
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
     Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, Plate, Tape, TapeEcho, TapeStop, Texture, Vinyl,
@@ -571,6 +571,10 @@ struct Track {
     /// rolled apart again, against the mood's `sampled_lead`.
     lead_roll: f32,
     lead_share: f32,
+    /// The hand-percussion part (an index into `drums::PERCUSSION`), and
+    /// whether it waits for the B sections. Hashed like `sample_roll`.
+    perc: Option<usize>,
+    perc_b_only: bool,
     /// Which stand-in plays when several could (`SampleBank::instrument_for`),
     /// hashed like `sample_roll`.
     sample_pick: u32,
@@ -948,6 +952,8 @@ pub struct Engine {
     sampled_force: Option<bool>,
     /// A sampled kit, by index, played on every track (`force_kit`).
     kit_force: Option<usize>,
+    /// A percussion part on every track, or none (`force_percussion`).
+    perc_force: Option<Option<usize>>,
     /// Overrides each track's `resample` (`force_resample`).
     resample_force: Option<u8>,
     /// `Some(false)`: no drummer's template (`force_groove`).
@@ -1107,6 +1113,8 @@ impl Engine {
                 bass_share: 0.0,
                 lead_roll: 1.0,
                 lead_share: 0.0,
+                perc: None,
+                perc_b_only: false,
                 sample_pick: 0,
                 instruments_ready: 0,
                 resample: 0,
@@ -1135,6 +1143,7 @@ impl Engine {
             bank: SampleBank::new(),
             sampled_force: None,
             kit_force: None,
+            perc_force: None,
             resample_force: None,
             groove_force: None,
             voice_seed: seed.wrapping_mul(31),
@@ -1343,6 +1352,35 @@ impl Engine {
             },
         };
         true
+    }
+
+    /// Play the percussion part named `name` on every track (from the
+    /// drums' entry, in every section with hats), none (`Some("off")`), or
+    /// each track's own (`None`, the default). For A/B listening: the rest
+    /// of the music is the same. Returns false if no part has that name.
+    pub fn force_percussion(&mut self, name: Option<&str>) -> bool {
+        self.perc_force = match name {
+            None => None,
+            Some("off") => Some(None),
+            Some(n) => match PERCUSSION.iter().position(|p| p.name == n) {
+                Some(i) => Some(Some(i)),
+                None => return false,
+            },
+        };
+        true
+    }
+
+    /// The hand-percussion part this track plays ("" for none).
+    pub fn percussion(&self) -> &'static str {
+        self.perc_part().map_or("", |(i, _)| PERCUSSION[i].name)
+    }
+
+    /// The percussion part and whether it waits for the B sections.
+    fn perc_part(&self) -> Option<(usize, bool)> {
+        match self.perc_force {
+            Some(f) => f.map(|i| (i, false)),
+            None => self.track.perc.map(|i| (i, self.track.perc_b_only)),
+        }
     }
 
     /// Play the drums with each track's drummer template (`None` or
@@ -1969,6 +2007,8 @@ impl Engine {
             bass_share: 0.0,
             lead_roll: 1.0,
             lead_share: 0.0,
+            perc: None,
+            perc_b_only: false,
             sample_pick: 0,
             instruments_ready: 0,
             resample: 0,
@@ -2014,6 +2054,22 @@ impl Engine {
         self.track.lead_roll =
             hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x5851_F42D_4C95_7F2D));
         self.track.lead_share = p.sampled_lead;
+        // Hand percussion: a part for the mood, on the mood's share of
+        // tracks, from the drums' entry or in the B sections only.
+        let roll = hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0xF1BB_CDCB_7A46_4C33));
+        let bit = self.mood.bit();
+        let parts: usize = PERCUSSION.iter().filter(|q| q.moods & bit != 0).count();
+        self.track.perc = (roll < p.percussion && parts > 0).then(|| {
+            let k = ((roll / p.percussion) * parts as f32) as usize;
+            PERCUSSION
+                .iter()
+                .enumerate()
+                .filter(|(_, q)| q.moods & bit != 0)
+                .nth(k.min(parts - 1))
+                .map_or(0, |(i, _)| i)
+        });
+        self.track.perc_b_only =
+            hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x2545_F491_4F6C_DD1D)) < 0.5;
         self.track.instruments_ready = self.bank.instrument_count();
         let roll = hash01(self.seed ^ (self.track_count + 1).wrapping_mul(0x9FB2_1C65_1E98_DF25));
         self.track.resample = if roll < p.resample {
@@ -2850,7 +2906,7 @@ impl Engine {
     fn roll_groove(&mut self, pattern: usize) -> [u32; 6] {
         let thin = (0.45 + 0.55 * self.params.hat_density).min(1.0);
         let mut keep = [0u32; 6];
-        for lane in Lane::ALL {
+        for lane in Lane::KIT {
             let text = PATTERNS[pattern].lanes[lane as usize];
             for step in 0..32u32 {
                 let Some(h) = drums::hit(text, step / 16, step % 16) else {
@@ -3203,6 +3259,7 @@ impl Engine {
         if !dropped {
             if self.params.drums && !is_transition_bar {
                 self.drums(s, layers);
+                self.percussion_hits(s, layers);
             }
             if layers.has(Layers::BASS) {
                 self.bass(s, layers, is_transition_bar);
@@ -3576,11 +3633,11 @@ impl Engine {
         // up with the loop.
         let bar = self.bar - self.section().start;
         let pos = (bar % 2) * 16 + s;
-        for lane in Lane::ALL {
+        for lane in Lane::KIT {
             let layer = match lane {
                 Lane::Kick => Layers::KICK,
                 Lane::Snare | Lane::Rim => Layers::SNARE,
-                Lane::Hat | Lane::OpenHat | Lane::Shaker => Layers::HATS,
+                _ => Layers::HATS,
             };
             if !layers.has(layer) {
                 continue;
@@ -3620,6 +3677,7 @@ impl Engine {
                     self.track.hat_pan * 0.8,
                 ),
                 Lane::Shaker => (synth::shaker(), 0.3, 0.1, -self.track.hat_pan),
+                Lane::Tambourine | Lane::Conga | Lane::Tumba => continue,
             };
             // The track's feel: fixed timing per instrument, and the
             // pattern's velocity shaped by the lane's accents.
@@ -3683,6 +3741,70 @@ impl Engine {
                 // Duck when the kick sounds, not on the grid.
                 self.duck.trigger_in(d.max(0) as u32);
             }
+        }
+    }
+
+    /// The track's hand-percussion part on 16th `s`, where the hats play
+    /// (and in B sections only, if it waits for them). Its timing jitter
+    /// is hashed from the hit, so it takes nothing from the random streams
+    /// and every other part plays as without it.
+    fn percussion_hits(&mut self, s: u32, layers: Layers) {
+        let Some((part, b_only)) = self.perc_part() else {
+            return;
+        };
+        if !layers.has(Layers::HATS) || (b_only && !self.section().is_b()) {
+            return;
+        }
+        let mut feel = self.track.feel;
+        if self.groove_force == Some(false) {
+            feel.groove = None;
+        }
+        let step_len = self.step_samples();
+        let bar = self.bar - self.section().start;
+        for (j, lane) in Lane::PERC.into_iter().enumerate() {
+            let Some(h) = drums::hit(PERCUSSION[part].lanes[j], bar, s) else {
+                continue;
+            };
+            // (sound, level, gate in s, pan): the tambourine on the
+            // shaker's side, the congas spread across the middle.
+            let pan = self.track.hat_pan;
+            let (kind, level, gate, pan) = match lane {
+                Lane::Tambourine => (synth::tambourine(), 0.24, 0.1, -pan * 0.9),
+                Lane::Conga => (synth::conga(synth::CONGA), 0.36, 0.3, pan * 0.8),
+                _ => (synth::conga(synth::TUMBA), 0.4, 0.3, -pan * 0.5),
+            };
+            let (swing, offset_ms) = feel.timing(lane, s);
+            let vel = h.vel.min(feel.velocity(lane, s));
+            let key = self.seed
+                ^ (self.track_count + 1).wrapping_mul(0x94D0_49BB_1331_11EB)
+                ^ ((self.bar as u64) << 16 | (s as u64) << 4 | j as u64);
+            let jitter = (hash01(key) * 2.0 - 1.0) * DRUM_JITTER_MS;
+            let vary = (hash01(key ^ 0xA076_1D64_78BD_642F) * 2.0 - 1.0) * 0.04;
+            let ms = LOOKAHEAD_MS + offset_ms + jitter;
+            let d = ((swing as f64 * step_len) as f32 + ms * 0.001 * self.sr).max(0.0) as i64;
+            let v = (level * vel + vary).clamp(0.05, 1.0);
+            #[cfg(test)]
+            self.hit_log.push((lane, self.bar, s, d, v / level));
+            // The recording if any kit brought one, whichever kit plays.
+            let sampled = self.bank.kit_with(lane).and_then(|k| {
+                let buf = self.bank.pick(k, lane, vel)?;
+                let b = &self.bank.buffers[buf];
+                let step = b.rate as f64 / self.sr as f64 * self.track.kit_pitch as f64;
+                let len_s = b.data.len() as f32 / (b.rate * self.track.kit_pitch);
+                Some((
+                    Kind::Sample {
+                        buf,
+                        pos: 0.0,
+                        step,
+                        open: false,
+                        release: DRUM_SAMPLE_RELEASE_S,
+                    },
+                    b.gain,
+                    len_s,
+                ))
+            });
+            let (kind, gain, gate) = sampled.unwrap_or((kind, 1.0, gate));
+            self.hit(Bus::Drums, kind, gain, v, d, gate, pan);
         }
     }
 
@@ -5755,6 +5877,51 @@ mod tests {
                 assert!(plays > 0 && share <= 0.11, "{mood:?}: {share:.3}");
             }
         }
+    }
+
+    /// Hand percussion plays on about the mood's share of tracks (never
+    /// on sleep), and takes nothing from the rest: with it forced off,
+    /// every other hit lands where it did.
+    #[test]
+    fn percussion_is_a_layer_on_some_tracks() {
+        for mood in Mood::ALL {
+            let n = 200;
+            let plays = (1..=n)
+                .filter(|&seed| !Engine::new(11_025.0, seed, mood).percussion().is_empty())
+                .count();
+            let share = plays as f32 / n as f32;
+            let want = mood.params().percussion;
+            assert!(
+                (share - want).abs() < 0.1,
+                "{mood:?}: {share:.2} for {want}"
+            );
+        }
+        let seed = (1..200)
+            .find(|&s| {
+                let e = Engine::new(22_050.0, s, Mood::Work);
+                !e.percussion().is_empty() && !e.track.perc_b_only
+            })
+            .expect("some work track has percussion from the start");
+        let (_, with) = first_track_hits(Mood::Work, seed);
+        let mut e = Engine::new(22_050.0, seed, Mood::Work);
+        assert!(e.force_percussion(Some("off")));
+        assert!(!e.force_percussion(Some("no such part")));
+        assert_eq!(e.percussion(), "");
+        let mut buf = vec![0.0; 128];
+        loop {
+            let before = e.hit_log.len();
+            e.render(&mut buf);
+            if e.status().track != 1 {
+                e.hit_log.truncate(before);
+                break;
+            }
+        }
+        let perc = |h: &&LoggedHit| Lane::PERC.contains(&h.0);
+        let without: Vec<_> = e.hit_log.iter().filter(|h| !perc(h)).collect();
+        let kit: Vec<_> = with.iter().filter(|h| !perc(h)).collect();
+        assert!(with.iter().any(|h| perc(&h)), "no percussion hit");
+        assert_eq!(kit.len(), without.len());
+        assert!(kit.iter().zip(&without).all(|(a, b)| a == b));
     }
 
     #[test]

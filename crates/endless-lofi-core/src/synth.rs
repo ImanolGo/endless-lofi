@@ -1138,6 +1138,21 @@ pub enum Kind {
         lp: f32,
         hp: f32,
     },
+    /// Tambourine, shaken: bright noise and three inharmonic jingle tones
+    /// it rattles (the sines ride on the noise's envelope).
+    Tambourine {
+        lp: f32,
+        hp: f32,
+        phases: [f32; 3],
+    },
+    /// Conga or tumba: a drum head at `hz` whose pitch falls a little
+    /// after the strike, and a short slap of noise.
+    Conga {
+        hz: f32,
+        decay: f32,
+        phase: f32,
+        lp: f32,
+    },
     /// A recorded hit from the engine's `SampleBank`, read at `pos` and
     /// advanced by `step` source samples per output sample (its rate over
     /// ours, times the kit's pitch). `open` marks an open hat, which a
@@ -2132,6 +2147,41 @@ impl Voice {
                 }
                 (*lp - *hp) * env * vel
             }
+            Kind::Tambourine { lp, hp, phases } => {
+                let n = self.noise.bipolar();
+                // Band-pass around 7–10 kHz.
+                *lp += 0.85 * (n - *lp);
+                *hp += 0.5 * (*lp - *hp);
+                let bright = *lp - *hp;
+                let mut ring = 0.0;
+                for (p, (hz, a)) in phases.iter_mut().zip(TAMB_JINGLES) {
+                    ring += (*p * TAU).sin() * a;
+                    *p = (*p + hz / sr).fract();
+                }
+                let attack = (ts / 0.004).min(1.0);
+                let env = attack * (-ts / 0.07).exp();
+                if ts > 0.05 && env < 1e-4 {
+                    self.done = true;
+                }
+                (bright * 0.9 + ring * n.abs() * 0.5) * env * vel
+            }
+            Kind::Conga {
+                hz,
+                decay,
+                phase,
+                lp,
+            } => {
+                let f = *hz * (1.0 + 0.3 * (-ts / 0.01).exp());
+                let tone = (*phase * TAU).sin();
+                *phase = (*phase + f / sr).fract();
+                *lp += 0.3 * (self.noise.bipolar() - *lp);
+                let slap = *lp * (-ts / 0.004).exp();
+                let env = (-ts / *decay).exp();
+                if env < 1e-4 {
+                    self.done = true;
+                }
+                (tone * env * 0.8 + slap * 0.6) * vel
+            }
             // Needs the bank's buffer: rendered by `tick_sample`.
             Kind::Sample { .. } => {
                 self.done = true;
@@ -2147,6 +2197,14 @@ impl Voice {
         self.tone(out, sr)
     }
 }
+
+/// The synthesized tambourine's jingles (Hz) and their levels.
+const TAMB_JINGLES: [(f32, f32); 3] = [(4130.0, 0.5), (6370.0, 0.35), (8890.0, 0.25)];
+
+/// The synthesized congas: the high drum's and the tumba's head (Hz) and
+/// decay (s).
+pub const CONGA: (f32, f32) = (330.0, 0.16);
+pub const TUMBA: (f32, f32) = (205.0, 0.22);
 
 /// The 808's six hi-hat square oscillators (Hz): inharmonic, so their sum
 /// rings metallic once high-passed.
@@ -2236,6 +2294,9 @@ pub fn reference_rms(lane: crate::drums::Lane, sr: f32, window: f32) -> f32 {
         Lane::Hat => hat(&kit),
         Lane::OpenHat => open_hat(&kit),
         Lane::Shaker => shaker(),
+        Lane::Tambourine => tambourine(),
+        Lane::Conga => conga(CONGA),
+        Lane::Tumba => conga(TUMBA),
     };
     let n = (window * sr) as usize;
     let mut v = Voice::new(kind, Bus::Drums, 0.0, 1.0, 0, n as i64 * 4, 0.0, 1.0, 7);
@@ -2311,6 +2372,22 @@ pub fn rim() -> Kind {
 }
 pub fn shaker() -> Kind {
     Kind::Shaker { lp: 0.0, hp: 0.0 }
+}
+pub fn tambourine() -> Kind {
+    Kind::Tambourine {
+        lp: 0.0,
+        hp: 0.0,
+        phases: [0.0; 3],
+    }
+}
+/// A conga voice, from `CONGA` or `TUMBA`: (head Hz, decay s).
+pub fn conga((hz, decay): (f32, f32)) -> Kind {
+    Kind::Conga {
+        hz,
+        decay,
+        phase: 0.0,
+        lp: 0.0,
+    }
 }
 
 #[cfg(test)]
@@ -2598,6 +2675,9 @@ mod tests {
             ("rim", rim(), 0.1),
             ("open hat", open_hat(&kit), 1.0),
             ("shaker", shaker(), 0.1),
+            ("tambourine", tambourine(), 0.1),
+            ("conga", conga(CONGA), 0.3),
+            ("tumba", conga(TUMBA), 0.3),
         ];
         for (name, kind, gate) in new {
             let (peak, rms) = play(name, kind, gate);

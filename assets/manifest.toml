@@ -441,6 +441,49 @@ rr = [1, 2, 3, 4]
 length = 0.25
 lowpass = 7000.0
 
+# Hand percussion (PLAN2 I3), from Virtuosity's percussion set, close mic:
+# played by the percussion parts whatever kit the track plays.
+[[kit.hit]]
+lane = "tambourine"
+layer = 0
+paths = ["Samples/perc/close/tambourine/Tamb1_Shake_rr{rr}_Close.wav"]
+gains = [1.0]
+rr = [1, 2, 3, 4]
+length = 0.3
+lowpass = 8000.0
+
+[[kit.hit]]
+lane = "conga"
+layer = 0
+paths = ["Samples/perc/close/conga/Conga_22_HitN_51_100_rr{rr}_Close.wav"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.4
+
+[[kit.hit]]
+lane = "conga"
+layer = 1
+paths = ["Samples/perc/close/conga/Conga_22_HitN_101_127_rr{rr}_Close.wav"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.4
+
+[[kit.hit]]
+lane = "tumba"
+layer = 0
+paths = ["Samples/perc/close/tumba/Tumba_24_HitN_41_70_rr{rr}_Close.wav"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.5
+
+[[kit.hit]]
+lane = "tumba"
+layer = 1
+paths = ["Samples/perc/close/tumba/Tumba_24_HitN_101_127_rr{rr}_Close.wav"]
+gains = [1.0]
+rr = [1, 2, 3]
+length = 0.5
+
 # Melodic instruments: an SFZ mapping and its recordings, resampled to
 # `rate`, cut to `length` seconds with a `fade`, scaled as a whole and
 # tape-saturated with `drive`. `layers` keeps SFZ groups by their lovel.
