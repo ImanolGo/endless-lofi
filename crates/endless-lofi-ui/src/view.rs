@@ -322,8 +322,13 @@ pub fn PixelScene(
                         sc.draw(kind, t, m, &light, &mut frame);
                     }
                     if let (true, Some(hour)) = (show_clock(), light.hour) {
-                        let x = frame.w as i32 - crate::clock::WIDTH - 8;
-                        crate::clock::draw(&mut frame, hour, x, 6);
+                        // In the top-right corner of what the screen shows:
+                        // the canvas covers its box, centred and resting on
+                        // its bottom, so its top and sides may be cut off.
+                        let (cw, ch) = host.canvas_size(CANVAS);
+                        let (left, top, right) = visible(frame.w, frame.h, (cw, ch), (sw, sh));
+                        let x = right - crate::clock::WIDTH - 8;
+                        crate::clock::draw(&mut frame, hour, x.max(left), top + 6);
                     }
                     frame.rgba(&kind.palette(m, t, &light), &mut rgba);
                     host.present(CANVAS, &rgba, frame.w as u32, frame.h as u32);
@@ -354,6 +359,22 @@ pub fn PixelScene(
             },
         }
     }
+}
+
+/// The part of a `w` × `h` frame a canvas shown at `canvas` (CSS pixels)
+/// lets the screen see in a `screen`-sized box: centred across, resting on
+/// the bottom. Its left, top and right edges in frame pixels; the whole
+/// frame when the sizes aren't known yet.
+fn visible(w: usize, h: usize, canvas: (f64, f64), screen: (f64, f64)) -> (i32, i32, i32) {
+    let ((cw, ch), (sw, sh)) = (canvas, screen);
+    if cw <= 0.0 || ch <= 0.0 || sw <= 0.0 || sh <= 0.0 {
+        return (0, 0, w as i32);
+    }
+    let seen_w = (sw / cw * w as f64).min(w as f64);
+    let seen_h = (sh / ch * h as f64).min(h as f64);
+    let left = ((w as f64 - seen_w) / 2.0).ceil() as i32;
+    let top = (h as f64 - seen_h).ceil() as i32;
+    (left, top, left + seen_w.floor() as i32)
 }
 
 /// Palette indices.
@@ -603,6 +624,23 @@ mod tests {
             );
         }
         assert_eq!(tall.px[0], SKY);
+    }
+
+    #[test]
+    fn the_visible_part_is_what_the_box_shows() {
+        // Unknown sizes: the whole frame.
+        assert_eq!(visible(180, 400, (0.0, 0.0), (400.0, 900.0)), (0, 0, 180));
+        // A 180 × 400 frame shown at 3× (540 × 1200) in a 400 × 900 box:
+        // 70 frame pixels cut off each side, 100 off the top.
+        assert_eq!(
+            visible(180, 400, (540.0, 1200.0), (400.0, 900.0)),
+            (24, 100, 157)
+        );
+        // A box bigger than the canvas sees all of it.
+        assert_eq!(
+            visible(180, 400, (180.0, 400.0), (300.0, 500.0)),
+            (0, 0, 180)
+        );
     }
 
     #[test]
