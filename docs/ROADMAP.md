@@ -117,7 +117,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [x] U2 the room, alive: window parallax, sky by the clock, the texture sliders made visible (#80: `room.rs`, still behind `?pixels` until it is tried on a phone)
 - [x] U3 zen mode and keyboard shortcuts (#78: Z or the drawer's zen chip fades the controls after 8 s without input while the music plays; R/H/T toggle the textures, F full screen with a wake lock; S waits for a second scene, the pixel clock for a font)
 - [x] U4–U6 scenes: night train, beach at night, rooftop at dusk; a scene picker (the night train in #87, for focus and sleep, with S and a drawer chip to pick a scene; the beach in #82, for relax and half the sleep seeds; the rooftop in #83, for energize; thumbnails for the picker still to come)
-- [x] U7 a companion, rare events, the now-playing line as a cassette label (the cat and the seeded events in #84; the cassette label, the share title and the tape shelf in U7B_PR)
+- [x] U7 a companion, rare events, the now-playing line as a cassette label (the cat and the seeded events in #84; the cassette label, the share title and the tape shelf in #85)
 
 ## Phase 2: samples, variety and polish
 
