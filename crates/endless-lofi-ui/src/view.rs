@@ -182,6 +182,7 @@ pub fn PixelScene(
                     bpm: bpm(),
                     glow: if moving() { Light::glow_for(rms()) } else { 0 },
                     tunnel: kind == SceneKind::Train && ticker.tick < tunnel_end,
+                    perk: ticker.tick < tunnel_end,
                 };
                 let (s, m, t) = (seed(), mood(), ticker.tick);
                 let (sw, sh) = host.screen(CANVAS);
@@ -212,6 +213,7 @@ pub fn PixelScene(
                     light.moon,
                     kind,
                     light.tunnel,
+                    light.perk,
                 );
                 if shown != Some(key) {
                     if let Some(sc) = &mut scenes {

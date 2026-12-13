@@ -301,6 +301,8 @@ None of these change the sound. Follow the web workflow in AGENTS.md (try it in 
 
 **U7. Company and small surprises.** No person at a desk: that picture belongs to someone else. A small companion that appears in every scene in a different pose (a cat, or a little tape-headed robot) with two or three loops and a reaction on section changes. Rare events (a far window lighting, a shooting star, the cat moving to the sill), seeded so a link shows them again. The now-playing line as a cassette label (key, tempo, seed), which is also the share card; saved seeds as tapes on a shelf.
 
+Companion done (#84): `companion.rs`, a small black cat drawn in the scene's darkest ink, its eyes catching the light at night. It sits on the room's desk by the mug, curls asleep on the train's table, sits on the beach with its back to us watching the sea, and sits on the rooftop's parapet. Its loops share no factor with the scenes' (tail 11 ticks a step, a blink every 53, breathing 13); on a section change it perks up for 2.5 s (ears, head, eyes). Rare seeded events so far: the cat moving to the room's sill in one two-minute window in four, the beach's shooting star, the rooftop's plane.
+
 ## 6. Order of work
 
 Sound steps go one at a time, each waiting for the owner's ears. Screen and tool steps can proceed while a sound PR waits.
@@ -334,7 +336,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | b | U2 the room, alive | no | a | | done (#80; behind `?pixels`) |
 | c | U3 zen mode and keys | no | | Independent of the renderer | done (#78; S in #87; the clock to come) |
 | d | U4–U6 scenes, scene picker | no | a | One scene per PR | night train (#87), beach (#82), rooftop (#83); picker thumbnails to come |
-| e | U7 companion, events, cassette label | no | b | | |
+| e | U7 companion, events, cassette label | no | b | | companion and events (#84); cassette label and tapes next |
 
 After steps 2 to 9 the owner should hear the difference this round is about. If the first listening pass after step 5 says the music is now pleasant but samey, do 6 to 8 before anything else; if it says it still sounds synthetic, bring 14 and 17 forward.
 

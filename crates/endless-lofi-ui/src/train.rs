@@ -9,6 +9,7 @@
 
 use endless_lofi_core::Mood;
 
+use crate::companion::{self, Pose};
 use crate::pixels::{Frame, Lcg, Strip};
 use crate::room::{
     count, fill, is_dark, mix, paste, set, stars, Light, BULB, DESK, DESK_TOP, FRAME, METAL, MUG,
@@ -123,6 +124,9 @@ impl Train {
             let sag = [0, 1, 2, 2, 1, 0][i % 6];
             fill(frame, x, y0 - 6, 1, y1 - y0 + 4 - sag, c);
         }
+        // The cat asleep on the table, past the cup.
+        let cat_x = l.cup + 14;
+        companion::cat(frame, cat_x, l.table, Pose::Curl, tick, light.perk, dark);
         // The carriage's light: a lamp over the window, steady.
         fill(frame, x0 + 8, y0 - 9, 10, 3, METAL);
         fill(frame, x0 + 10, y0 - 6, 6, 1, BULB);
@@ -230,6 +234,7 @@ mod tests {
             bpm: 90.0,
             glow: 0,
             tunnel: false,
+            perk: false,
         }
     }
 
@@ -243,9 +248,9 @@ mod tests {
     }
 
     const GOLDEN: [u64; 3] = [
-        5_440_695_619_015_119_727,
-        1_991_224_428_255_815_618,
-        146_912_230_727_768_993,
+        10_624_919_520_411_977_542,
+        10_645_291_819_175_768_641,
+        8_913_105_183_946_009_884,
     ];
 
     #[test]

@@ -11,6 +11,7 @@
 use endless_lofi_core::Mood;
 
 use crate::beach::{rain, tri};
+use crate::companion::{self, Pose};
 use crate::pixels::{Frame, Lcg, Strip};
 use crate::room::{
     self, count, fill, grain, is_dark, mix, plant, set, stars, Light, BULB, DECK, DESK, DESK_TOP,
@@ -151,6 +152,9 @@ impl Rooftop {
             let k = ((tick / 5 + phase) % 5) as i32;
             fill(f, mug + dx, l.ledge - 11 - 2 * k, 1, 2, STEAM);
         }
+        // The cat on the parapet, under the lights.
+        let dark = is_dark(mood, light.hour);
+        companion::cat(f, l.radio - 46, l.ledge, Pose::Sit, tick, light.perk, dark);
         rain(tick, self.seed, light.textures[0], f);
         grain(tick, self.seed, light.textures[1], f);
     }
@@ -215,6 +219,7 @@ mod tests {
             bpm: 96.0,
             glow: 1,
             tunnel: false,
+            perk: false,
         }
     }
 
@@ -234,9 +239,9 @@ mod tests {
     }
 
     const GOLDEN: [u64; 3] = [
-        10_507_467_182_139_334_267,
-        12_616_231_108_159_726_483,
-        17_750_720_153_020_317_693,
+        13_933_750_082_967_694_186,
+        8_405_812_045_455_041_560,
+        2_955_297_527_346_489_904,
     ];
 
     #[test]

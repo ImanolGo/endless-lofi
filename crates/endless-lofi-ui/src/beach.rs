@@ -9,6 +9,7 @@
 
 use endless_lofi_core::Mood;
 
+use crate::companion::{self, Pose};
 use crate::pixels::{Frame, Lcg, Palette, Rgb};
 use crate::room::{self, count, fill, grain, is_dark, mix, set, stars, Light, NIGHT, RAIN, SPARK};
 use crate::view::View;
@@ -143,6 +144,17 @@ impl Beach {
         }
         self.palms(l, w, f);
         self.fireflies(tick, light.textures[2], l, w, f);
+        // The cat sits on the sand with its back to us, watching the sea.
+        let dark = is_dark(mood, light.hour);
+        companion::cat(
+            f,
+            w * 3 / 5,
+            l.shore + 14,
+            Pose::Back,
+            tick,
+            light.perk,
+            dark,
+        );
         rain(tick, self.seed, light.textures[0], f);
         grain(tick, self.seed, light.textures[1], f);
     }
@@ -287,6 +299,7 @@ mod tests {
             bpm: 72.0,
             glow: 1,
             tunnel: false,
+            perk: false,
         }
     }
 
@@ -306,9 +319,9 @@ mod tests {
     }
 
     const GOLDEN: [u64; 3] = [
-        4_042_197_554_744_503_018,
-        9_048_589_658_186_409_515,
-        14_086_393_718_305_455_237,
+        16_867_630_581_104_312_892,
+        988_087_780_298_733_445,
+        18_030_037_189_198_767_559,
     ];
 
     #[test]
