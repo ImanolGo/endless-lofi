@@ -216,6 +216,8 @@ pub fn PixelScene(
     section: ReadSignal<String>,
     /// The listener's pick, or `None` to follow the mood.
     scene: ReadSignal<Option<SceneKind>>,
+    /// Show the local time in the corner (C).
+    show_clock: ReadSignal<bool>,
     on_tap: EventHandler<usize>,
 ) -> Element {
     let mut size = use_hook(|| CopyValue::new((W, crate::pixels::H)));
@@ -292,10 +294,15 @@ pub fn PixelScene(
                     kind,
                     light.tunnel,
                     light.perk,
+                    show_clock(),
                 );
                 if shown != Some(key) {
                     if let Some(sc) = &mut scenes {
                         sc.draw(kind, t, m, &light, &mut frame);
+                    }
+                    if let (true, Some(hour)) = (show_clock(), light.hour) {
+                        let x = frame.w as i32 - crate::clock::WIDTH - 8;
+                        crate::clock::draw(&mut frame, hour, x, 6);
                     }
                     frame.rgba(&kind.palette(m, t, &light), &mut rgba);
                     host.present(CANVAS, &rgba, frame.w as u32, frame.h as u32);
@@ -603,7 +610,10 @@ mod tests {
             }
         }
         // The same seed and mood, the same still.
-        assert_eq!(SceneKind::Beach.thumbnail(3, Mood::Relax, &light), thumbs[2]);
+        assert_eq!(
+            SceneKind::Beach.thumbnail(3, Mood::Relax, &light),
+            thumbs[2]
+        );
     }
 
     #[test]
