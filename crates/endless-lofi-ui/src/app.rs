@@ -37,6 +37,11 @@ const SLEEP_FADE_S: f32 = 45.0;
 /// Wait this long after a pause before stopping the audio clock, so the
 /// engine's 0.3 s fade is heard.
 const SUSPEND_AFTER_MS: u32 = 500;
+/// In zen mode, the controls fade after this many seconds without input
+/// while the music plays, and come back on any (PLAN2 U3).
+const ZEN_AFTER_S: u32 = 8;
+/// What a texture key (R, H, T) turns a silent texture up to.
+const TEXTURE_KEY_LEVEL: f32 = 0.5;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Phase {
@@ -63,6 +68,13 @@ enum Action {
     /// Volume in percent.
     Volume(u32),
     Share,
+    /// Zen mode on or off (Z).
+    Zen,
+    /// Full screen on or off (F), with the screen kept awake in it.
+    FullScreen,
+    /// A texture's key (R, H, T): silence it if it is heard, otherwise
+    /// give it back to the mood, or turn it up if the mood has it off.
+    TextureKey(usize),
 }
 
 /// The screen's state. Every field is a `Copy` handle, so `Ui` is too.
@@ -79,6 +91,12 @@ struct Ui {
     audio: Signal<Option<Rc<dyn Sound>>>,
     host: Signal<HostRef>,
     events: Coroutine<Event>,
+    /// Zen mode, and whether its controls have faded.
+    zen: Signal<bool>,
+    faded: Signal<bool>,
+    /// Seconds since the last input: no signal, so pointer moves don't
+    /// redraw anything.
+    quiet: CopyValue<u32>,
 }
 
 impl Ui {
@@ -94,6 +112,32 @@ impl Ui {
 
     fn running(&self) -> bool {
         *self.phase.peek() == Phase::Running
+    }
+
+    /// Any input: the controls come back, and the zen count starts over.
+    fn wake(mut self) {
+        self.quiet.set(0);
+        if *self.faded.peek() {
+            self.faded.set(false);
+        }
+    }
+
+    /// A second without input: in zen mode, fade the controls once enough
+    /// have passed while the music plays.
+    fn quiet_second(mut self) {
+        let q = *self.quiet.peek() + 1;
+        self.quiet.set(q);
+        let fade = *self.zen.peek() && *self.playing.peek() && self.running() && q >= ZEN_AFTER_S;
+        if fade && !*self.faded.peek() {
+            self.faded.set(true);
+        }
+    }
+
+    /// The level texture `i` plays at: the user's, or the mood's.
+    fn texture_level(&self, i: usize) -> f32 {
+        self.link.peek().textures[i]
+            .or_else(|| self.status.peek().as_ref().map(|s| s.textures[i]))
+            .unwrap_or(0.0)
     }
 
     fn act(mut self, action: Action) {
@@ -142,6 +186,23 @@ impl Ui {
             Action::Volume(percent) => {
                 self.volume.set(percent);
                 self.send(Command::SetVolume(volume_gain(percent)));
+            }
+            Action::Zen => {
+                let on = !*self.zen.peek();
+                self.zen.set(on);
+                self.wake();
+            }
+            Action::FullScreen => self.host().full_screen(),
+            Action::TextureKey(i) => {
+                let mood_level = self.status.peek().as_ref().map_or(0.0, |s| s.textures[i]);
+                let level = if self.texture_level(i) > 0.01 {
+                    Some(0.0)
+                } else if mood_level > 0.01 {
+                    None
+                } else {
+                    Some(TEXTURE_KEY_LEVEL)
+                };
+                self.act(Action::Texture(i, level));
             }
             Action::Share => {
                 let link = *self.link.peek();
@@ -226,6 +287,9 @@ impl Ui {
 
     /// Something from outside the buttons.
     fn handle(mut self, event: Event) {
+        if matches!(event, Event::Key(_)) {
+            self.wake();
+        }
         match event {
             Event::Status(json) => {
                 let Some(st) = Status::parse(&json) else {
@@ -259,9 +323,14 @@ impl Ui {
             Event::Mood(m) => self.act(Action::Mood(m)),
             Event::Raise => self.host().raise(),
             Event::Quit => self.host().quit(),
-            Event::Key(key) => match key.as_str() {
+            Event::Key(key) => match key.to_lowercase().as_str() {
                 " " | "k" => self.act(Action::Toggle),
                 "n" => self.act(Action::Skip),
+                "z" => self.act(Action::Zen),
+                "f" => self.act(Action::FullScreen),
+                "r" => self.act(Action::TextureKey(0)),
+                "h" => self.act(Action::TextureKey(1)),
+                "t" => self.act(Action::TextureKey(2)),
                 k => {
                     if let Some(m) = k
                         .parse::<usize>()
@@ -335,6 +404,9 @@ pub fn App(host: HostRef) -> Element {
             }
         }
     });
+    let zen = use_signal(|| false);
+    let faded = use_signal(|| false);
+    let quiet = use_hook(|| CopyValue::new(0u32));
     let ui = Ui {
         link,
         phase,
@@ -346,6 +418,9 @@ pub fn App(host: HostRef) -> Element {
         audio,
         host,
         events,
+        zen,
+        faded,
+        quiet,
     };
     if ui_cell.peek().is_none() {
         ui_cell.set(Some(ui));
@@ -356,6 +431,13 @@ pub fn App(host: HostRef) -> Element {
         let h = host.peek().0.clone();
         h.listen(events.tx());
         h.save_link(&link.peek().fragment());
+    });
+    // Zen mode's clock: a second at a time.
+    use_future(move || async move {
+        loop {
+            ui.host().sleep_ms(1000).await;
+            ui.quiet_second();
+        }
     });
     // Without the page's own key listener, the root takes the keys, and is
     // focused so it gets them from the start. Buttons and sliders keep
@@ -394,7 +476,9 @@ pub fn App(host: HostRef) -> Element {
 
     rsx! {
         main {
-            class: "app mood-{mood.name()}",
+            class: if faded() { "app mood-{mood.name()} faded" } else { "app mood-{mood.name()}" },
+            onpointermove: move |_| ui.wake(),
+            onpointerdown: move |_| ui.wake(),
             tabindex: if keys_here { "-1" } else { "" },
             onkeydown: move |e| {
                 if keys_here {
@@ -495,7 +579,26 @@ pub fn App(host: HostRef) -> Element {
                         }
                         span { class: "dim", "{volume()}%" }
                     }
-                    p { class: "keys dim", "Keys: Space play/pause · N next · 1–5 moods" }
+                    section { class: "row",
+                        button {
+                            class: if zen() { "chip small on" } else { "chip small" },
+                            "aria-pressed": "{zen()}",
+                            title: "The controls fade while the music plays; any touch, move or key brings them back",
+                            onclick: move |_| ui.act(Action::Zen),
+                            onkeydown: own_click_keys,
+                            "zen"
+                        }
+                        button {
+                            class: "chip small",
+                            title: "Full screen, keeping the screen awake",
+                            onclick: move |_| ui.act(Action::FullScreen),
+                            onkeydown: own_click_keys,
+                            "full screen"
+                        }
+                    }
+                    p { class: "keys dim",
+                        "Keys: Space play/pause · N next · 1–5 moods · R rain · H hiss · T room · F full screen · Z zen"
+                    }
                     p { class: "credits dim",
                         "Drums: Karoryfer Samples, Versilian Studios (CC0). Wurlitzer: Greg Sullivan, SFZ by kinwie (CC BY 3.0). Rhodes: Studio Rhodes LA by Chen Junhao (CC Sampling+ 1.0). Upright piano: VCSL, Simon Dalzell (CC0). Upright bass: Karoryfer Samples (CC0). Vibraphone: VCSL (CC0). Nylon guitar: FreePats (CC0). Jazz guitar: FreePats (CC0). Tenor sax: VCSL (CC0). "
                         a {

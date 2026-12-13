@@ -286,6 +286,7 @@ None of these change the sound. Follow the web workflow in AGENTS.md (try it in 
 - The control panel must not cover the lamp and the desk as it does now: dock it, or let it fade (U3).
 
 **U3. Zen mode and keys.** Controls fade after 8 s without input and return on any; Space plays, 1–5 pick moods, N skips, R/H/T textures, S the scene, F fullscreen, Z zen. An optional clock in a pixel font (m5x7 or monogram, CC0). Fullscreen with a wake lock, opt-in.
+- Done (U3_PR): zen mode (Z, or the zen chip in the drawer, for touch screens) fades the panel after 8 s without input while the music plays; any key, touch or pointer move brings it back. R, H and T silence a texture that is heard, otherwise hand it back to the mood, or turn it up to 0.5 if the mood has it off. F (or the drawer's button) toggles full screen and holds a screen wake lock while in it, where the browser has one. Not yet: S (one scene so far) and the clock, which needs the font in the assets.
 
 **U4–U6. More scenes,** one per PR, each from the seed, each with three to five small animations and its ties to the music:
 - **Night train** (focus, sleep): stars, far hills, villages, poles that pass on the bar line, a window frame with a table and a cup; scroll speed from the tempo; a tunnel on a section change; diagonal rain.
@@ -327,7 +328,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B | |
 | a | U1 renderer | no | | Start any time | done (#77; behind `?pixels` until measured on a phone) |
 | b | U2 the room, alive | no | a | | |
-| c | U3 zen mode and keys | no | | Independent of the renderer | |
+| c | U3 zen mode and keys | no | | Independent of the renderer | done (U3_PR; S and the clock to come) |
 | d | U4–U6 scenes, scene picker | no | a | One scene per PR | |
 | e | U7 companion, events, cassette label | no | b | | |
 

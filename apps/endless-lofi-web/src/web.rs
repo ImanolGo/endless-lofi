@@ -344,3 +344,47 @@ pub fn present(id: &str, rgba: &[u8], w: u32, h: u32) {
         let _ = style.set_property("height", &format!("{}px", css.1));
     }
 }
+
+thread_local! {
+    /// The screen wake lock held in full screen (a `WakeLockSentinel`).
+    static WAKE_LOCK: std::cell::RefCell<Option<JsValue>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Enter full screen and ask to keep the screen awake, or leave both.
+/// The wake lock goes through `Reflect` (web-sys has it only behind its
+/// unstable APIs); browsers without it just go full screen.
+pub fn toggle_full_screen() {
+    let Some(w) = window() else { return };
+    let Some(doc) = w.document() else { return };
+    if doc.fullscreen_element().is_some() {
+        doc.exit_fullscreen();
+        if let Some(lock) = WAKE_LOCK.with(|l| l.borrow_mut().take()) {
+            if let Ok(release) = Reflect::get(&lock, &"release".into()) {
+                if let Ok(f) = release.dyn_into::<Function>() {
+                    let _ = f.call0(&lock);
+                }
+            }
+        }
+        return;
+    }
+    if let Some(root) = doc.document_element() {
+        let _ = root.request_fullscreen();
+    }
+    let lock = Reflect::get(&w.navigator(), &"wakeLock".into()).ok();
+    let request = lock
+        .as_ref()
+        .filter(|l| !l.is_undefined())
+        .and_then(|l| Reflect::get(l, &"request".into()).ok())
+        .and_then(|f| f.dyn_into::<Function>().ok());
+    if let (Some(lock), Some(request)) = (lock, request) {
+        if let Ok(promise) = request.call1(&lock, &"screen".into()) {
+            if let Ok(promise) = promise.dyn_into::<js_sys::Promise>() {
+                wasm_bindgen_futures::spawn_local(async move {
+                    if let Ok(sentinel) = JsFuture::from(promise).await {
+                        WAKE_LOCK.with(|l| *l.borrow_mut() = Some(sentinel));
+                    }
+                });
+            }
+        }
+    }
+}
