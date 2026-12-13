@@ -3,7 +3,7 @@
 //! frame with a one-pixel shadow so it reads on any sky.
 
 use crate::pixels::Frame;
-use crate::room::{set, METAL, STEAM};
+use crate::stage::{ink::METAL_D as METAL, ink::STEAM, set};
 
 /// The digits 0–9, 3 × 5, a row a string.
 const DIGITS: [[&str; 5]; 10] = [

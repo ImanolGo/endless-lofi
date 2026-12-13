@@ -333,3 +333,17 @@ input[type="range"].auto { opacity: 0.55; }
   .scene .drops, .scene .puff, .scene .reel { animation: none; }
   .tape-reel { animation: none; }
 }
+
+/* The scene's debug panel (`?debug`): every knob, pinnable. */
+.stage-debug {
+  position: absolute; top: 12px; right: 12px; z-index: 5; width: 250px;
+  max-height: calc(100% - 24px); overflow: auto;
+  padding: 10px 12px; border-radius: 12px; font-size: 12px;
+  background: rgba(14, 14, 22, 0.82); color: #e6e6ee;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.stage-debug h2 { margin: 0 0 6px; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: #aab; }
+.stage-debug .dbg-row { display: flex; align-items: center; gap: 6px; margin: 2px 0; }
+.stage-debug .dbg-row > span:first-child { width: 56px; color: #aab; }
+.stage-debug .dbg-row input[type=range], .stage-debug select { flex: 1; min-width: 0; }
+.stage-debug .v { width: 30px; text-align: right; font-variant-numeric: tabular-nums; color: #99a; }

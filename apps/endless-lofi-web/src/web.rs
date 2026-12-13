@@ -279,9 +279,14 @@ pub async fn next_frame() -> f64 {
 /// The scene on the pixel renderer (PLAN2 U1), unless the page was opened
 /// with `?svg`: the earlier SVG room, kept for comparison.
 pub fn wants_pixel_scene() -> bool {
-    !window()
+    !query_has("svg")
+}
+
+/// The page's query has the bare word `word` (`?svg`, `?debug`).
+pub fn query_has(word: &str) -> bool {
+    window()
         .and_then(|w| w.location().search().ok())
-        .is_some_and(|q| q.trim_start_matches('?').split('&').any(|p| p == "svg"))
+        .is_some_and(|q| q.trim_start_matches('?').split('&').any(|p| p == word))
 }
 
 /// The `prefers-reduced-motion` media query.
