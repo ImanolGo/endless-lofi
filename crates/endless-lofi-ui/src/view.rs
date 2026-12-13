@@ -1,0 +1,310 @@
+//! The first scene on the pixel renderer (docs/PLAN2.md U1): the view out
+//! of the window, full frame. Three layers made once per seed (far hills,
+//! mid buildings with lit windows, near roofs) drift a pixel every 4, 2
+//! and 1 seconds; lit windows twinkle by palette cycling; the mood is the
+//! palette alone. U2 builds the room around it.
+//!
+//! `PixelScene` runs it: a frame is drawn only when the scene moved on a
+//! tick (12 a second, `Ticker`) or the mood or seed changed, and nothing
+//! moves while the music is paused or the platform asks for less motion.
+//! Animation frames stop by themselves while the page is hidden.
+
+use dioxus::prelude::*;
+use endless_lofi_core::Mood;
+
+use crate::app::HostRef;
+use crate::pixels::{Frame, Lcg, Palette, Rgb, Strip, Ticker, COLOURS, FPS, W};
+
+/// The canvas's element id.
+const CANVAS: &str = "pixel-scene";
+/// How often a still scene looks for a new mood or seed (ms).
+const STILL_MS: u32 = 250;
+/// Rest after each animation frame before asking for the next (ms): a
+/// little under a tick, so the page wakes about twice a tick rather than
+/// on every display refresh.
+const REST_MS: u32 = (1000.0 / FPS) as u32 - 25;
+
+/// The pixel scene on its canvas.
+#[component]
+pub fn PixelScene(
+    host: HostRef,
+    seed: ReadSignal<u64>,
+    mood: ReadSignal<Mood>,
+    moving: ReadSignal<bool>,
+) -> Element {
+    use_future(move || {
+        let host = host.0.clone();
+        async move {
+            let still = host.reduced_motion();
+            let (mut ticker, mut rgba) = (Ticker::default(), Vec::new());
+            let mut frame = Frame::default();
+            let mut view: Option<(u64, View)> = None;
+            let mut shown = None;
+            loop {
+                let now = host.next_frame().await;
+                let moves = moving() && !still;
+                if moves {
+                    ticker.advance(now);
+                } else {
+                    ticker.rest();
+                }
+                let (s, m, t) = (seed(), mood(), ticker.tick);
+                let (sw, sh) = host.screen(CANVAS);
+                let fresh = Frame::for_screen(sw, sh);
+                if (fresh.w, fresh.h) != (frame.w, frame.h) {
+                    frame = fresh;
+                    shown = None;
+                }
+                if view.as_ref().map(|v| v.0) != Some(s) {
+                    view = Some((s, View::new(s)));
+                }
+                if shown != Some((s, m, t)) {
+                    if let Some((_, v)) = &view {
+                        v.draw(t, &mut frame);
+                    }
+                    frame.rgba(&palette(m, t), &mut rgba);
+                    host.present(CANVAS, &rgba, frame.w as u32, frame.h as u32);
+                    shown = Some((s, m, t));
+                }
+                host.sleep_ms(if moves { REST_MS } else { STILL_MS }).await;
+            }
+        }
+    });
+    rsx! {
+        canvas { id: CANVAS, class: "pixels", "aria-hidden": "true" }
+    }
+}
+
+/// Palette indices.
+const SKY: u8 = 1; // 1..=4, top to horizon
+const HILLS: u8 = 5;
+const MID: u8 = 6;
+const MID_EDGE: u8 = 7;
+const NEAR: u8 = 8;
+const NEAR_EDGE: u8 = 9;
+const DARK_WINDOW: u8 = 10;
+/// Lit windows: entries `LIT..LIT + LIT_N` cycle, one of them dimmer.
+const LIT: u8 = 20;
+const LIT_N: u8 = 5;
+
+/// Sky bands' lower edges, in rows above the bottom of the frame (the
+/// last reaches the bottom): the layers stand on the bottom edge, so a
+/// portrait frame shows more sky.
+const BANDS: [usize; 4] = [120, 80, 50, 0];
+/// Ticks per pixel of drift for the far, mid and near layers (12 ticks a
+/// second): 4 s, 2 s and 1 s.
+const DRIFT: [u64; 3] = [48, 24, 12];
+/// Ticks per step of the windows' twinkle.
+const TWINKLE: u64 = 18;
+
+/// The view for one seed: its layers, made once.
+pub struct View {
+    hills: Strip,
+    mid: Strip,
+    near: Strip,
+}
+
+impl View {
+    pub fn new(seed: u64) -> View {
+        let mut rng = Lcg(seed ^ 0x0b5e_55ed);
+        View {
+            hills: hills(&mut rng),
+            mid: buildings(&mut rng),
+            near: roofs(&mut rng),
+        }
+    }
+
+    /// Draw scene tick `tick` into `frame` (indices only: the palette is
+    /// applied apart, by `palette`).
+    pub fn draw(&self, tick: u64, frame: &mut Frame) {
+        let h = frame.h;
+        let mut top = 0;
+        for (i, &above) in BANDS.iter().enumerate() {
+            let bottom = h.saturating_sub(above);
+            frame.rows(top, bottom, SKY + i as u8);
+            top = bottom;
+        }
+        let at = |layer: usize| -((tick / DRIFT[layer]) as i32);
+        for (layer, strip) in [&self.hills, &self.mid, &self.near].into_iter().enumerate() {
+            frame.blit(strip, at(layer), (h - strip.h) as i32, true);
+        }
+    }
+}
+
+/// The mood's palette at `tick`: the colours of the room's window
+/// (`style.css`), its lit windows twinkling.
+pub fn palette(mood: Mood, tick: u64) -> Palette {
+    let [s1, s2, s3, s4, wall, frame, lamp] = match mood {
+        Mood::Focus => [
+            0x2b3a67, 0x3f5a8c, 0x6b7fae, 0xd9a07a, 0x232a3d, 0x3a4360, 0xf2c77a,
+        ],
+        Mood::Work => [
+            0x6fa6d6, 0x93c0e3, 0xc4dcec, 0xf1e4c4, 0x3a3631, 0x5c554c, 0xfff0c8,
+        ],
+        Mood::Energize => [
+            0x4f2a6e, 0xa43e7e, 0xe0607a, 0xf8a35b, 0x2e1d33, 0x4d3058, 0xffd27a,
+        ],
+        Mood::Relax => [
+            0x22423f, 0x3f6f63, 0x7fa58a, 0xd3be8b, 0x1f2b28, 0x34473f, 0xf0d08a,
+        ],
+        Mood::Sleep => [
+            0x070a22, 0x0f1638, 0x19224d, 0x27325e, 0x121528, 0x232845, 0xc9a86a,
+        ],
+    }
+    .map(Rgb::hex);
+    let mut p = Palette([wall; COLOURS]);
+    for (i, c) in [s1, s2, s3, s4].into_iter().enumerate() {
+        p.0[SKY as usize + i] = c;
+    }
+    // Farther is closer to the sky; nearer is closer to the room.
+    p.0[HILLS as usize] = s3.mix(wall, 0.45);
+    p.0[MID as usize] = s2.mix(wall, 0.7);
+    p.0[MID_EDGE as usize] = s3.mix(wall, 0.55);
+    p.0[NEAR as usize] = wall.mix(Rgb(0, 0, 0), 0.25);
+    p.0[NEAR_EDGE as usize] = frame;
+    p.0[DARK_WINDOW as usize] = s1.mix(wall, 0.8);
+    for i in 0..LIT_N as usize {
+        let dim = if i == 2 { 0.55 } else { 0.1 * i as f32 };
+        p.0[LIT as usize + i] = lamp.mix(p.0[MID as usize], dim);
+    }
+    p.cycled(
+        LIT as usize,
+        (LIT + LIT_N) as usize,
+        (tick / TWINKLE) as usize,
+    )
+}
+
+/// Rolling hills, two frames wide so the drift wraps seamlessly: heights
+/// every 40 pixels, joined by a smoothstep in integers (no floating point,
+/// so every platform draws the same pixels).
+fn hills(rng: &mut Lcg) -> Strip {
+    const STEP: usize = 40;
+    let mut s = Strip::new(2 * W, 110);
+    let n = s.w / STEP;
+    let tops: Vec<i32> = (0..n).map(|_| 14 + rng.below(34) as i32).collect();
+    for x in 0..s.w {
+        let (k, t) = (x / STEP, (x % STEP) as i32);
+        let (a, b) = (tops[k], tops[(k + 1) % n]);
+        // 3t² − 2t³ over 0..STEP, in STEP³ units.
+        let d = STEP as i32;
+        let ease = t * t * (3 * d - 2 * t);
+        let y = a + (b - a) * ease / (d * d * d);
+        s.rect(x as i32, y, 1, 110, HILLS);
+    }
+    s
+}
+
+/// A skyline with lit windows, two frames wide.
+fn buildings(rng: &mut Lcg) -> Strip {
+    let mut s = Strip::new(2 * W, 90);
+    let mut x = 0;
+    while x < s.w as i32 {
+        let w = (14 + rng.below(22) as i32).min(s.w as i32 - x);
+        let h = 30 + rng.below(56) as i32;
+        let top = s.h as i32 - h;
+        s.rect(x, top, w, h, MID);
+        s.rect(x, top, w, 1, MID_EDGE);
+        for wy in (top + 4..s.h as i32 - 2).step_by(5) {
+            for wx in (x + 3..x + w - 3).step_by(4) {
+                let c = match rng.below(9) {
+                    0..=1 => LIT + rng.below(LIT_N as u32) as u8,
+                    2..=5 => DARK_WINDOW,
+                    _ => continue,
+                };
+                s.rect(wx, wy, 2, 2, c);
+            }
+        }
+        x += w + rng.below(4) as i32;
+    }
+    s
+}
+
+/// Near roofs: low, dark shapes along the bottom, two frames wide.
+fn roofs(rng: &mut Lcg) -> Strip {
+    let mut s = Strip::new(2 * W, 34);
+    let mut x = 0;
+    while x < s.w as i32 {
+        let w = (30 + rng.below(50) as i32).min(s.w as i32 - x);
+        let h = 10 + rng.below(20) as i32;
+        let top = s.h as i32 - h;
+        s.rect(x, top, w, h, NEAR);
+        s.rect(x, top, w, 1, NEAR_EDGE);
+        if rng.below(3) == 0 {
+            // A chimney.
+            let cx = x + 4 + rng.below((w - 8).max(1) as u32) as i32;
+            s.rect(cx, top - 6, 4, 6, NEAR);
+            s.rect(cx, top - 6, 4, 1, NEAR_EDGE);
+        }
+        x += w;
+    }
+    s
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn frame(seed: u64, tick: u64) -> Frame {
+        let mut f = Frame::default();
+        View::new(seed).draw(tick, &mut f);
+        f
+    }
+
+    /// Golden: the same seed and tick draw the same picture on every
+    /// platform. If a change to the scene is meant, update the hashes.
+    #[test]
+    fn the_view_is_the_same_everywhere() {
+        let hashes: Vec<u64> = [(1, 0), (1, 600), (42, 0)]
+            .iter()
+            .map(|&(s, t)| frame(s, t).hash())
+            .collect();
+        assert_eq!(hashes, GOLDEN);
+    }
+
+    const GOLDEN: [u64; 3] = [
+        4_062_227_817_453_100_698,
+        15_512_607_595_727_653_119,
+        6_958_355_820_034_730_599,
+    ];
+
+    #[test]
+    fn seeds_differ_and_the_layers_drift() {
+        assert_ne!(frame(1, 0), frame(2, 0));
+        // Within the slowest layer's period nothing moves; past it, the
+        // picture does, and it wraps without a seam (two frames' drift of
+        // the near layer brings it back).
+        assert_eq!(frame(1, 0), frame(1, DRIFT[2] - 1));
+        assert_ne!(frame(1, 0), frame(1, DRIFT[2]));
+        let lcm = DRIFT[0] * 2 * W as u64;
+        assert_eq!(frame(1, 0), frame(1, lcm));
+    }
+
+    #[test]
+    fn portrait_frames_show_more_sky_over_the_same_town() {
+        let mut tall = Frame::for_screen(9.0, 16.0);
+        View::new(1).draw(0, &mut tall);
+        let wide = frame(1, 0);
+        // The bottom rows hold the same layers, cropped to the narrower
+        // frame.
+        for y in 0..100 {
+            let (a, b) = (tall.h - 1 - y, wide.h - 1 - y);
+            assert_eq!(
+                &tall.px[a * tall.w..(a + 1) * tall.w],
+                &wide.px[b * W..b * W + tall.w]
+            );
+        }
+        assert_eq!(tall.px[0], SKY);
+    }
+
+    #[test]
+    fn moods_are_palettes() {
+        let f = frame(3, 100);
+        let mut rgba = [Vec::new(), Vec::new()];
+        f.rgba(&palette(Mood::Focus, 100), &mut rgba[0]);
+        f.rgba(&palette(Mood::Sleep, 100), &mut rgba[1]);
+        assert_ne!(rgba[0], rgba[1]);
+        // Twinkling changes colours, never the picture.
+        assert_ne!(palette(Mood::Focus, 0), palette(Mood::Focus, TWINKLE));
+        assert!(f.px.iter().any(|&i| (LIT..LIT + LIT_N).contains(&i)));
+    }
+}

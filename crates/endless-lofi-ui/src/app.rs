@@ -18,6 +18,7 @@ use crate::host::{Event, Host, Sound};
 use crate::link::{Link, MAX_TEXTURE, TEXTURE_KEYS};
 use crate::scene::Scene;
 use crate::status::{clock, Status};
+use crate::view::PixelScene;
 
 /// The platform, as the root component's prop. Equal when it is the same
 /// host.
@@ -382,6 +383,7 @@ pub fn App(host: HostRef) -> Element {
         None => st.as_ref().map_or(0.0, |s| s.textures[0]),
     };
     let rms = st.as_ref().map_or(0.0, |s| s.rms);
+    let pixel_scene = ui.host().pixel_scene();
     let line = match (&phase(), &st) {
         (Phase::Failed(msg), _) => msg.clone(),
         (Phase::Starting, _) => "Starting…".to_string(),
@@ -404,8 +406,12 @@ pub fn App(host: HostRef) -> Element {
                     let _ = e.set_focus(true).await;
                 }
             },
-            div { class: "backdrop",
-                Scene { seed, rms, rain, playing: is_playing }
+            div { class: if pixel_scene { "backdrop pixel" } else { "backdrop" },
+                if pixel_scene {
+                    PixelScene { host: ui.host.peek().clone(), seed, mood, moving: is_playing }
+                } else {
+                    Scene { seed, rms, rain, playing: is_playing }
+                }
             }
             div { class: "panel",
                 header { class: "brand",
