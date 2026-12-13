@@ -43,6 +43,22 @@ pub fn share_url(fragment: &str) -> String {
     format!("{base}{fragment}")
 }
 
+/// Where the tapes on the shelf are kept.
+pub const TAPES_KEY: &str = "endless-lofi-tapes";
+
+/// A value kept in local storage: `Some("")` if there is none yet, `None`
+/// if the page may not keep anything.
+pub fn stored(key: &str) -> Option<String> {
+    let s = window()?.local_storage().ok()??;
+    Some(s.get_item(key).ok().flatten().unwrap_or_default())
+}
+
+pub fn store(key: &str, value: &str) {
+    if let Some(Ok(Some(s))) = window().map(|w| w.local_storage()) {
+        let _ = s.set_item(key, value);
+    }
+}
+
 /// `?audio=direct` skips the media element route (see `audio.rs`).
 pub fn wants_direct_audio() -> bool {
     window()

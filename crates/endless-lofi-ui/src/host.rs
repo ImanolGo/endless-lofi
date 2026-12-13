@@ -64,8 +64,15 @@ pub trait Host {
     /// The link to start from (`link::Link::parse`), and keeping it.
     fn saved_link(&self) -> String;
     fn save_link(&self, fragment: &str);
-    /// Share the link; the answer is a short notice, or empty for none.
-    fn share(&self, fragment: &str) -> Later<&'static str>;
+    /// Share the link, titled `title` where the platform shows one; the
+    /// answer is a short notice, or empty for none.
+    fn share(&self, fragment: &str, title: &str) -> Later<&'static str>;
+    /// The tapes on the shelf (`tapes::write`), or `None` where there is
+    /// nowhere to keep them (and no shelf).
+    fn tapes(&self) -> Option<String> {
+        None
+    }
+    fn save_tapes(&self, _tapes: &str) {}
     fn sleep_ms(&self, ms: u32) -> Later<()>;
     /// What plays, for media controls, a tray or the window title. Called
     /// when the track, the mood or playing changes.

@@ -15,6 +15,7 @@ pub mod rooftop;
 pub mod room;
 mod scene;
 pub mod status;
+pub mod tapes;
 pub mod train;
 pub mod view;
 

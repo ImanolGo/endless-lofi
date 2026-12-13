@@ -166,6 +166,57 @@ button:disabled { cursor: default; opacity: 0.45; }
 
 .now { margin: 0; min-height: 2.8em; color: var(--dim); font-variant-numeric: tabular-nums; }
 
+/* The now-playing line as a cassette label (PLAN2 U7). */
+.cassette {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 4px 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.04);
+}
+.tape-label { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tape-label .side { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+.tape-label .hand { font-weight: 600; font-variant-numeric: tabular-nums; }
+.tape-window {
+  align-self: center;
+  display: flex;
+  gap: 10px;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.28);
+}
+.tape-reel {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 3px dotted var(--accent);
+  animation: spin 4s linear infinite;
+  animation-play-state: paused;
+}
+.cassette.playing .tape-reel { animation-play-state: running; }
+.cassette .now { grid-column: 1 / -1; min-height: 1.4em; font-size: 13px; }
+
+/* Saved seeds as tapes on a shelf. */
+.tapes .tape { display: inline-flex; align-items: stretch; }
+.tapes .spine {
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-left: 5px solid var(--accent);
+  border-radius: 3px 0 0 3px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+.tapes .drop {
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-left: none;
+  border-radius: 0 3px 3px 0;
+  color: var(--dim);
+}
+
 .moods { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   padding: 7px 12px;
@@ -263,4 +314,5 @@ input[type="range"].auto { opacity: 0.55; }
 
 @media (prefers-reduced-motion: reduce) {
   .scene .drops, .scene .puff, .scene .reel { animation: none; }
+  .tape-reel { animation: none; }
 }

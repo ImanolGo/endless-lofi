@@ -18,6 +18,7 @@ use crate::host::{Event, Host, Sound};
 use crate::link::{Link, MAX_TEXTURE, TEXTURE_KEYS};
 use crate::scene::Scene;
 use crate::status::{clock, Status};
+use crate::tapes;
 use crate::view::{PixelScene, SceneKind};
 
 /// The platform, as the root component's prop. Equal when it is the same
@@ -77,6 +78,24 @@ enum Action {
     TextureKey(usize),
     /// The next scene (S): follow the mood, then each scene in turn.
     Scene,
+    /// Keep what plays as a tape on the shelf.
+    KeepTape,
+    /// Play a tape from the shelf, or take it off.
+    PlayTape(usize),
+    DropTape(usize),
+}
+
+/// Shows a short notice for a while; none for an empty one.
+async fn show_notice(
+    host: Rc<dyn Host>,
+    mut notice: Signal<Option<&'static str>>,
+    done: &'static str,
+) {
+    if !done.is_empty() {
+        notice.set(Some(done));
+        host.sleep_ms(2500).await;
+        notice.set(None);
+    }
 }
 
 /// The screen's state. Every field is a `Copy` handle, so `Ui` is too.
@@ -98,6 +117,8 @@ struct Ui {
     faded: Signal<bool>,
     /// The scene the listener picked, or `None` to follow the mood.
     scene: Signal<Option<SceneKind>>,
+    /// The tapes on the shelf, or `None` where the host keeps none.
+    tapes: Signal<Option<Vec<Link>>>,
     /// Seconds since the last input: no signal, so pointer moves don't
     /// redraw anything.
     quiet: CopyValue<u32>,
@@ -222,15 +243,59 @@ impl Ui {
             Action::Share => {
                 let link = *self.link.peek();
                 let host = self.host();
-                let mut notice = self.notice;
+                // The share card says what the cassette label says.
+                let title = match self.status.peek().as_ref() {
+                    Some(st) => format!("endless-lofi · {} · {}", st.mood, st.label()),
+                    None => "endless-lofi".to_string(),
+                };
+                let notice = self.notice;
                 spawn(async move {
-                    let done = host.share(&link.fragment()).await;
-                    if !done.is_empty() {
-                        notice.set(Some(done));
-                        host.sleep_ms(2500).await;
-                        notice.set(None);
-                    }
+                    let done = host.share(&link.fragment(), &title).await;
+                    show_notice(host, notice, done).await;
                 });
+            }
+            Action::KeepTape => {
+                let link = *self.link.peek();
+                let Some(shelf) = self.tapes.peek().clone() else {
+                    return;
+                };
+                if link.seed.is_none() {
+                    return;
+                }
+                let shelf = tapes::keep(&shelf, link);
+                self.host().save_tapes(&tapes::write(&shelf));
+                self.tapes.set(Some(shelf));
+                let (host, notice) = (self.host(), self.notice);
+                spawn(async move { show_notice(host, notice, "kept on the shelf").await });
+            }
+            Action::PlayTape(i) => {
+                let Some(tape) = self.tapes.peek().as_ref().and_then(|t| t.get(i).copied()) else {
+                    return;
+                };
+                self.link.set(tape);
+                if self.running() {
+                    self.send(Command::SetMood(tape.mood));
+                    if let Some(seed) = tape.seed {
+                        self.send(Command::SetSeed(seed));
+                    }
+                    for (i, level) in tape.textures.into_iter().enumerate() {
+                        self.send(Command::SetTexture(Texture::ALL[i], level));
+                    }
+                }
+                self.save_link();
+                if !*self.playing.peek() || !self.running() {
+                    self.act(Action::Play);
+                }
+            }
+            Action::DropTape(i) => {
+                let Some(mut shelf) = self.tapes.peek().clone() else {
+                    return;
+                };
+                if i < shelf.len() {
+                    shelf.remove(i);
+                    self.host().save_tapes(&tapes::write(&shelf));
+                    self.tapes.set(Some(shelf));
+                }
             }
         }
     }
@@ -423,6 +488,7 @@ pub fn App(host: HostRef) -> Element {
     let zen = use_signal(|| false);
     let faded = use_signal(|| false);
     let scene = use_signal(|| None);
+    let tapes = use_signal(|| host.peek().0.tapes().map(|t| tapes::parse(&t)));
     let quiet = use_hook(|| CopyValue::new(0u32));
     let ui = Ui {
         link,
@@ -438,6 +504,7 @@ pub fn App(host: HostRef) -> Element {
         zen,
         faded,
         scene,
+        tapes,
         quiet,
     };
     if ui_cell.peek().is_none() {
@@ -493,6 +560,7 @@ pub fn App(host: HostRef) -> Element {
             .min(1.0)
     });
     let pixel_scene = ui.host().pixel_scene();
+    let line_is_message = matches!(phase(), Phase::Failed(_) | Phase::Starting);
     let line = match (&phase(), &st) {
         (Phase::Failed(msg), _) => msg.clone(),
         (Phase::Starting, _) => "Starting…".to_string(),
@@ -563,7 +631,22 @@ pub fn App(host: HostRef) -> Element {
                         SkipIcon {}
                     }
                 }
-                p { class: "now", "aria-live": "polite", "{line}" }
+                if let (Some(s), false) = (&st, line_is_message) {
+                    div { class: if is_playing { "cassette playing" } else { "cassette" },
+                        "aria-live": "polite",
+                        div { class: "tape-label",
+                            span { class: "side", "{s.mood} · track {s.track}" }
+                            span { class: "hand", "{s.label()}" }
+                        }
+                        div { class: "tape-window", "aria-hidden": "true",
+                            span { class: "tape-reel" }
+                            span { class: "tape-reel" }
+                        }
+                        p { class: "now", "{s.contents()}" }
+                    }
+                } else {
+                    p { class: "now", "aria-live": "polite", "{line}" }
+                }
                 nav { class: "moods", "aria-label": "Mood",
                     for (i, m) in Mood::ALL.into_iter().enumerate() {
                         button {
@@ -585,8 +668,40 @@ pub fn App(host: HostRef) -> Element {
                     }
                     button { class: "text", onclick: move |_| ui.act(Action::NewSeed), onkeydown: own_click_keys, "new" }
                     button { class: "text", onclick: move |_| ui.act(Action::Share), onkeydown: own_click_keys, "share" }
+                    if tapes().is_some() && track.is_some() {
+                        button {
+                            class: "text",
+                            title: "Keep this mood and seed as a tape on the shelf",
+                            onclick: move |_| ui.act(Action::KeepTape),
+                            onkeydown: own_click_keys,
+                            "keep"
+                        }
+                    }
                     if let Some(n) = notice() {
                         span { class: "notice", role: "status", "{n}" }
+                    }
+                }
+                if let Some(shelf) = tapes().filter(|t| !t.is_empty()) {
+                    section { class: "row tapes", "aria-label": "Tapes",
+                        span { class: "label", "tapes" }
+                        for (i, t) in shelf.iter().enumerate() {
+                            span { key: "{t.fragment()}", class: "tape",
+                                button {
+                                    class: "spine mood-{t.mood.name()}",
+                                    title: "Play {tapes::spine(t)}",
+                                    onclick: move |_| ui.act(Action::PlayTape(i)),
+                                    onkeydown: own_click_keys,
+                                    "{tapes::spine(t)}"
+                                }
+                                button {
+                                    class: "drop",
+                                    "aria-label": "Take {tapes::spine(t)} off the shelf",
+                                    onclick: move |_| ui.act(Action::DropTape(i)),
+                                    onkeydown: own_click_keys,
+                                    "×"
+                                }
+                            }
+                        }
                     }
                 }
                 section { class: "row sleep",
