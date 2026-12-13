@@ -9,6 +9,7 @@ mod app;
 mod host;
 pub mod link;
 pub mod pixels;
+pub mod room;
 mod scene;
 pub mod status;
 pub mod view;

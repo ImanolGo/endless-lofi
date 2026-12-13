@@ -1,8 +1,8 @@
 //! The first scene on the pixel renderer (docs/PLAN2.md U1): the view out
-//! of the window, full frame. Three layers made once per seed (far hills,
+//! of the window. The room around it is `room.rs` (U2). Three layers made once per seed (far hills,
 //! mid buildings with lit windows, near roofs) drift a pixel every 4, 2
 //! and 1 seconds; lit windows twinkle by palette cycling; the mood is the
-//! palette alone. U2 builds the room around it.
+//! palette alone.
 //!
 //! `PixelScene` runs it: a frame is drawn only when the scene moved on a
 //! tick (12 a second, `Ticker`) or the mood or seed changed, and nothing
@@ -14,6 +14,7 @@ use endless_lofi_core::Mood;
 
 use crate::app::HostRef;
 use crate::pixels::{Frame, Lcg, Palette, Rgb, Strip, Ticker, COLOURS, FPS, W};
+use crate::room::{self, moon_phase, Layout, Light, Room};
 
 /// The canvas's element id.
 const CANVAS: &str = "pixel-scene";
@@ -24,22 +25,31 @@ const STILL_MS: u32 = 250;
 /// on every display refresh.
 const REST_MS: u32 = (1000.0 / FPS) as u32 - 25;
 
-/// The pixel scene on its canvas.
+/// The pixel scene on its canvas: the room (`room.rs`) around the view.
+/// A tap on the window, the tape deck or the lamp calls `on_tap` with the
+/// texture whose slider it opens.
 #[component]
 pub fn PixelScene(
     host: HostRef,
     seed: ReadSignal<u64>,
     mood: ReadSignal<Mood>,
     moving: ReadSignal<bool>,
+    bpm: ReadSignal<f32>,
+    rms: ReadSignal<f32>,
+    textures: ReadSignal<[f32; 3]>,
+    on_tap: EventHandler<usize>,
 ) -> Element {
+    let mut size = use_hook(|| CopyValue::new((W, crate::pixels::H)));
+    let tap_host = host.0.clone();
     use_future(move || {
         let host = host.0.clone();
         async move {
             let still = host.reduced_motion();
             let (mut ticker, mut rgba) = (Ticker::default(), Vec::new());
             let mut frame = Frame::default();
-            let mut view: Option<(u64, View)> = None;
+            let mut room: Option<(u64, Room)> = None;
             let mut shown = None;
+            let mut clock = (f64::NEG_INFINITY, None, 4);
             loop {
                 let now = host.next_frame().await;
                 let moves = moving() && !still;
@@ -48,30 +58,71 @@ pub fn PixelScene(
                 } else {
                     ticker.rest();
                 }
+                // The clock and the moon, looked at once a second.
+                if now.is_nan() || now - clock.0 >= 1000.0 {
+                    let t = host.local_time();
+                    clock = (now, t.map(|t| t.0), t.map_or(4, |t| moon_phase(t.1)));
+                }
+                let light = Light {
+                    hour: clock.1,
+                    moon: clock.2,
+                    textures: textures(),
+                    bpm: bpm(),
+                    glow: if moving() { Light::glow_for(rms()) } else { 0 },
+                };
                 let (s, m, t) = (seed(), mood(), ticker.tick);
                 let (sw, sh) = host.screen(CANVAS);
                 let fresh = Frame::for_screen(sw, sh);
                 if (fresh.w, fresh.h) != (frame.w, frame.h) {
                     frame = fresh;
+                    size.set((frame.w, frame.h));
                     shown = None;
                 }
-                if view.as_ref().map(|v| v.0) != Some(s) {
-                    view = Some((s, View::new(s)));
+                if room.as_ref().map(|r| r.0) != Some(s) {
+                    room = Some((s, Room::new(s)));
                 }
-                if shown != Some((s, m, t)) {
-                    if let Some((_, v)) = &view {
-                        v.draw(t, &mut frame);
+                // Levels in 20 steps and the hour in minutes, so a frame is
+                // drawn only when something shows a change.
+                let key = (
+                    s,
+                    m,
+                    t,
+                    light.textures.map(|l| (l * 20.0).round() as u8),
+                    light.glow,
+                    light.hour.map(|h| (h * 60.0) as u32),
+                    light.moon,
+                );
+                if shown != Some(key) {
+                    if let Some((_, r)) = &mut room {
+                        r.draw(t, m, &light, &mut frame);
                     }
-                    frame.rgba(&palette(m, t), &mut rgba);
+                    frame.rgba(&room::palette(m, t, &light), &mut rgba);
                     host.present(CANVAS, &rgba, frame.w as u32, frame.h as u32);
-                    shown = Some((s, m, t));
+                    shown = Some(key);
                 }
                 host.sleep_ms(if moves { REST_MS } else { STILL_MS }).await;
             }
         }
     });
     rsx! {
-        canvas { id: CANVAS, class: "pixels", "aria-hidden": "true" }
+        canvas {
+            id: CANVAS,
+            class: "pixels",
+            "aria-hidden": "true",
+            onclick: move |e| {
+                let (w, h) = size();
+                let (cw, ch) = tap_host.canvas_size(CANVAS);
+                if cw <= 0.0 || ch <= 0.0 {
+                    return;
+                }
+                let p = e.element_coordinates();
+                let x = (p.x / cw * w as f64) as i32;
+                let y = (p.y / ch * h as f64) as i32;
+                if let Some(i) = Layout::new(w, h).hit(x, y) {
+                    on_tap.call(i);
+                }
+            },
+        }
     }
 }
 
@@ -117,6 +168,12 @@ impl View {
     /// Draw scene tick `tick` into `frame` (indices only: the palette is
     /// applied apart, by `palette`).
     pub fn draw(&self, tick: u64, frame: &mut Frame) {
+        self.draw_sky(frame);
+        self.draw_layers(tick, frame);
+    }
+
+    /// The sky's bands alone (things in the sky go between the two).
+    pub fn draw_sky(&self, frame: &mut Frame) {
         let h = frame.h;
         let mut top = 0;
         for (i, &above) in BANDS.iter().enumerate() {
@@ -124,9 +181,14 @@ impl View {
             frame.rows(top, bottom, SKY + i as u8);
             top = bottom;
         }
+    }
+
+    /// The three layers, standing on the frame's bottom edge.
+    pub fn draw_layers(&self, tick: u64, frame: &mut Frame) {
+        let h = frame.h;
         let at = |layer: usize| -((tick / DRIFT[layer]) as i32);
         for (layer, strip) in [&self.hills, &self.mid, &self.near].into_iter().enumerate() {
-            frame.blit(strip, at(layer), (h - strip.h) as i32, true);
+            frame.blit(strip, at(layer), h as i32 - strip.h as i32, true);
         }
     }
 }
@@ -134,24 +196,7 @@ impl View {
 /// The mood's palette at `tick`: the colours of the room's window
 /// (`style.css`), its lit windows twinkling.
 pub fn palette(mood: Mood, tick: u64) -> Palette {
-    let [s1, s2, s3, s4, wall, frame, lamp] = match mood {
-        Mood::Focus => [
-            0x2b3a67, 0x3f5a8c, 0x6b7fae, 0xd9a07a, 0x232a3d, 0x3a4360, 0xf2c77a,
-        ],
-        Mood::Work => [
-            0x6fa6d6, 0x93c0e3, 0xc4dcec, 0xf1e4c4, 0x3a3631, 0x5c554c, 0xfff0c8,
-        ],
-        Mood::Energize => [
-            0x4f2a6e, 0xa43e7e, 0xe0607a, 0xf8a35b, 0x2e1d33, 0x4d3058, 0xffd27a,
-        ],
-        Mood::Relax => [
-            0x22423f, 0x3f6f63, 0x7fa58a, 0xd3be8b, 0x1f2b28, 0x34473f, 0xf0d08a,
-        ],
-        Mood::Sleep => [
-            0x070a22, 0x0f1638, 0x19224d, 0x27325e, 0x121528, 0x232845, 0xc9a86a,
-        ],
-    }
-    .map(Rgb::hex);
+    let [s1, s2, s3, s4, wall, frame, lamp] = colours(mood);
     let mut p = Palette([wall; COLOURS]);
     for (i, c) in [s1, s2, s3, s4].into_iter().enumerate() {
         p.0[SKY as usize + i] = c;
@@ -172,6 +217,35 @@ pub fn palette(mood: Mood, tick: u64) -> Palette {
         (LIT + LIT_N) as usize,
         (tick / TWINKLE) as usize,
     )
+}
+
+/// The mood's sky (four bands), wall, window frame and lamp colours: the
+/// room's in `style.css`.
+fn colours(mood: Mood) -> [Rgb; 7] {
+    match mood {
+        Mood::Focus => [
+            0x2b3a67, 0x3f5a8c, 0x6b7fae, 0xd9a07a, 0x232a3d, 0x3a4360, 0xf2c77a,
+        ],
+        Mood::Work => [
+            0x6fa6d6, 0x93c0e3, 0xc4dcec, 0xf1e4c4, 0x3a3631, 0x5c554c, 0xfff0c8,
+        ],
+        Mood::Energize => [
+            0x4f2a6e, 0xa43e7e, 0xe0607a, 0xf8a35b, 0x2e1d33, 0x4d3058, 0xffd27a,
+        ],
+        Mood::Relax => [
+            0x22423f, 0x3f6f63, 0x7fa58a, 0xd3be8b, 0x1f2b28, 0x34473f, 0xf0d08a,
+        ],
+        Mood::Sleep => [
+            0x070a22, 0x0f1638, 0x19224d, 0x27325e, 0x121528, 0x232845, 0xc9a86a,
+        ],
+    }
+    .map(Rgb::hex)
+}
+
+/// The mood's wall, window frame and lamp colours.
+pub fn room_colours(mood: Mood) -> [Rgb; 3] {
+    let c = colours(mood);
+    [c[4], c[5], c[6]]
 }
 
 /// Rolling hills, two frames wide so the drift wraps seamlessly: heights

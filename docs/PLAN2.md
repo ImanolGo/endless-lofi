@@ -284,6 +284,7 @@ None of these change the sound. Follow the web workflow in AGENTS.md (try it in 
 - Controls made visible: rain streaks at two depths for the rain slider, the tape reels and a little grain for hiss, dust motes in the lamp light for room tone. Tapping the window, the tape deck or the lamp opens that slider.
 - Loops whose lengths share no factor (steam 5 frames, plant 7, reels with the tempo), so the picture never visibly repeats. The lamp answers the kick by one palette step.
 - The control panel must not cover the lamp and the desk as it does now: dock it, or let it fade (U3).
+- Done (#80): `crates/endless-lofi-ui/src/room.rs` draws the room around the view: a window with a sill and a plant, a desk with a tape deck, a mug and a lamp, set right of the panel in landscape and under the window in portrait. The sky leans to the local clock (night, dawn, day, dusk; sleep stays night) and the moon shows its phase from the date; stars and moon only when it is dark. Rain falls on the glass at two depths, as much as the rain slider says; hiss is grain that moves every tick and the reels, which turn with the tempo; room tone is dust in the lamp's cone. Steam steps every 5 ticks, the plant every 7. The lamp glows up to two palette steps brighter with the output level (the status has the level, not the kick). A tap on the window, the deck or the lamp opens the sound drawer and focuses that texture's slider (`Host::reveal`). In headless Chromium at a phone's size, the main thread spent about 28 ms a second on it (56 with the CPU slowed 4×) against 80 (193) on the SVG room. Still at `?pixels` only, until it is tried on a phone.
 
 **U3. Zen mode and keys.** Controls fade after 8 s without input and return on any; Space plays, 1–5 pick moods, N skips, R/H/T textures, S the scene, F fullscreen, Z zen. An optional clock in a pixel font (m5x7 or monogram, CC0). Fullscreen with a wake lock, opt-in.
 - Done (#78): zen mode (Z, or the zen chip in the drawer, for touch screens) fades the panel after 8 s without input while the music plays; any key, touch or pointer move brings it back. R, H and T silence a texture that is heard, otherwise hand it back to the mood, or turn it up to 0.5 if the mood has it off. F (or the drawer's button) toggles full screen and holds a screen wake lock while in it, where the browser has one. Not yet: S (one scene so far) and the clock, which needs the font in the assets.
@@ -327,7 +328,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 20 | L1 sound-matched presets | yes | 14 | Variety inside each voice | |
 | 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B | |
 | a | U1 renderer | no | | Start any time | done (#77; behind `?pixels` until measured on a phone) |
-| b | U2 the room, alive | no | a | | |
+| b | U2 the room, alive | no | a | | done (#80; behind `?pixels`) |
 | c | U3 zen mode and keys | no | | Independent of the renderer | done (#78; S and the clock to come) |
 | d | U4–U6 scenes, scene picker | no | a | One scene per PR | |
 | e | U7 companion, events, cassette label | no | b | | |

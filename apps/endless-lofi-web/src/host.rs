@@ -118,6 +118,18 @@ impl Host for WebHost {
     fn full_screen(&self) {
         web::toggle_full_screen()
     }
+
+    fn local_time(&self) -> Option<(f32, f64)> {
+        Some(web::local_time())
+    }
+
+    fn canvas_size(&self, canvas: &str) -> (f64, f64) {
+        web::canvas_size(canvas)
+    }
+
+    fn reveal(&self, id: &str) {
+        web::reveal(id)
+    }
 }
 
 fn describe(e: &JsValue) -> String {
