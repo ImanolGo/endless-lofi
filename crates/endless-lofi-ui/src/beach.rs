@@ -226,13 +226,13 @@ impl Beach {
 
 /// A triangle wave over `0..=n` (period `2n`), for back-and-forth motion
 /// without floating point.
-fn tri(t: u64, n: u64) -> i32 {
+pub(crate) fn tri(t: u64, n: u64) -> i32 {
     let p = t % (2 * n);
     (if p <= n { p } else { 2 * n - p }) as i32
 }
 
 /// Rain over the whole picture, slanting.
-fn rain(tick: u64, seed: u64, level: f32, f: &mut Frame) {
+pub(crate) fn rain(tick: u64, seed: u64, level: f32, f: &mut Frame) {
     let (w, h) = (f.w as u64, f.h as u64);
     for i in 0..count(level, 90) as u64 {
         let r = mix(seed ^ 9, i) as u64;

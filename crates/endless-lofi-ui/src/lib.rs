@@ -10,6 +10,7 @@ pub mod beach;
 mod host;
 pub mod link;
 pub mod pixels;
+pub mod rooftop;
 pub mod room;
 mod scene;
 pub mod status;

@@ -26,7 +26,7 @@ pub(crate) const BULB: u8 = 16;
 pub(crate) const GLOW: u8 = 17;
 pub(crate) const MUG: u8 = 18;
 pub(crate) const STEAM: u8 = 19;
-const DECK: u8 = 25;
+pub(crate) const DECK: u8 = 25;
 const REEL: u8 = 26;
 const LEAF: u8 = 27;
 const POT: u8 = 28;
@@ -332,7 +332,7 @@ pub(crate) fn grain(tick: u64, seed: u64, level: f32, f: &mut Frame) {
 }
 
 /// A plant on the sill, its leaves swaying a pixel on a 7-step loop.
-fn plant(tick: u64, x: i32, sill: i32, f: &mut Frame) {
+pub(crate) fn plant(tick: u64, x: i32, sill: i32, f: &mut Frame) {
     const SWAY: [i32; 7] = [0, 0, 1, 1, 0, 0, -1];
     let step = (tick / PLANT_STEP) as usize;
     fill(f, x, sill - 7, 12, 7, POT);

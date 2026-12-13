@@ -296,7 +296,8 @@ None of these change the sound. Follow the web workflow in AGENTS.md (try it in 
 - Then, as wanted: rainy café window, mountain cabin with a fire and aurora, greenhouse, space-station window.
 - Night train done (#87): `train.rs`, a window seat with a curtain, a table and a cup. Stars and the moon by the clock, far hills, villages with lit windows, the near ground and a telegraph pole pass at speeds from the tempo (the pole once a bar); a tunnel for two and a half seconds on a section change, its lamps rushing past; rain runs diagonally. It shares the room's palette. `SceneKind::for_mood` picks it for focus and sleep and the room for the others; S (or the drawer's scene chip, shown with the pixel scene) cycles follow-the-mood, room, night train. A tap on the window opens the rain slider, on the table the room tone's.
 - Beach done (#82): `beach.rs`, no window. Stars, the moon and a shooting star in one 20-second window in six (seeded), a far boat light blinking along the horizon, the sea in palette-cycled bands with the moon's glints, foam that brightens with the music's level, palms, fireflies as many as room tone asks, rain over everything. Relax shows it, and sleep on odd seeds (the train on even ones). Taps: the sky opens rain, the sea hiss, the sand room tone.
-- A scene picker (thumbnails drawn by the same renderer) with "follow the mood" as the default. Scenes and the new textures of I4 go together: the café scene with the café bed, the cabin with the fire.
+- Rooftop done (U6_PR): `rooftop.rs`, standing on a roof across from the seed's skyline (the view's strips, still). A string of lights sags between two poles, its halos growing with the music's level; moths circle the bulbs for room tone; a radio on the ledge blinks on the beat; plants and a steaming mug; a plane's light crosses in one 40-second window in three. Energize shows it; work keeps the room. Taps: the radio opens hiss, the lights room tone, the sky rain.
+- A scene picker (thumbnails drawn by the same renderer); for now S and the drawer's chip cycle the scenes with "follow the mood" as the default. Scenes and the new textures of I4 go together: the café scene with the café bed, the cabin with the fire.
 
 **U7. Company and small surprises.** No person at a desk: that picture belongs to someone else. A small companion that appears in every scene in a different pose (a cat, or a little tape-headed robot) with two or three loops and a reaction on section changes. Rare events (a far window lighting, a shooting star, the cat moving to the sill), seeded so a link shows them again. The now-playing line as a cassette label (key, tempo, seed), which is also the share card; saved seeds as tapes on a shelf.
 
@@ -332,7 +333,7 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | a | U1 renderer | no | | Start any time | done (#77; behind `?pixels` until measured on a phone) |
 | b | U2 the room, alive | no | a | | done (#80; behind `?pixels`) |
 | c | U3 zen mode and keys | no | | Independent of the renderer | done (#78; S in #87; the clock to come) |
-| d | U4–U6 scenes, scene picker | no | a | One scene per PR | night train (#87), beach (#82); rooftop next |
+| d | U4–U6 scenes, scene picker | no | a | One scene per PR | night train (#87), beach (#82), rooftop (U6_PR); picker thumbnails to come |
 | e | U7 companion, events, cassette label | no | b | | |
 
 After steps 2 to 9 the owner should hear the difference this round is about. If the first listening pass after step 5 says the music is now pleasant but samey, do 6 to 8 before anything else; if it says it still sounds synthetic, bring 14 and 17 forward.
