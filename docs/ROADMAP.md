@@ -63,9 +63,9 @@
 - [x] Web (#29): `endless-lofi-wasm` (C ABI, no imports), a hand-written AudioWorklet, the Dioxus UI, a PWA (manifest, offline service worker), `cargo xtask web`, and a workflow that publishes `main` to GitHub Pages
 - [ ] Web on phones: try the media-element route, lock-screen controls and background play on Android Chrome and iOS Safari (tested so far on desktop Chrome)
 - [ ] "Save this track": return to a track, not only to a seed's first track (needs a fast way to reach track N)
-- [ ] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 45 s fade), seed and share link, now-playing line, a small animated scene (web #29 and desktop #39 share `crates/endless-lofi-ui`; Android to follow)
+- [x] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 45 s fade), seed and share link, now-playing line, a small animated scene (web #29 and desktop #39 share `crates/endless-lofi-ui`; Android shows the same screen in its WebView, with the pixel scenes since #88)
 - [x] Desktop app (#9): the same screen in a window (#39), tray icon and media keys (#40: MPRIS on Linux, Now Playing on macOS; SMTC on Windows not done). No packages: install with `cargo install --locked --path apps/endless-lofi-gui` (and `apps/endless-lofi-desktop` for the terminal player)
-- [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal. The shared screen in a WebView and the engine on AAudio; a Media3 session service for background play, the notification, lock-screen and headset controls, audio focus and becoming-noisy. Left: a test on a real phone
+- [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal. The shared screen in a WebView and the engine on AAudio; a Media3 session service for background play, the notification, lock-screen and headset controls, audio focus and becoming-noisy. Installed and running on a real phone (the pixel scene checked through the WebView's devtools, #88). Left: check background play, the lock-screen and headset controls, and audio focus on the phone
 - [x] README rewrite with a web demo link and a short video (#11, PLAN section 6): demo links per mood, a 27 s video of four moods with a GIF fallback (`tools/demo/make_demo.py` remakes both), platform table, library quick start, review by listening
 
 ## Round 2: sound depth, variety and scenes ([PLAN2.md](PLAN2.md))
@@ -103,7 +103,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [x] I2 (#64) pads: Juno-style, tape flutes and strings, a vowel pad, a frozen pad
 - [x] B1 (#66, #70) bass sound: a plucked electric bass model with a pickup, a ladder-filter synth bass, recorded CC0 electric basses (FreePats Yamaha RBX, Karoryfer Fashionbass, Growlybass or Swagbass); the recorded one is Swagbass; the synthesized pluck bass retired in #86
 - [x] B2 (#65) bass lines and grooves: about 25 patterns, lines locked to the kick, a walking-line generator, a riff per track, phrase-end fills, grooves that leave the bass room
-- [ ] I3 QOA-compressed kits, then a Rhodes Mark II, a jazz guitar, an electric bass, a kalimba, two more drum kits, percussion, a rare sax or trumpet lead (QOA instruments, 13.8 to 3.5 MB, in #68; the electric bass in #70; a Rhodes, the Studio Rhodes LA, in #73; a jazz guitar in #74; the kalimba skipped; the Gogodze Phu Vol II and Virtuosity Drums kits in #75; a rare tenor sax lead in #76; tambourine and congas in #79)
+- [x] I3 QOA-compressed kits, then a Rhodes Mark II, a jazz guitar, an electric bass, a kalimba, two more drum kits, percussion, a rare sax or trumpet lead (QOA instruments, 13.8 to 3.5 MB, in #68; the electric bass in #70; a Rhodes, the Studio Rhodes LA, in #73; a jazz guitar in #74; the kalimba skipped; the Gogodze Phu Vol II and Virtuosity Drums kits in #75; a rare tenor sax lead in #76; tambourine and congas in #79)
 - [ ] I4 recorded textures from Freesound CC0 (replaces the texture library item below), with new kinds: café, fire, night, ocean, train (rain and vinyl crackle in #89)
 
 **Learned, offline (optional; each must win a blind A/B):**
@@ -124,9 +124,9 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 **Samples:**
 - [x] Asset pipeline for drums (S3): `assets/manifest.toml` → download → lo-fi treatment → `drums.lofikit`, and the `CREDITS.md` table
 - [x] Drum one-shots from CC0 sources (S3: Karoryfer Big Rusty, Swirly, Unruly)
-- [ ] Melodic instruments: see S5 above
-- [ ] Texture library from Freesound CC0: vinyl, tape hiss, rain, room, café
-- [ ] Record a CC0 Rhodes (2 layers, every minor third; SOUND.md)
+- [x] Melodic instruments: see S5 above
+- [ ] Texture library from Freesound CC0: vinyl, tape hiss, rain, room, café (now I4 above)
+- ~~Record a CC0 Rhodes (2 layers, every minor third; SOUND.md)~~: not needed, the Studio Rhodes LA (CC Sampling+ 1.0) plays since #73
 
 **Variety and polish:**
 - [x] Level sliders for the ambience layers: `Engine::set_texture` (desktop: `rain 0.8`, `hiss +`, `room off`, `rain auto`; GUI sliders come with the apps)
