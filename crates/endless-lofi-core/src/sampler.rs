@@ -85,6 +85,8 @@ impl SampleBank {
     /// Add a recorded texture bed (docs/PLAN2.md I4): `name` from
     /// `fx::BEDS`, stereo frames at `rate` (pass the same buffer twice for
     /// mono), and its RMS if known (otherwise it is measured on loading).
+    /// A one-shot's variant comes the same way: `name` is `shot:<kind>`
+    /// (`fx::SHOTS`), `left` the recording and `right` empty.
     pub fn add_bed(
         &mut self,
         name: &str,

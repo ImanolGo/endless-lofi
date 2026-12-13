@@ -100,7 +100,12 @@ pub fn add_instruments(bank: &mut endless_lofi_core::SampleBank, instruments: Ve
         // A recorded texture bed travels as an "instrument" with two
         // recordings, left and right, and its RMS as its level.
         if let Some(bed) = ins.replaces.strip_prefix(instruments::TEXTURE) {
-            if ins.samples.len() == 2 {
+            if bed.starts_with("shot:") {
+                // One-shots: each sample a variant, mono.
+                for x in ins.samples.drain(..) {
+                    bank.add_bed(bed, ins.rate as f32, x, Vec::new(), None);
+                }
+            } else if ins.samples.len() == 2 {
                 let right = ins.samples.pop().unwrap_or_default();
                 let left = ins.samples.pop().unwrap_or_default();
                 let rms = ins.levels.first().copied();

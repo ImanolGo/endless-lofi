@@ -243,6 +243,16 @@ fn bank(only: Option<&str>) -> SampleBank {
         // Recorded texture beds (rain, vinyl crackle); ENDLESS_LOFI_BEDS=off
         // keeps the synthesized textures alone, for A/B.
         if let Some(name) = ins.replaces.strip_prefix(endless_lofi_assets::TEXTURE) {
+            // One-shots (a page turn, a cup set down), each sample a
+            // variant; ENDLESS_LOFI_SHOTS=off leaves them out, for A/B.
+            if name.starts_with("shot:") {
+                if std::env::var("ENDLESS_LOFI_SHOTS").as_deref() != Ok("off") {
+                    for x in ins.samples {
+                        bank.add_bed(name, ins.rate as f32, x, Vec::new(), None);
+                    }
+                }
+                continue;
+            }
             if std::env::var("ENDLESS_LOFI_BEDS").as_deref() != Ok("off") {
                 let mut lr = ins.samples.into_iter();
                 let (l, r) = (lr.next().unwrap_or_default(), lr.next().unwrap_or_default());

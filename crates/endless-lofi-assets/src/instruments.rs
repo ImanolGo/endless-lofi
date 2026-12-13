@@ -412,7 +412,24 @@ impl<B: AsRef<[u8]>> KeysLoader<B> {
         }
         let zones = self.stream.zones(h)?;
         let (h, mut bank, buffers) = self.current.take().unwrap();
-        if let (Some(bed), 2) = (h.replaces.strip_prefix(TEXTURE), buffers.len()) {
+        if let Some(kind) = h
+            .replaces
+            .strip_prefix(TEXTURE)
+            .filter(|t| t.starts_with("shot:"))
+        {
+            // One-shots: each sample a variant, mono.
+            let mut shots = SampleBank::new();
+            for &b in &buffers {
+                shots.add_bed(
+                    kind,
+                    h.rate as f32,
+                    bank.take_note_sample(b),
+                    Vec::new(),
+                    None,
+                );
+            }
+            engine.add_instruments(shots);
+        } else if let (Some(bed), 2) = (h.replaces.strip_prefix(TEXTURE), buffers.len()) {
             let right = bank.take_note_sample(buffers[1]);
             let left = bank.take_note_sample(buffers[0]);
             let mut beds = SampleBank::new();
@@ -519,7 +536,7 @@ mod tests {
     fn the_texture_beds_are_stereo_loops_with_their_level() {
         let beds: Vec<Instrument> = default_instruments()
             .into_iter()
-            .filter(|i| i.replaces.starts_with(TEXTURE))
+            .filter(|i| i.replaces.starts_with(TEXTURE) && !i.replaces.contains("shot:"))
             .collect();
         let names: Vec<&str> = beds.iter().map(|b| &b.replaces[TEXTURE.len()..]).collect();
         assert_eq!(
@@ -533,6 +550,29 @@ mod tests {
             assert!(b.samples[0].len() as u32 >= 30 * b.rate, "{}", b.name);
             assert!(b.levels[0] > 0.001 && b.levels[0] < 0.3, "{}", b.name);
             assert!(b.zones.is_empty());
+        }
+    }
+
+    #[test]
+    fn the_one_shots_are_short_mono_variants() {
+        let shots: Vec<Instrument> = default_instruments()
+            .into_iter()
+            .filter(|i| i.replaces.starts_with(&format!("{TEXTURE}shot:")))
+            .collect();
+        for kind in ["page", "cup"] {
+            let n: usize = shots
+                .iter()
+                .filter(|s| s.replaces.ends_with(kind))
+                .map(|s| s.samples.len())
+                .sum();
+            assert!(n >= 2, "{n} {kind} variants");
+        }
+        for s in &shots {
+            for x in &s.samples {
+                assert!(x.len() as u32 <= 2 * s.rate, "{}", s.name);
+                let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+                assert!((0.8..0.95).contains(&peak), "{} peak {peak}", s.name);
+            }
         }
     }
 
