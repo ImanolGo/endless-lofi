@@ -168,6 +168,10 @@ impl Host for AndroidHost {
         web::present(canvas, rgba, w, h)
     }
 
+    fn paint(&self, canvas: &str, rgba: &[u8], w: u32, h: u32) {
+        web::paint(canvas, rgba, w, h);
+    }
+
     fn screen(&self, canvas: &str) -> (f64, f64) {
         web::screen(canvas)
     }

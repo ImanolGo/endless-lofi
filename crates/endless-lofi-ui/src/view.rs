@@ -87,6 +87,84 @@ impl SceneKind {
     }
 }
 
+/// The size of a scene picker thumbnail: the portrait layout, which shows
+/// a whole scene (the landscape one leaves room for the panel).
+pub const THUMB: (usize, usize) = (180, 232);
+
+impl SceneKind {
+    /// A still of the scene for `seed` in `mood`, as RGBA, `THUMB` in size.
+    pub fn thumbnail(self, seed: u64, mood: Mood, light: &Light) -> Vec<u8> {
+        let mut frame = Frame::new(THUMB.0, THUMB.1);
+        let mut scenes = Scenes {
+            seed,
+            room: None,
+            train: None,
+            beach: None,
+            rooftop: None,
+        };
+        // A moment into the scene, so the loops are under way.
+        let tick = 40;
+        scenes.draw(self, tick, mood, light, &mut frame);
+        let mut rgba = Vec::new();
+        frame.rgba(&self.palette(mood, tick, light), &mut rgba);
+        rgba
+    }
+}
+
+/// The scene picker (docs/PLAN2.md U4–U6): "auto" (the mood's scene) and
+/// a thumbnail of each scene, drawn by the same renderer for this seed and
+/// mood. `pick` sets the choice.
+#[component]
+pub fn ScenePicker(
+    host: HostRef,
+    seed: ReadSignal<u64>,
+    mood: ReadSignal<Mood>,
+    scene: ReadSignal<Option<SceneKind>>,
+    pick: EventHandler<Option<SceneKind>>,
+) -> Element {
+    let h = host.0.clone();
+    use_effect(move || {
+        let (s, m) = (seed(), mood());
+        let light = Light {
+            hour: h.local_time().map(|t| t.0),
+            moon: h.local_time().map_or(4, |t| moon_phase(t.1)),
+            textures: [0.0; 3],
+            bpm: 80.0,
+            glow: 1,
+            tunnel: false,
+            perk: false,
+        };
+        for (i, kind) in SceneKind::ALL.into_iter().enumerate() {
+            let rgba = kind.thumbnail(s, m, &light);
+            h.paint(&format!("thumb-{i}"), &rgba, THUMB.0 as u32, THUMB.1 as u32);
+        }
+    });
+    let auto = SceneKind::for_mood(mood(), seed());
+    rsx! {
+        div { class: "scenes", role: "group", "aria-label": "Scene",
+            button {
+                class: if scene().is_none() { "chip small on" } else { "chip small" },
+                "aria-pressed": "{scene().is_none()}",
+                title: "Follow the mood: {auto.name()} now (S cycles the scenes)",
+                onclick: move |_| pick.call(None),
+                "auto"
+            }
+            for (i, kind) in SceneKind::ALL.into_iter().enumerate() {
+                button {
+                    key: "{kind.name()}",
+                    class: if scene() == Some(kind) { "thumb on" } else { "thumb" },
+                    "aria-pressed": "{scene() == Some(kind)}",
+                    "aria-label": "{kind.name()}",
+                    title: "{kind.name()}",
+                    onclick: move |_| pick.call(Some(kind)),
+                    canvas { id: "thumb-{i}", width: "{THUMB.0}", height: "{THUMB.1}" }
+                    span { "{kind.name()}" }
+                }
+            }
+        }
+    }
+}
+
 /// One seed's scenes, each made when first shown.
 struct Scenes {
     seed: u64,
@@ -497,6 +575,35 @@ mod tests {
             );
         }
         assert_eq!(tall.px[0], SKY);
+    }
+
+    #[test]
+    fn each_scene_has_its_own_thumbnail() {
+        let light = Light {
+            hour: Some(21.0),
+            moon: 4,
+            textures: [0.0; 3],
+            bpm: 80.0,
+            glow: 1,
+            tunnel: false,
+            perk: false,
+        };
+        let thumbs: Vec<Vec<u8>> = SceneKind::ALL
+            .iter()
+            .map(|k| k.thumbnail(3, Mood::Relax, &light))
+            .collect();
+        for (k, t) in SceneKind::ALL.iter().zip(&thumbs) {
+            assert_eq!(t.len(), THUMB.0 * THUMB.1 * 4, "{k:?}");
+            // Not one flat colour.
+            assert!(t.chunks(4).any(|p| p != &t[..4]), "{k:?}");
+        }
+        for i in 0..thumbs.len() {
+            for j in i + 1..thumbs.len() {
+                assert_ne!(thumbs[i], thumbs[j]);
+            }
+        }
+        // The same seed and mood, the same still.
+        assert_eq!(SceneKind::Beach.thumbnail(3, Mood::Relax, &light), thumbs[2]);
     }
 
     #[test]
