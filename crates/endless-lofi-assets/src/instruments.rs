@@ -522,7 +522,10 @@ mod tests {
             .filter(|i| i.replaces.starts_with(TEXTURE))
             .collect();
         let names: Vec<&str> = beds.iter().map(|b| &b.replaces[TEXTURE.len()..]).collect();
-        assert_eq!(names, ["rain", "crackle"]);
+        assert_eq!(
+            names,
+            ["rain", "crackle", "crickets", "train", "ocean", "city"]
+        );
         for b in &beds {
             assert_eq!(b.samples.len(), 2, "{}", b.name);
             assert_eq!(b.samples[0].len(), b.samples[1].len());

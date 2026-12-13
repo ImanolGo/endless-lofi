@@ -85,7 +85,12 @@ Two recorded texture beds (PLAN2 I4), in the same `keys.lofikit` as two-channel 
 - **Rain:** bassimat's *Rain on the House Roof Window #001* (Freesound 833924, CC0): 48 s from its steady, fuller stretch (50 s in, short-term loudness within 2.2 LU), high-passed twice at 180 Hz (the roof's rumble would muddy the bass) and low-passed at 11 kHz, 24 kHz, looped with a 4 s equal-power crossfade baked in.
 - **Vinyl crackle:** kyles's *vinyl record crackle nice stereo* (Freesound 637931, CC0): 40 s from 2 s in, high-passed twice at 100 Hz, 32 kHz, a 3 s crossfade.
 - **Source files:** Freesound's public high-quality previews (MP3, about 180 kb/s), since the originals need an account; decoded with ffmpeg in the xtask. The previews are far above what a bed 30 dB under the music needs.
-- **Coding:** QOA, accepted for beds at 12 dB SNR (they measure 17–26 dB) instead of the instruments' 35 dB: the error is noise shaped like the recording itself. 2 MB together.
+- **The places' sounds** (PLAN2 I4, #95), played as the room tone of the place the picture shows (`fx::Place`), each 48 s from the steadiest stretch of its recording (1 s RMS within 3–5 dB), with a 4 s crossfade:
+  - **Room, crickets:** felix.blume's *Crickets during the night, close to the beach in Mexico* (Freesound 479041, CC0), 241 s in, high-passed twice at 250 Hz (the surf under them out), 24 kHz.
+  - **Night train:** ujonathan's *On board of a Frecciarossa train* (Freesound 648696, CC0), a 50-minute ride; 591 s in, a smooth high-speed rumble with no announcements, high-passed twice at 60 Hz, low-passed at 6 kHz, 16 kHz.
+  - **Beach, the sea:** felix.blume's *Wave on the beach in Thailand, at 20 meters from the water, during the night* (Freesound 510236, CC0), from 2 s, waves about every 6 s, high-passed twice at 120 Hz, 24 kHz.
+  - **Rooftop, the city:** danner's *Ambience_Berlin_Rooftop* (Freesound 426894, CC0), 243 s in, its calmest stretch, high-passed twice at 80 Hz, low-passed at 6 kHz, 16 kHz.
+- **Coding:** QOA, accepted for beds at 12 dB SNR (they measure 17–40 dB) instead of the instruments' 35 dB: the error is noise shaped like the recording itself. 2 MB for rain and crackle, 3.1 MB for the four places.
 - **Playback** (core, `fx::Bed`): looped with linear interpolation at the bed's own rate, at the level of the texture it plays under (rain at −30 dBFS RMS at level 1, as the synthesized rain was; crackle at −47 dBFS, a little under the hiss it joins). A bed that is silent when a track starts jumps to another place in its loop, on its own random stream. Rain replaces the synthesized rain; crackle joins the synthesized hiss. Until a bed loads (on the web, after the instruments are fetched), the synthesized texture plays.
 
 ## Data: groove templates
