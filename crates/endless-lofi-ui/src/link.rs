@@ -1,6 +1,7 @@
 //! The share link: what plays, in the URL's fragment, such as
-//! `#mood=focus&seed=42&rain=0.3&hiss=auto`. Opening it plays the same
-//! music from the seed's first track, with the same texture settings.
+//! `#mood=focus&seed=42&track=5&rain=0.3&hiss=auto`. Opening it plays the
+//! same music from the seed's first track (or its `track`th, a saved
+//! track), with the same texture settings.
 //! The fragment never reaches a server.
 
 use endless_lofi_core::Mood;
@@ -12,6 +13,9 @@ pub const TEXTURE_KEYS: [&str; 3] = ["rain", "hiss", "room"];
 pub struct Link {
     pub mood: Mood,
     pub seed: Option<u64>,
+    /// The seed's track to start from (`Command::SetTrack`): `None` for
+    /// its first.
+    pub track: Option<u64>,
     /// `None` while the mood decides (left out of the link, or `auto`).
     pub textures: [Option<f32>; 3],
 }
@@ -21,6 +25,7 @@ impl Default for Link {
         Link {
             mood: Mood::Focus,
             seed: None,
+            track: None,
             textures: [None; 3],
         }
     }
@@ -38,6 +43,7 @@ impl Link {
             match key {
                 "mood" => link.mood = Mood::from_name(value).unwrap_or(link.mood),
                 "seed" => link.seed = value.parse().ok().or(link.seed),
+                "track" => link.track = value.parse().ok().filter(|t| *t > 1),
                 _ => {
                     if let Some(i) = TEXTURE_KEYS.iter().position(|k| *k == key) {
                         link.textures[i] = value
@@ -57,6 +63,9 @@ impl Link {
         let mut s = format!("#mood={}", self.mood.name());
         if let Some(seed) = self.seed {
             s += &format!("&seed={seed}");
+            if let Some(t) = self.track.filter(|t| *t > 1) {
+                s += &format!("&track={t}");
+            }
         }
         for (key, level) in TEXTURE_KEYS.iter().zip(self.textures) {
             if let Some(l) = level {
@@ -79,6 +88,7 @@ mod tests {
         let link = Link {
             mood: Mood::Relax,
             seed: Some(u64::MAX),
+            track: None,
             textures: [Some(0.3), None, Some(0.0)],
         };
         assert_eq!(
@@ -86,6 +96,24 @@ mod tests {
             "#mood=relax&seed=18446744073709551615&rain=0.3&room=0"
         );
         assert_eq!(Link::parse(&link.fragment()), link);
+        // A saved track.
+        let saved = Link {
+            track: Some(7),
+            ..link
+        };
+        assert_eq!(
+            saved.fragment(),
+            "#mood=relax&seed=18446744073709551615&track=7&rain=0.3&room=0"
+        );
+        assert_eq!(Link::parse(&saved.fragment()), saved);
+        // The first track is the seed's start; no track without a seed.
+        assert_eq!(Link::parse("#seed=3&track=1").track, None);
+        assert_eq!(Link::parse("#seed=3&track=x").track, None);
+        let no_seed = Link {
+            seed: None,
+            ..saved
+        };
+        assert!(!no_seed.fragment().contains("track"));
     }
 
     #[test]

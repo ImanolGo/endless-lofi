@@ -30,6 +30,10 @@ pub enum Command {
     /// Start over from `seed` after the transition bar: the tracks that
     /// follow are those of a fresh engine with that seed, from track 1.
     SetSeed(u64),
+    /// Like `SetSeed`, then on to the seed's `track`th track (from 1), as
+    /// if it had played that far: a saved track. The engine composes its
+    /// way there in a fraction of a second, silent, and fades in.
+    SetTrack { seed: u64, track: u64 },
     /// Fade out over the last `fade_seconds` of `seconds`, then pause.
     /// `seconds <= 0` cancels a running timer.
     SleepTimer { seconds: f32, fade_seconds: f32 },
@@ -74,6 +78,18 @@ impl Command {
                 fade_seconds,
             } => w(6, 0, 0, seconds, fade_seconds),
             Command::SetVolume(v) => w(7, 0, 0, v, 0.0),
+            // The track goes in `x` and `y` as two 16-bit halves (f32
+            // holds them exactly), the seed in `a` and `b`.
+            Command::SetTrack { seed, track } => {
+                let t = track.min(u32::MAX as u64) as u32;
+                w(
+                    9,
+                    (seed >> 32) as u32,
+                    seed as u32,
+                    (t >> 16) as f32,
+                    (t & 0xFFFF) as f32,
+                )
+            }
         }
     }
 }
@@ -95,6 +111,15 @@ impl Words {
                 fade_seconds: y,
             },
             7 => Command::SetVolume(x),
+            9 => {
+                if !(x.is_finite() && y.is_finite() && x >= 0.0 && y >= 0.0) {
+                    return None;
+                }
+                Command::SetTrack {
+                    seed: ((a as u64) << 32) | b as u64,
+                    track: ((x as u64 & 0xFFFF) << 16) | (y as u64 & 0xFFFF),
+                }
+            }
             _ => return None,
         })
     }
@@ -117,6 +142,14 @@ mod tests {
                 fade_seconds: 45.0,
             },
             Command::SetVolume(0.7),
+            Command::SetTrack {
+                seed: u64::MAX - 3,
+                track: 1,
+            },
+            Command::SetTrack {
+                seed: 42,
+                track: 123_456,
+            },
         ];
         all.extend(Mood::ALL.map(Command::SetMood));
         for t in Texture::ALL {
@@ -136,7 +169,7 @@ mod tests {
             a,
             ..Words::default()
         };
-        assert_eq!(w(8, 0).decode(), None);
+        assert_eq!(w(10, 0).decode(), None);
         assert_eq!(w(2, 5).decode(), None);
         assert_eq!(w(3, 3).decode(), None);
     }

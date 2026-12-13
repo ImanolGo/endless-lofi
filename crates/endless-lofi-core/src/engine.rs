@@ -921,6 +921,9 @@ pub struct Engine {
     skip: bool,
     pending_seed: Option<u64>,
     seed: u64,
+    /// The track to reach after a new seed (`Command::SetTrack`): the
+    /// engine composes up to it, silent, a few steps per frame.
+    seek: Option<u64>,
     /// Transport (`Play`/`Pause` fade), sleep timer and output volume.
     playing: bool,
     transport: f32,
@@ -1076,6 +1079,7 @@ impl Engine {
             skip: false,
             pending_seed: None,
             seed,
+            seek: None,
             playing: true,
             transport: 1.0,
             sleep: None,
@@ -1251,7 +1255,23 @@ impl Engine {
             Command::SetMood(m) => self.set_mood(m),
             Command::SetTexture(t, level) => self.set_texture(t, level),
             Command::Skip => self.skip = true,
-            Command::SetSeed(seed) => self.pending_seed = Some(seed),
+            Command::SetSeed(seed) => {
+                self.pending_seed = Some(seed);
+                self.seek = None;
+            }
+            Command::SetTrack { seed, track } => {
+                self.pending_seed = Some(seed);
+                self.seek = (track > 1).then_some(track);
+                if self.track_count <= 1 && self.bar == 0 {
+                    // Sent as the music starts (opening a saved track):
+                    // start over now, as `Engine::new` would with the
+                    // seed, rather than after a bar and a transition.
+                    self.new_track();
+                    self.step = 0;
+                    self.samples_to_step = 0.0;
+                    self.track_frames = 0;
+                }
+            }
             Command::SleepTimer {
                 seconds,
                 fade_seconds,
@@ -1631,6 +1651,7 @@ impl Engine {
     /// that study what is composed over hours (`cargo xtask variety`).
     /// Not for the audio thread: the voices it starts are dropped.
     pub fn advance(&mut self, frames: u64) {
+        // (`seek_step` jumps a step at a time to the same place.)
         for _ in 0..frames {
             self.samples_to_step -= 1.0;
             if self.samples_to_step <= 0.0 {
@@ -1641,6 +1662,52 @@ impl Engine {
             self.frames_played += 1;
             self.track_frames += 1;
         }
+    }
+
+    /// Compose up to the next step as `advance` would, frame by frame, in
+    /// one jump: what `Command::SetTrack` uses to reach its track. Real-time
+    /// safe, as `on_step` is; the voices it starts are dropped.
+    fn seek_step(&mut self) {
+        let k = self.samples_to_step.ceil().max(1.0);
+        // `advance` counts the frames before the step, steps, then counts
+        // the step's own frame (after `new_track` may have reset it).
+        self.samples_to_step -= k;
+        self.frames_played += k as u64;
+        self.track_frames += k as u64 - 1;
+        self.on_step();
+        self.samples_to_step += self.step_samples();
+        self.voices.clear();
+        self.track_frames += 1;
+    }
+
+    /// Steps composed per output frame while seeking: about 20 tracks in a
+    /// fifth of a second, while each frame stays far under its budget.
+    const SEEK_STEPS_PER_FRAME: u32 = 2;
+
+    /// While a `SetTrack` seeks, compose ahead and return true (the frame
+    /// is silent). Once it is there the music fades in from the track's
+    /// first step.
+    fn seeking(&mut self) -> bool {
+        let Some(target) = self.seek else {
+            return false;
+        };
+        if self.pending_seed.is_some() {
+            // The new seed takes over at the transition bar.
+            return false;
+        }
+        for _ in 0..Self::SEEK_STEPS_PER_FRAME {
+            // Stop on the step before the track starts, so its first step
+            // is played, not composed and dropped: the music comes back a
+            // sixteenth later, fading in.
+            let starts_next = self.step == 0 && self.bar >= self.track.song.bars;
+            if self.track_count >= target || (starts_next && self.track_count + 1 >= target) {
+                self.seek = None;
+                self.transport = 0.0;
+                return true;
+            }
+            self.seek_step();
+        }
+        true
     }
 
     /// The progression of the current section.
@@ -2986,6 +3053,10 @@ impl Engine {
             }
         }
         self.volume += (self.volume_target - self.volume) / (0.05 * self.sr);
+        if self.seeking() {
+            self.meter *= 0.999;
+            return ([0.0; 2], Stems::SILENT);
+        }
         let (mut out, stems) = self.next_frame();
         let g = self.transport * sleep_gain * self.volume;
         if g != 1.0 {
@@ -5021,6 +5092,87 @@ mod tests {
             // The random stream is in the same place.
             assert_eq!(played.rng.f32(), composed.rng.f32());
         }
+    }
+
+    #[test]
+    fn a_saved_track_is_reached_as_if_played() {
+        let sr = 4_000.0;
+        for (mood, late) in [
+            (Mood::Focus, false),
+            (Mood::Sleep, true),
+            (Mood::Work, false),
+        ] {
+            // Played: one frame at a time, to the start of track 4.
+            let mut played = Engine::new(sr, 3, mood);
+            while played.status().track < 4 {
+                played.advance(1);
+            }
+            // Saved: another seed playing, then `SetTrack` to seed 3's
+            // fourth track, which it reaches in well under a second.
+            let mut saved = Engine::new(sr, 77, mood);
+            // Sent as the music starts, or 30 s into it.
+            let mut buf = vec![0.0f32; 2 * if late { 120_000 } else { 100 }];
+            saved.render(&mut buf);
+            buf.truncate(2);
+            saved.apply(Command::SetTrack { seed: 3, track: 4 });
+            let mut silent_frames = 0;
+            while saved.seek.is_some() || saved.pending_seed.is_some() {
+                let waiting = saved.pending_seed.is_some();
+                saved.render(&mut buf);
+                if !waiting {
+                    silent_frames += 1;
+                    assert_eq!(buf[..2], [0.0, 0.0]);
+                }
+            }
+            assert!(silent_frames < (sr * 0.5) as u32, "{silent_frames}");
+            // It stops a step before the track, so its first step plays.
+            assert_eq!(saved.status().track, 3);
+            while saved.status().track < 4 {
+                saved.render(&mut buf);
+            }
+            let (p, c) = (played.status(), saved.status());
+            assert_eq!(
+                (p.track, p.bar, p.key, p.bpm, p.progression),
+                (c.track, c.bar, c.key, c.bpm, c.progression)
+            );
+            assert_eq!(
+                (p.instruments, p.melody, p.drums),
+                (c.instruments, c.melody, c.drums)
+            );
+            assert_eq!(played.rng.f32(), saved.rng.f32());
+            // And the music comes back.
+            let mut out = vec![0.0f32; 2 * 4_000];
+            saved.render(&mut out);
+            assert!(out.iter().any(|x| x.abs() > 0.01));
+        }
+    }
+
+    #[test]
+    fn seeking_a_step_at_a_time_is_advancing_a_frame_at_a_time() {
+        let sr = 4_000.0;
+        let mut a = Engine::new(sr, 5, Mood::Work);
+        let mut b = Engine::new(sr, 5, Mood::Work);
+        for _ in 0..3_000 {
+            a.seek_step();
+        }
+        b.advance(a.frames_played);
+        assert_eq!(
+            (
+                a.frames_played,
+                a.track_frames,
+                a.samples_to_step,
+                a.step,
+                a.bar
+            ),
+            (
+                b.frames_played,
+                b.track_frames,
+                b.samples_to_step,
+                b.step,
+                b.bar
+            )
+        );
+        assert_eq!(a.status().track, b.status().track);
     }
 
     #[test]

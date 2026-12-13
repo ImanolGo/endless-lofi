@@ -26,25 +26,26 @@ pub fn write(tapes: &[Link]) -> String {
         .join("\n")
 }
 
-/// The shelf with `link` first: the same mood and seed kept once, with
+/// The shelf with `link` first: the same mood, seed and track kept once, with
 /// the textures it has now.
 pub fn keep(tapes: &[Link], link: Link) -> Vec<Link> {
     let mut out = vec![link];
     out.extend(
         tapes
             .iter()
-            .filter(|t| (t.mood, t.seed) != (link.mood, link.seed))
+            .filter(|t| (t.mood, t.seed, t.track) != (link.mood, link.seed, link.track))
             .copied(),
     );
     out.truncate(MOST);
     out
 }
 
-/// What a tape's spine says: the mood and the seed.
+/// What a tape's spine says: the mood, the seed and a saved track.
 pub fn spine(tape: &Link) -> String {
-    match tape.seed {
-        Some(s) => format!("{} {s}", tape.mood.name()),
-        None => tape.mood.name().to_string(),
+    match (tape.seed, tape.track) {
+        (Some(s), Some(t)) => format!("{} {s} · {t}", tape.mood.name()),
+        (Some(s), None) => format!("{} {s}", tape.mood.name()),
+        _ => tape.mood.name().to_string(),
     }
 }
 
@@ -83,5 +84,13 @@ mod tests {
             vec![tape(Mood::Sleep, 5)]
         );
         assert_eq!(spine(&b), "sleep 99");
+        // Tracks of one seed are tapes of their own.
+        let b5 = Link {
+            track: Some(5),
+            ..b
+        };
+        assert_eq!(spine(&b5), "sleep 99 · 5");
+        assert_eq!(keep(&keep(&[], b), b5), vec![b5, b]);
+        assert_eq!(parse(&write(&[b5])), vec![b5]);
     }
 }

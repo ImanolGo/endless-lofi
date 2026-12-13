@@ -121,6 +121,10 @@ struct Ui {
     faded: Signal<bool>,
     /// The scene the listener picked, or `None` to follow the mood.
     scene: Signal<Option<SceneKind>>,
+    /// Whether every track since the seed began was in the mood playing
+    /// now: then this track can be saved (`Command::SetTrack` composes the
+    /// seed's tracks in one mood). A mood change ends it until a new seed.
+    one_mood: Signal<bool>,
     /// The clock in the scene's corner.
     show_clock: Signal<bool>,
     /// The tapes on the shelf, or `None` where the host keeps none.
@@ -195,6 +199,10 @@ impl Ui {
             }
             Action::Skip => self.send(Command::Skip),
             Action::Mood(mood) => {
+                if mood != self.link.peek().mood {
+                    self.one_mood.set(false);
+                    self.link.write().track = None;
+                }
                 self.link.write().mood = mood;
                 self.send(Command::SetMood(mood));
                 self.save_link();
@@ -202,6 +210,8 @@ impl Ui {
             Action::NewSeed => {
                 let seed = self.host().random_seed();
                 self.link.write().seed = Some(seed);
+                self.link.write().track = None;
+                self.one_mood.set(true);
                 self.send(Command::SetSeed(seed));
                 self.save_link();
             }
@@ -252,7 +262,7 @@ impl Ui {
                 self.act(Action::Texture(i, level));
             }
             Action::Share => {
-                let link = *self.link.peek();
+                let link = self.here();
                 let host = self.host();
                 // The share card says what the cassette label says.
                 let title = match self.status.peek().as_ref() {
@@ -266,7 +276,7 @@ impl Ui {
                 });
             }
             Action::KeepTape => {
-                let link = *self.link.peek();
+                let link = self.here();
                 let Some(shelf) = self.tapes.peek().clone() else {
                     return;
                 };
@@ -284,10 +294,14 @@ impl Ui {
                     return;
                 };
                 self.link.set(tape);
+                self.one_mood.set(true);
                 if self.running() {
                     self.send(Command::SetMood(tape.mood));
                     if let Some(seed) = tape.seed {
-                        self.send(Command::SetSeed(seed));
+                        self.send(match tape.track {
+                            Some(track) => Command::SetTrack { seed, track },
+                            None => Command::SetSeed(seed),
+                        });
                     }
                     for (i, level) in tape.textures.into_iter().enumerate() {
                         self.send(Command::SetTexture(Texture::ALL[i], level));
@@ -342,6 +356,10 @@ impl Ui {
         spawn(async move {
             match starting.await {
                 Ok(a) => {
+                    // A saved track: on to it before the first bar ends.
+                    if let Some(track) = link.track {
+                        a.send(Command::SetTrack { seed, track });
+                    }
                     for (i, level) in link.textures.iter().enumerate() {
                         if level.is_some() {
                             a.send(Command::SetTexture(Texture::ALL[i], *level));
@@ -370,6 +388,18 @@ impl Ui {
                 }
             }
         });
+    }
+
+    /// What plays now, as a link: with the track, once past the first, if
+    /// it can be saved (see `one_mood`).
+    fn here(&self) -> Link {
+        let mut link = *self.link.peek();
+        let track = self.status.peek().as_ref().map(|s| s.track);
+        link.track = match track {
+            Some(t) if *self.one_mood.peek() && link.seed.is_some() => Some(t).filter(|t| *t > 1),
+            _ => None,
+        };
+        link
     }
 
     fn save_link(&self) {
@@ -500,6 +530,7 @@ pub fn App(host: HostRef) -> Element {
     let zen = use_signal(|| false);
     let faded = use_signal(|| false);
     let scene = use_signal(|| None);
+    let one_mood = use_signal(|| true);
     let show_clock = use_signal(|| false);
     let tapes = use_signal(|| host.peek().0.tapes().map(|t| tapes::parse(&t)));
     let quiet = use_hook(|| CopyValue::new(0u32));
@@ -517,6 +548,7 @@ pub fn App(host: HostRef) -> Element {
         zen,
         faded,
         scene,
+        one_mood,
         show_clock,
         tapes,
         quiet,
