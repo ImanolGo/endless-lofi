@@ -1,12 +1,57 @@
 # Roadmap
 
-**This is the status page.** Every piece of work is a checkbox here. The reasoning behind the current work and its order are in [PLAN.md](PLAN.md) (section 7 lists the same steps with their PRs). Details of the sound work are in [SOUND.md](SOUND.md), and sources in [REFERENCES.md](REFERENCES.md).
+**This is the status page.** Every piece of work is a checkbox here. The current plan is [PLAN3.md](PLAN3.md) (round 3; its section 6 orders the steps). [PLAN2.md](PLAN2.md) and [PLAN.md](PLAN.md) are the record of rounds 2 and 1. Details of the sound work are in [SOUND.md](SOUND.md), and sources in [REFERENCES.md](REFERENCES.md).
 
-**Now (December 2026):** Phase 0 sound work is done through PLAN step S5 (audit tool, mix, groove with drummers' templates, sampled drum kits, loop-first composer, sampled melodic instruments). The control layer (#26) gives apps play, pause, skip, seed, a sleep timer and volume. The web app (#29), the desktop window (#39, #40) and the Android app (#45, #46) share one screen and play all five moods; the terminal player stays, with a JSON mode for scripts (#38).
+**Where we are (14 December 2026):** rounds 1 and 2 are done. The engine composes, plays and mixes all five moods with the round-2 sound (dark keys, width, glue, tape, space, played chords, a hook that develops, many forms, recorded and modelled instruments, recorded textures). The same screen with the parametric scenes (U8) runs on the web, the desktop window and Android; the terminal player stays for scripts. Round 2 closed on 2026-12-14: V2 (the session shape) moves to round 3, and the learned steps (L1–L3), snaps and claps, and café and fire textures are dropped (PLAN2 section 6 says why).
 
-**Still open in Phase 0:** the listening pass on every mood, which decides the exit criterion. S6 (harmony tables) was dropped: its dataset is non-commercial. Every sound PR waits for the owner to listen (see AGENTS.md, Workflow).
+**Now: round 3, from captivating to released** ([PLAN3.md](PLAN3.md)). The goal is a 1.0 that people other than the owner install, leave on for hours and share. Next up: R0 (benchmark) and R4 (golden renders), then R2 (determinism across targets), R1 and R3 (long runs, budgets in CI), and the first listening panel (E1). These decide what the sound work does next. Every sound PR still waits for the owner to listen (AGENTS.md, Workflow).
 
-**Next: round 2** ([PLAN2.md](PLAN2.md), evidence in [RESEARCH2.md](RESEARCH2.md)). Measured against 40 reference tracks, the engine is now right in level, punch and loop, and still nearly mono, too bright above 5 kHz, static in timbre and the same shape every track. Round 2 starts with the audit columns (T0), then dark keys and shaped noise (M1), played chords and phrases (P1), width (M2), glue (M3), variety (V1) and a hook that develops (C1). The screen gets a scene renderer and new scenes alongside. Testing the Android app on a real phone and the web app on phones (Android Chrome, iOS Safari) is open.
+**Open from earlier rounds, now part of round 3:** the listening pass and the Phase 0 exit criterion (→ E1, X1), web on phones (→ D3), Android headset buttons and unplugging (→ D3), Windows media keys (→ D3), the blind panel (→ E1), the focus boost (→ F1), session drift (→ V2).
+
+## Round 3: released ([PLAN3.md](PLAN3.md))
+
+Steps that don't change the sound can run while a sound PR waits. The order is in PLAN3.md section 6.
+
+**Readiness tools (no sound change):**
+- [ ] R0 performance benchmark: `cargo xtask bench`, a `?bench` page on the web, an Android debug screen; fix the worst offenders bit-identically
+- [ ] R1 long runs: `cargo xtask soak <hours>`
+- [ ] R2 determinism across targets: note-event hashes on x86-64, ARM64 and WASM
+- [ ] R3 budgets in CI: download, package size, licences
+- [ ] R4 golden renders for every effect
+
+**Evaluation:**
+- [ ] E1 the listening panel (10–20 listeners, `tools/panel/`, results in `docs/PANEL.md`); once now, once before the release
+- [ ] E2 instrument tournament: every recorded instrument against its synthesized voice, blind
+- [ ] E3 fatigue check, then retune V1 and V2
+
+**DSP quality** (sound changes, small):
+- [ ] Q1 oversampling around every nonlinearity
+- [ ] Q2 a state-variable filter for cutoffs that move
+- [ ] Q3 cubic reads from modulated delays
+- [ ] Q4 modulation from the position, Q5 integer phase
+- [ ] Q6 echo, crush and glue details
+- [ ] Q7 grains and slices (optional, only if they win their A/B)
+
+**Sound policy and synthesis:**
+- [ ] S0 the sound policy, written down
+- [ ] S1 prune the recordings that lose; load instruments per mood on the web
+- [ ] S2 better models, one per PR (Rhodes-style e-piano first if it's close)
+- [ ] S3 vinyl stylus distortion
+- [ ] S4 brushes
+- [ ] S5 Faust physical models (experiment, only if S2 stalls)
+
+**Variety and function:**
+- [ ] V2 a session with a shape (from PLAN2): a drifting state, an energy arc, related keys between tracks
+- [ ] F1 focus modulation (opt-in, experimental)
+- [ ] F2 sleep that winds down
+
+**Distribution:**
+- [ ] D1 credits everywhere: an About screen from `CREDITS.md`, a test for missing credits
+- [ ] D2 seeds that travel: save this track (done, #94), a share card from the cassette label, a daily seed
+- [ ] D3 release builds and phone tests: web on Android Chrome and iOS Safari, Android on two phones and a signed APK (then F-Droid), desktop packages, versioned links
+- [ ] D4 privacy and offline statement, with its test
+- [ ] D5 the landing page
+- [ ] X1 release 1.0
 
 ## Phase 0: sound and core (desktop)
 
@@ -53,24 +98,24 @@
 - [x] S4 loop-first composer (#25): one 4- or 8-bar loop per track with a hook written once, arranged as intro → groove → hook → (B) → breakdown → return → outro over 130–170 s; fades, filter moves, fills and drops at section ends
 - [x] S5 melodic samples, one instrument per PR with a blind A/B against its synth: electric piano (sampled Wurlitzer, #30), upright piano (VCSL, #31), upright bass (Meatbass, #32), vibraphone (VCSL, #34), nylon guitar (FreePats, #35), and the "resample" trick (#36) (PLAN order #8). On the web they load after the music starts (first download about 1.2 MB)
 - ~~S6 harmony tables from Chordonomicon~~: dropped, the dataset is CC BY-NC 4.0 (PLAN decision 4)
-- [ ] Listening pass on every mood; tune levels and timbres
+- [ ] Listening pass on every mood; tune levels and timbres (→ round 3, E1)
 
-**Exit criterion:** 30 minutes of any mood that friends would leave on while working.
+**Exit criterion:** 30 minutes of any mood that friends would leave on while working. Round 3 measures it with the panel (E1) and closes it at the release (X1).
 
 ## Phase 1: apps ([PLAN.md](PLAN.md) section 5)
 
 - [x] Control layer (#26): `Command` and `Engine::apply` for play, pause (fade), mood, textures, skip, seed, sleep timer (in the engine) and volume; `Status` with seed, elapsed time, sleep time left and output RMS; the desktop player uses `rtrb` queues both ways
 - [x] Web (#29): `endless-lofi-wasm` (C ABI, no imports), a hand-written AudioWorklet, the Dioxus UI, a PWA (manifest, offline service worker), `cargo xtask web`, and a workflow that publishes `main` to GitHub Pages
-- [ ] Web on phones: try the media-element route, lock-screen controls and background play on Android Chrome and iOS Safari (tested so far on desktop Chrome)
+- [ ] Web on phones (→ round 3, D3): try the media-element route, lock-screen controls and background play on Android Chrome and iOS Safari (tested so far on desktop Chrome)
 - [x] "Save this track": return to a track, not only to a seed's first track (#94: links and tapes carry `track=N`; `Command::SetTrack` composes the seed's tracks up to it, silent, two steps a frame, about 0.2 s for 20 tracks; exact when the session kept one mood since the seed began, otherwise the seed's start is saved)
 - [x] One screen on every platform: play button, five mood chips, texture drawer, sleep timer (15, 30, 60 minutes with a 45 s fade), seed and share link, now-playing line, a small animated scene (web #29 and desktop #39 share `crates/endless-lofi-ui`; Android shows the same screen in its WebView, with the pixel scenes since #88)
 - [x] Desktop app (#9): the same screen in a window (#39), tray icon and media keys (#40: MPRIS on Linux, Now Playing on macOS; SMTC on Windows not done). No packages: install with `cargo install --locked --path apps/endless-lofi-gui` (and `apps/endless-lofi-desktop` for the terminal player)
-- [ ] Android (#10): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal. The shared screen in a WebView and the engine on AAudio; a Media3 session service for background play, the notification, lock-screen and headset controls, audio focus and becoming-noisy. Tested on a real phone (#96): music on in the background and with the screen locked, audio focus held, pause, play and next from the lock screen; the lock-screen card now follows the tracks with the screen off. Left: headset buttons and unplugging
+- [ ] Android (#10; the rest → round 3, D3): thin Kotlin shell with a Media3 session service, Rust through cargo-ndk, AAudio through cpal. The shared screen in a WebView and the engine on AAudio; a Media3 session service for background play, the notification, lock-screen and headset controls, audio focus and becoming-noisy. Tested on a real phone (#96): music on in the background and with the screen locked, audio focus held, pause, play and next from the lock screen; the lock-screen card now follows the tracks with the screen off. Left: headset buttons and unplugging
 - [x] README rewrite with a web demo link and a short video (#11, PLAN section 6): demo links per mood, a 27 s video of four moods with a GIF fallback (`tools/demo/make_demo.py` remakes both), platform table, library quick start, review by listening
 
-## Round 2: sound depth, variety and scenes ([PLAN2.md](PLAN2.md))
+## Round 2: sound depth, variety and scenes ([PLAN2.md](PLAN2.md)), closed 2026-12-14
 
-Sound steps go one at a time and wait for the owner's ears; screen and tool steps can run alongside. The order is in PLAN2.md section 6.
+Everything here is done or dropped; V2 moved to round 3.
 
 **Tools:**
 - [x] T0 (#49): the round-2 columns in `cargo xtask audit` (width per band, pump, flux, noise floor, octave bands) with target bands per mood, and `cargo xtask variety`
@@ -96,7 +141,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 
 **Variety:**
 - [x] V1 pools and memory (#54): re-weighted instrument pools, a no-repeat memory, per-track sound draws (replaces "a longer no-repeat memory" below)
-- [ ] V2 a session with a shape: a drifting state, an energy arc, related keys between tracks (replaces "session-level style drift" below)
+- ~~V2 a session with a shape~~: moved to round 3 (V2)
 
 **Instruments and samples:**
 - [x] I1 (#62) modal mallets (marimba, kalimba, glockenspiel, celesta, music box) and a pickup e-piano
@@ -104,12 +149,11 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [x] B1 (#66, #70) bass sound: a plucked electric bass model with a pickup, a ladder-filter synth bass, recorded CC0 electric basses (FreePats Yamaha RBX, Karoryfer Fashionbass, Growlybass or Swagbass); the recorded one is Swagbass; the synthesized pluck bass retired in #86
 - [x] B2 (#65) bass lines and grooves: about 25 patterns, lines locked to the kick, a walking-line generator, a riff per track, phrase-end fills, grooves that leave the bass room
 - [x] I3 QOA-compressed kits, then a Rhodes Mark II, a jazz guitar, an electric bass, a kalimba, two more drum kits, percussion, a rare sax or trumpet lead (QOA instruments, 13.8 to 3.5 MB, in #68; the electric bass in #70; a Rhodes, the Studio Rhodes LA, in #73; a jazz guitar in #74; the kalimba skipped; the Gogodze Phu Vol II and Virtuosity Drums kits in #75; a rare tenor sax lead in #76; tambourine and congas in #79)
-- [ ] I4 recorded textures from Freesound CC0 (replaces the texture library item below), with new kinds: café, fire, night, ocean, train (rain and vinyl crackle in #89; the places' sounds as room tone in #95)
+- [x] I4 recorded textures from Freesound CC0: rain and vinyl crackle (#89); the places' sounds as room tone, crickets, train, sea and city (#95); a page turned and a cup set down (#99). Café and fire dropped: no scene shows them
 
 **Learned, offline (optional; each must win a blind A/B):**
-- [ ] L1 sound-matched preset tables for the synth voices
-- [ ] L2 a DDSP-style timbre model for leads (prototype)
-- [ ] L3 a drum-hit generator: a VAE over a parametric drum, against a layering baseline (prototype)
+- ~~L1 sound-matched preset tables~~: dropped; round 3's S2 improves the models themselves
+- ~~L2 a DDSP-style timbre model, L3 a drum-hit generator~~: dropped; PLAN3 section 2 finds neural synthesis not worth its cost here
 
 **The screen:**
 - [x] U0 a new icon: a loop of tape as an infinity sign (`tools/icon.py`), with maskable, monochrome and favicon versions
@@ -120,31 +164,29 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 - [x] U7 a companion, rare events, the now-playing line as a cassette label (the cat and the seeded events in #84; the cassette label, the share title and the tape shelf in #85)
 - [x] U8 parametric scenes: five places in front of generated views, any mood on any of them, the radio, lamp, mug and plant at the same spot in every place, the weather and the light set by the mood, the track, the clock and the music; `?debug` pins any of it; moods fade, scenes crossfade (#100; the cat retired); in the desktop window too (#102)
 
-## Phase 2: samples, variety and polish
+## Phase 2: samples, variety and polish (folded into rounds 2 and 3)
 
 **Samples:**
 - [x] Asset pipeline for drums (S3): `assets/manifest.toml` → download → lo-fi treatment → `drums.lofikit`, and the `CREDITS.md` table
 - [x] Drum one-shots from CC0 sources (S3: Karoryfer Big Rusty, Swirly, Unruly)
 - [x] Melodic instruments: see S5 above
-- [ ] Texture library from Freesound CC0: vinyl, tape hiss, rain, room, café (now I4 above)
+- [x] Texture library from Freesound CC0: done as I4 above
 - ~~Record a CC0 Rhodes (2 layers, every minor third; SOUND.md)~~: not needed, the Studio Rhodes LA (CC Sampling+ 1.0) plays since #73
 
 **Variety and polish:**
 - [x] Level sliders for the ambience layers: `Engine::set_texture` (desktop: `rain 0.8`, `hiss +`, `room off`, `rain auto`; GUI sliders come with the apps)
 - [x] A quick switch: a mood change, skip or new seed fades out in 0.6 s and starts the next track at once, instead of after a transition bar (2–6 s)
-- [ ] Session-level style drift and a longer no-repeat memory
-- [ ] Repetition metrics logged per session (unique-chord-sequence ratio, kit reuse)
-- [ ] Blind listening panel (10–20 people, 30-minute sessions)
-- [ ] Optional 16 Hz amplitude-modulation "focus boost" (experimental; Woods et al. 2024)
-
-## Phase 3: data and ML (optional)
-
-See [ML.md](ML.md). No neural model for now: data helps as tables (S2 second half, S6).
-
-- [ ] A small GrooVAE-style humaniser, only if the groove tables are not enough
-- [ ] A melody-model experiment, only after S4 and only if it wins a blind A/B against the rules
+- [x] A longer no-repeat memory: V1 (#54); session-level drift → round 3, V2
+- [x] Repetition metrics: `cargo xtask variety` (T0, #49) reports shares, runs and repeats over a long session
+- [ ] Blind listening panel (10–20 people, 30-minute sessions) → round 3, E1
+- [ ] Optional amplitude-modulation "focus boost" (experimental; Woods et al. 2024) → round 3, F1
 
 ## Ideas parking lot
+
+Not planned in any round. Pick one up only with a reason from the panel or the owner.
+
+- A small GrooVAE-style humaniser, if the groove tables stop being enough ([ML.md](ML.md))
+- A melody model, only if it beats the rules in a blind A/B ([ML.md](ML.md))
 - Per-user "more like this" steering
 - Export a session to WAV/OGG
 - MIDI out for musicians

@@ -4,6 +4,8 @@ Written 2026-12-11, after [PLAN.md](PLAN.md)'s sound steps S0–S5 were done. It
 
 Where this plan and PLAN.md disagree, this one wins for anything after S5. PLAN.md stays as the record of round 1.
 
+> **Closed 2026-12-14.** Every step is done or deliberately dropped (section 6). V2, the session shape, moves to [PLAN3.md](PLAN3.md), which now wins for everything after this round. This document stays as the record of round 2.
+
 ## 1. What the project is for
 
 endless-lofi should be something you put on and forget for hours: lo-fi hip hop for focus, work, energy, relaxing and sleep, composed on the device, never the same twice, and good enough that nobody asks whether a machine wrote it. Round 1 made it *correct*: the levels, the drums, the loop and the arrangement now measure like the genre. The owner's verdict after it: it still sounds like MIDI, procedural, and the same every time. Round 2 is about that. The aim is music that sounds played and recorded, that holds a listener without asking for attention, that keeps changing over an hour, and a screen worth leaving open.
@@ -252,7 +254,7 @@ The bass has four sounds (round, sub and pluck synths, and the sampled Meatbass 
 **I4. Recorded textures.**
 - Replace or layer the synthesized beds with Freesound CC0 recordings (check each page): rain (584945 and others), vinyl crackle (637931), café (732984), fireplace, crickets, ocean at night, train interior, and one-shots (needle drop, page turn, cup). Loop with long crossfades; QOA or Vorbis outside the core; fetched after start on the web.
 - New texture kinds become controls (`Texture` grows: café, fire, night, ocean, train), each tied to a scene (U).
-- One-shots at random gaps of 8 to 30 s, 12 to 18 dB under the music's peaks.
+- One-shots at random gaps of 8 to 30 s, 12 to 18 dB under the music's peaks. Done in #99 as a page turned and a cup set down every 45–150 s at the room tone's level; the needle drop stays synthesized.
 - Rain and vinyl crackle done (#89): two Freesound CC0 recordings (833924, 637931), from their public high-quality previews, cut, filtered, looped with a baked-in crossfade by `cargo xtask assets` (`[[texture]]`) and carried in `keys.lofikit` as two-channel entries that replace `texture:rain` and `texture:crackle`, so the web fetch and the worklet's step-by-step loading take them with the instruments. The core plays each as `fx::Bed` at the level of its texture: rain replaces the synthesized rain, crackle joins the hiss. Loudness is unchanged in every mood (mean of seeds 1–3); the audits move in noise floor, flux and the 2–4 kHz octaves.
 - The places done (#95): instead of a control for each new kind, the room tone is the sound of the place the picture shows, so the slider stays one and is named for it: crickets outside the room's window (Freesound 479041), the night train's rumble (648696), the sea on the beach (510236) and the city under the rooftop (426894), all CC0. The core has `fx::Place` and `Command::SetPlace`: by default each mood's place, the same as its scene (`Place::for_mood`, which `SceneKind::for_mood` now follows); a scene picked in the app sends its place. A change while the room tone plays crossfades over 2 s. Each plays at −38 dBFS at level 1, 2 dB over the synthesized room tone, which still plays until the recordings load. Café and fire wait for a café and a cabin scene.
 
@@ -337,14 +339,14 @@ Sound steps go one at a time, each waiting for the owner's ears. Screen and tool
 | 15b | B2 bass lines and grooves | yes | | Code only; next after I2 | done (#65) |
 | 15c | B1 a better bass sound | yes | 14 | Synth models first; recorded basses after I3 | done (#66, #70); pluck bass retired (#86) |
 | 16 | C4 harmony colour, C6 layers and chops | yes | 7 | Colour and events | done (#71, #72) |
-| 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR | QOA done (#68); Rhodes (#73); jazz guitar (#74); kalimba skipped (eight tines, C♯5 at the top); two kits (#75); rare lead, a tenor sax (#76); percussion (#79); snaps and claps still to find |
-| 18 | I4 recorded textures | yes | 17 | With the scenes that show them | rain and vinyl crackle (#89); the places' sounds as room tone (#95); café and fire wait for their scenes; one-shots next |
-| 19 | V2 session shape | yes | 6 | Hours, not tracks | |
-| 20 | L1 sound-matched presets | yes | 14 | Variety inside each voice | |
-| 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B | |
+| 17 | I3 QOA, new instruments and kits | yes | | One instrument per PR | QOA done (#68); Rhodes (#73); jazz guitar (#74); kalimba skipped (eight tines, C♯5 at the top); two kits (#75); rare lead, a tenor sax (#76); percussion (#79); done; snaps and claps dropped (nothing a groove needs, no CC0 source found) |
+| 18 | I4 recorded textures | yes | 17 | With the scenes that show them | rain and vinyl crackle (#89); the places' sounds as room tone (#95); a page turned and a cup set down as one-shots (#99): done. Café and fire dropped: U8 has no café or cabin, and the forest plays the crickets |
+| 19 | V2 session shape | yes | 6 | Hours, not tracks | moved to PLAN3 (V2), with E3 and F2 that build on it |
+| 20 | L1 sound-matched presets | yes | 14 | Variety inside each voice | dropped: PLAN3 S2 improves the models themselves, which the presets would have tuned |
+| 21 | L2, L3 prototypes | maybe | 17 | Only if they win a blind A/B | dropped: PLAN3 section 2 finds neural synthesis not worth its cost here |
 | a | U1 renderer | no | | Start any time | done (#77; the default since #88, `?svg` for the SVG room) |
 | b | U2 the room, alive | no | a | | done (#80; the default since #88) |
-| c | U3 zen mode and keys | no | | Independent of the renderer | done (#78; S in #87; the clock to come) |
+| c | U3 zen mode and keys | no | | Independent of the renderer | done (#78; S in #87; the clock in #91) |
 | d | U4–U6 scenes, scene picker | no | a | One scene per PR | done: night train (#87), beach (#82), rooftop (#83), picker (#90) |
 | e | U7 companion, events, cassette label | no | b | | done: companion and events (#84), cassette label and tapes (#85); the companion and its events retired by U8 |
 | f | U8 parametric scenes | no | a | The owner's brief: any mood in any place | done (#100; the desktop window, #102) |

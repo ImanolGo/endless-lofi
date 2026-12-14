@@ -1,6 +1,6 @@
 # Plan, round 3: from captivating to released
 
-Written 2026-12-13, to start once every step of [PLAN2.md](PLAN2.md) section 6 is done or deliberately dropped. It is addressed to an agent (or person) who will implement it one PR at a time. Read `AGENTS.md` first: its hard rules and its workflow apply to every step here. Where this plan and PLAN2 disagree, this one wins for anything after PLAN2. PLAN.md and PLAN2.md stay as the record of rounds 1 and 2.
+Written 2026-12-13, to start once every step of [PLAN2.md](PLAN2.md) section 6 is done or deliberately dropped. **Started 2026-12-14:** PLAN2 is closed, and its one open step, V2, is carried over here (section 5, V). It is addressed to an agent (or person) who will implement it one PR at a time. Read `AGENTS.md` first: its hard rules and its workflow apply to every step here. Where this plan and PLAN2 disagree, this one wins for anything after PLAN2. PLAN.md and PLAN2.md stay as the record of rounds 1 and 2.
 
 The evidence behind this round is an outside review of the project (December 2026): a survey of similar projects and products, the research on samples against synthesis, and a reading of another open-source Rust audio project, Suhina. Section 8 lists the sources. Claims are tagged as in RESEARCH2: [S] sourced, [I] inferred (a starting point to check), [M] to be measured in the step that needs it.
 
@@ -212,6 +212,10 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 
 **S5. Optional: Faust physical models, as an experiment.** Faust compiles its `physmodels.lib` instruments to plain Rust with no runtime. Try one or two (nylon guitar, a modal bar) generated at build time by an xtask into `crates/endless-lofi-core/src/gen/`. Check each library file's licence first (most are permissive, some are LGPL; keep only permissive ones). Keep one only if it beats S2's own model in a blind A/B at a lower CPU cost. Otherwise record the result and drop it.
 
+### V. Carried over from round 2
+
+**V2. A session with a shape.** PLAN2's step, unchanged (its section 5, V2): a session state (energy, brightness, tape age, reverb size, swing, density) on slow pink noise with periods of 20 to 45 minutes; energy that rises over three or four tracks and resets; the next track's key related to the last and its tempo within 6% unless the mood changes. Deterministic from the seed and the track number, so `Command::SetTrack` (#94) still lands on the same music, and computable for track N without composing the tracks before it if that can be kept cheap. E3 retunes it and F2 builds on it, so it comes before both.
+
 ### F. A functional layer (experimental, opt-in)
 
 **F1. Focus modulation.** The roadmap's "focus boost", as an experiment:
@@ -230,8 +234,8 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 - A test that fails if an asset in the kit files has no credit line.
 
 **D2. Seeds that travel.**
-- "Save this track": a link to track N of a seed, which PLAN2 V2 makes computable without playing the tracks before it.
-- The cassette label (PLAN2 U7) as a share card: mood, key, tempo, seed, and a small picture from the scene renderer, exported as a PNG.
+- "Save this track" is done (#94: links and tapes carry `track=N`). Left: keep it exact once V2 adds session state, and when the session changed mood since the seed began.
+- The cassette label (PLAN2 U7, #85) as a share card: mood, key, tempo, seed, and a small picture from the scene renderer, exported as a PNG.
 - A daily seed: the same music for everyone today, from the date.
 - None of it needs a server: everything lives in the link.
 
@@ -253,7 +257,7 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 
 | # | Step | Sound change | Depends on | Why here | Status |
 |---|---|---|---|---|---|
-| 0 | Update `docs/AGENT_PROMPT.md` for round 3 | no | | Hands over this plan | |
+| 0 | Update `docs/AGENT_PROMPT.md` for round 3 | no | | Hands over this plan | done (this PR, with the ROADMAP's Round 3 section) |
 | 1 | R0 benchmark, R4 golden renders | no | | Round 2's DSP has never been measured on a device | |
 | 2 | R2 determinism across targets | no | | Share links must work on every platform before they are promoted | |
 | 3 | R1 long runs, R3 budgets in CI | no | 1 | Cheap, and they guard everything after | |
@@ -268,14 +272,15 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 | 8 | S2 models, one per PR | yes | 5 | Start with the closest loss; the Rhodes first if it's close | |
 | 9 | S3 vinyl stylus distortion | yes | 4 | Character, after balance | |
 | 10 | S4 brushes | yes | | The last gap recordings fill | |
-| 11 | E3 fatigue check, then retune V1 and V2 | yes | 4 | Uses the panel's marks | |
-| 12 | F2 sleep that winds down | yes | | Uses V2 | |
+| 10a | V2 session shape (from PLAN2) | yes | | E3 and F2 build on it | |
+| 11 | E3 fatigue check, then retune V1 and V2 | yes | 4, 10a | Uses the panel's marks | |
+| 12 | F2 sleep that winds down | yes | 10a | Uses V2 | |
 | 13 | F1 focus modulation | yes (opt-in) | 2 | Experimental, off by default | |
 | 14 | S5 Faust experiment | maybe | 8 | Only if S2 stalls | |
 | 15 | Q7 grains and slices | maybe | | Only if they win their A/B | |
 | a | D1 credits everywhere | no | | Needed by any release | |
 | b | D4 privacy statement and its test | no | | | |
-| c | D2 seeds that travel | no | PLAN2 V2, U7 | | |
+| c | D2 seeds that travel | no | 10a | | save this track done (#94); share card and daily seed left |
 | d | D3 release builds and phone tests | no | 1, 2, a | Phones decide the CPU work | |
 | e | D5 landing page | no | 4 | Uses the panel's results | |
 | X | X1 release 1.0 | no | all rows of section 4 | | |

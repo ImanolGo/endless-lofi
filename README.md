@@ -135,13 +135,15 @@ Tests check that the music is right in theory, but whether it sounds good is dec
 
 ## Where it is going
 
-The engine was measured against 40 reference tracks (27 Creative Commons, 13 commercial ones kept private): [docs/RESEARCH2.md](docs/RESEARCH2.md). Level, punch and loop now match the genre. What does not yet: the mix is nearly mono, there is hiss and brightness above 5 kHz that records don't have, every note of an instrument sounds the same, the hook never changes, and every track has the same shape. The second round, [docs/PLAN2.md](docs/PLAN2.md), goes after those in order:
+The first round made the music correct: level, punch and loop measure like the genre. The second, [docs/PLAN2.md](docs/PLAN2.md), measured against 40 reference tracks ([docs/RESEARCH2.md](docs/RESEARCH2.md)), made it sound played and recorded: darker keys under brighter drums, width, a tape chain and real space, chords voiced as a hand plays them, a hook that develops, many song forms, recorded and modelled instruments, recorded textures, and parametric scenes where any mood plays in any place.
 
-- **Tone and space:** darker keys under brighter drums, noise shaped like tape and vinyl, chorus and stereo tremolo, one compressor that makes the whole beat breathe, a real tape chain, a plate reverb and a tape echo.
-- **Performance:** chords voiced as a hand plays them, phrases with a shape, a hook that leans back, timing that drifts together as a band does.
-- **Composition:** a hook that develops by one small change per pass, counter-voices, several song forms, richer harmony, and sleep as its own slow music built from loops of unequal length.
-- **Variety:** more instruments and kits (a Rhodes, a jazz guitar, kalimba, mallets, new pads), a memory that avoids repeats, sessions that move like a DJ set.
-- **The screen:** scenes drawn from the seed with parallax and palette cycling (the room, a night train, a beach at night, a rooftop), tied to the music and the texture sliders.
+The third round, [docs/PLAN3.md](docs/PLAN3.md), is about a **1.0 release**:
+
+- **Proof with listeners:** a blind listening panel against free human-made lo-fi, and a blind tournament between every recorded instrument and its synthesized voice.
+- **Proof on devices:** CPU, memory, download and battery budgets checked in CI and on phones, eight-hour runs, and the same seed playing the same music on every platform.
+- **Sound that earns its place:** oversampled distortion, filters that can move, better instrument models, and recordings only where they win.
+- **Sessions with a shape:** an energy arc over hours, related keys between tracks, and sleep that winds down.
+- **Release builds:** web on phones, a signed Android APK, desktop packages, credits in every app.
 
 ## Repository layout
 
@@ -170,5 +172,5 @@ Contributions are welcome, especially from musicians and sound designers. See [C
 ## License
 
 - **Code:** dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
-- **Samples and data:** each has its own license, listed in [CREDITS.md](CREDITS.md) and [docs/ASSETS.md](docs/ASSETS.md): CC0 or public domain, or CC BY with credit. Nothing non-commercial or share-alike goes into the build.
+- **Samples and data:** each has its own license, listed in [CREDITS.md](CREDITS.md) and [docs/ASSETS.md](docs/ASSETS.md): CC0 or public domain, or CC BY with credit. Nothing non-commercial or share-alike goes into the build, with one exception by the owner's decision: the sampled Rhodes (Studio Rhodes LA, CC Sampling+ 1.0), which forks can drop ([CREDITS.md](CREDITS.md)).
 - **Music you generate:** yours to enjoy. If you publish it, check the licenses of the assets that were active.

@@ -1,6 +1,6 @@
 # Plan: make it sound good, then ship it
 
-> **Round 1.** Its sound steps S0–S5 are done. What comes next is in [PLAN2.md](PLAN2.md), which wins where the two disagree.
+> **Round 1.** Its sound steps S0–S5 are done. Round 2 is in [PLAN2.md](PLAN2.md) (closed) and round 3, the current plan, in [PLAN3.md](PLAN3.md); the later plans win where they disagree.
 
 Written 2026-12-10 from a review of the code, measurements of the 30-minute renders, and web research. It is addressed to an agent (or person) who will implement it one PR at a time. Read `AGENTS.md` first. **Status:** each step's state and PR are in the order-of-work table (section 7), and [ROADMAP.md](ROADMAP.md) has the full checklist. Sections 1 and 2 describe the code as it was on 2026-12-10, before these steps. Its rules 1 and 2 were relaxed on 2026-12-10 to allow what this plan needs (see [Decisions](#decisions-for-the-owner)).
 
