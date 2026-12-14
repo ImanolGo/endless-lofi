@@ -19,6 +19,8 @@ The rule-based composer is the product. This document follows [PLAN.md](PLAN.md)
 - A melody model, only after the loop-first composer and only if it beats the rules in a blind A/B. Small models meander; a motif repeated with one change is what the genre does.
 - Offline generation of assets (textures, fills, one-shots) with an openly licensed model is possible. CC0 recordings are simpler.
 
+Round 2's learned steps (PLAN2 L1–L3: sound-matched presets, a DDSP-style lead, a drum-hit VAE) were dropped when it closed: round 3 improves the synthesized models directly (PLAN3 S2) and finds neural synthesis not worth its cost here (PLAN3 section 2).
+
 ## Rules for any data or model
 
 - Raw datasets live in `training/data/` (gitignored) and are never committed.

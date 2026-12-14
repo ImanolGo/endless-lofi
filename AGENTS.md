@@ -11,13 +11,13 @@ endless-lofi generates never-ending lo-fi music on the device, in pure Rust. It 
 | Question | Where |
 |---|---|
 | What is done, and what is next? | `docs/ROADMAP.md`: the status page. Its top lines say what is being worked on now and next |
-| Why, and in what order? | `docs/PLAN2.md`: the current plan (round 2: tone, width, performance, development, variety, instruments, scenes), with targets per mood and the order-of-work table. `docs/PLAN.md` is round 1 (steps S0–S6 and the apps), done except for the listening pass |
+| Why, and in what order? | `docs/PLAN3.md`: the current plan (round 3: readiness tools, a listening panel, DSP quality, a sound policy, the session shape, distribution and a 1.0 release), with its targets and the order-of-work table. `docs/PLAN2.md` is round 2 (tone, width, performance, composition, instruments, scenes) and `docs/PLAN.md` round 1; both are closed, kept as records, and PLAN2's section 4 mix bands still hold |
 | What is the evidence? | `docs/RESEARCH2.md`: the engine measured against 40 reference tracks, and the research behind round 2. `docs/RESEARCH.md`: the round-1 baseline. `docs/REFERENCE_TRACKS.md`: the reference tracks per mood |
 | How does it work? | `docs/ARCHITECTURE.md` (pipeline, time structure, API), `docs/MOODS.md` (per-mood parameters), `docs/SOUND.md` (instruments, sampler, mix) |
 | Assets, licences, data | `docs/ASSETS.md`, `CREDITS.md`, `docs/ML.md` |
 | Sources | `docs/REFERENCES.md`. Add to it when you rely on a new paper, dataset or asset source |
 
-Where an older document disagrees with the plans, the plans win (`docs/PLAN2.md` over `docs/PLAN.md` for anything after step S5): fix the older document in the same PR.
+Where an older document disagrees with the plans, the plans win (`docs/PLAN3.md` over `docs/PLAN2.md`, and `docs/PLAN2.md` over `docs/PLAN.md`): fix the older document in the same PR.
 
 ## Commands
 
@@ -55,7 +55,7 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 ## Workflow
 
 - One PR per step, on its own branch, with a Conventional Commit title. Merge with `gh pr merge N --squash --delete-branch`.
-- In the same PR, update what the change makes true: the checkbox in `docs/ROADMAP.md`, the status column of the order-of-work table in `docs/PLAN2.md`, and the docs that describe the changed code (the code map below, ARCHITECTURE, MOODS, SOUND, REFERENCES, CREDITS).
+- In the same PR, update what the change makes true: the checkbox in `docs/ROADMAP.md`, the status column of the order-of-work table in `docs/PLAN3.md`, and the docs that describe the changed code (the code map below, ARCHITECTURE, MOODS, SOUND, REFERENCES, CREDITS).
 - **Sound PRs** (composition, synthesis, mix, samples) follow rule 6 and wait for the owner:
   1. Render before and after with `render_wav`, seed 1, 180 s per mood, into `listening/<topic>/<mood>-seed1-{before,after}.wav` with the printed notes in a `.txt` next to each. `listening/` is gitignored; never commit it.
   2. Put `cargo xtask audit` before and after in the PR body (600 s, seed 1; average a few seeds when one seed is noisy), and say what to listen for.
