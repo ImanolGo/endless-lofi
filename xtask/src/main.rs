@@ -44,7 +44,11 @@ fn main() {
             let nums: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
             let seconds = nums.first().and_then(|s| s.parse().ok()).unwrap_or(60.0);
             let seeds = nums.get(1).and_then(|s| s.parse().ok()).unwrap_or(5);
-            bench(seconds, seeds, check);
+            if args.iter().any(|a| a == "--web") {
+                bench_web(seconds, seeds, check);
+            } else {
+                bench(seconds, seeds, check);
+            }
         }
         Some("variety") => {
             let minutes = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(90.0);
@@ -81,6 +85,60 @@ fn main() {
 }
 
 /// Time every mood, one at a time on this thread, then profile seed 1.
+fn bench_web(seconds: f64, seeds: u64, check: bool) {
+    use xtask::bench::{BLOCK, MAX_WORST_WEB, SR};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let results = match xtask::bench::bench_web(&root, seconds, seeds.max(1)) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+    };
+    println!(
+        "engine.wasm in Node (V8), as the AudioWorklet runs it: {seconds} s per seed, seeds 1-{}, {BLOCK}-frame blocks at {SR} Hz, cold start, instruments loading from the first block",
+        seeds.max(1)
+    );
+    println!(
+        "budget: worst block <= {:.0}% (docs/PLAN3.md section 4, web)\n",
+        MAX_WORST_WEB * 100.0
+    );
+    println!(
+        "{:<9} {:>7} {:>7} {:>7} {:>7}  {:<18} {:>7}  {:<26} {:>7}",
+        "mood", "RTF", "p99", "p99.9", "worst", "worst at", "loaded", "loading", "memory"
+    );
+    let mut failed = false;
+    for r in &results {
+        let b = &r.bench;
+        failed |= !r.passes();
+        println!(
+            "{:<9} {:>7.1} {:>6.1}% {:>6.1}% {:>6.1}%  seed {} at {:>5.1} s {:>6.1}%  {:>5.1} s, a step <= {:>5.2} ms {:>4.0} MiB{}",
+            r.mood,
+            b.rtf,
+            b.p99 * 100.0,
+            b.p999 * 100.0,
+            b.worst * 100.0,
+            b.worst_at.0,
+            b.worst_at.1,
+            r.steady * 100.0,
+            r.load_s,
+            r.step_ms,
+            r.memory_mib,
+            if r.passes() { "" } else { "  OVER BUDGET" }
+        );
+    }
+    println!(
+        "\nworst: any block, the start included; loaded: the worst once the instruments are in;\nloading: playback until they are, one step a block, and the longest step; memory: the engine's at the end"
+    );
+    if results.first().is_some_and(|r| !r.bench.cpu_time) {
+        println!("(real-time factor from wall time: this Node has no per-thread CPU time)");
+    }
+    if check && failed {
+        eprintln!("\nover the web budget of docs/PLAN3.md section 4");
+        std::process::exit(1);
+    }
+}
+
 fn bench(seconds: f64, seeds: u64, check: bool) {
     use xtask::bench::{self, BLOCK, MAX_WORST, MIN_RTF, SR};
     let seeds: Vec<u64> = (1..=seeds.max(1)).collect();

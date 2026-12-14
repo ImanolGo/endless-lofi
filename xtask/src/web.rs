@@ -18,7 +18,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const WASM: &str = "wasm32-unknown-unknown";
+pub(crate) const WASM: &str = "wasm32-unknown-unknown";
 
 /// Build the site into `out`. Returns the files written, sorted.
 pub fn build(root: &Path, out: &Path) -> Result<Vec<String>, String> {
@@ -146,7 +146,7 @@ fn walk(dir: &Path, prefix: &str, files: &mut Vec<String>) -> Result<(), String>
     Ok(())
 }
 
-fn cargo(root: &Path, args: &[&str]) -> Result<(), String> {
+pub(crate) fn cargo(root: &Path, args: &[&str]) -> Result<(), String> {
     // `cargo` from PATH (the rustup proxy), as a shell would run it, not
     // `$CARGO`: the two find `rustc` by different paths, and each would
     // then rebuild everything the other built.
@@ -166,7 +166,7 @@ fn cargo(root: &Path, args: &[&str]) -> Result<(), String> {
     }
 }
 
-fn target_dir(root: &Path) -> PathBuf {
+pub(crate) fn target_dir(root: &Path) -> PathBuf {
     std::env::var_os("CARGO_TARGET_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| root.join("target"))
