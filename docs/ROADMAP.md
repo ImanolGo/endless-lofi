@@ -19,7 +19,14 @@ Steps that don't change the sound can run while a sound PR waits. The order is i
 - [ ] R1 long runs: `cargo xtask soak <hours>`
 - [x] R2 determinism across targets: note-event hashes on x86-64, ARM64 and WASM (`cargo xtask determinism`, all the same, #121); the audio comparison found modal voices cut short at a zero crossing, fixed in #122, and now fails above −60 dB
 - [ ] R3 budgets in CI: download, package size, licences
-- [x] R4 golden renders for every effect: 15 effects and the vinyl surface on four fixed inputs (impulse, sweep, noise, a drum loop), hashed in `tests/golden/fx.txt`; each effect at zero amount passes its input through, the limiter delayed by its lookahead
+- [x] R4 golden renders for every effect: 15 effects and the vinyl surface on four fixed inputs (impulse, sweep, noise, a drum loop), hashed in `tests/golden/fx.txt`; each effect at zero amount passes its input through, the limiter delayed by its lookahead (#120)
+
+**Keep the loop:**
+
+Loop-likeness regressed in round 2: 16 of 20 renders are below target ([PLAN3.md section 5, K](PLAN3.md#k-keep-the-loop)).
+- [ ] K1 loop-likeness per track, on the engine's track clock; target raised to ≥ 0.56
+- [ ] K2 what costs loop-likeness: each round-2 variation switched off in turn, a table in `SOUND.md`
+- [ ] K3 variation by subtraction: the loop repeats bar for bar within a section, changes on 4- or 8-bar boundaries
 
 **Evaluation:**
 - [ ] E1 the listening panel (10–20 listeners, `tools/panel/`, results in `docs/PANEL.md`); once now, once before the release
@@ -37,6 +44,7 @@ Steps that don't change the sound can run while a sound PR waits. The order is i
 **Sound policy and synthesis:**
 - [ ] S0 the sound policy, written down
 - [ ] S1 prune the recordings that lose; load instruments per mood on the web
+- [ ] S1 test: recordings that load mid-track change no instrument until the next track, and never what is composed
 - [ ] S2 better models, one per PR (Rhodes-style e-piano first if it's close)
 - [ ] S3 vinyl stylus distortion
 - [ ] S4 brushes
@@ -49,7 +57,9 @@ Steps that don't change the sound can run while a sound PR waits. The order is i
 
 **Distribution:**
 - [ ] D1 credits everywhere: an About screen from `CREDITS.md`, a test for missing credits
+- [ ] D1 credits in the terminal player: `--credits` prints the table, and a start-up line names the CC BY and Sampling+ instruments in use
 - [ ] D2 seeds that travel: save this track (done, #94), a share card from the cassette label, a daily seed
+- [ ] D2 favourites: saved seed and track links on the device (no account, no server); open, remove, export as a list of links
 - [ ] D3 release builds and phone tests: web on Android Chrome and iOS Safari, Android on two phones and a signed APK (then F-Droid), desktop packages, versioned links
 - [ ] D4 privacy and offline statement, with its test
 - [ ] D5 the landing page
