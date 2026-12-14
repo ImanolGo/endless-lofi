@@ -4,7 +4,9 @@
 
 **Where we are (14 December 2026):** rounds 1 and 2 are done. The engine composes, plays and mixes all five moods with the round-2 sound (dark keys, width, glue, tape, space, played chords, a hook that develops, many forms, recorded and modelled instruments, recorded textures). The same screen with the parametric scenes (U8) runs on the web, the desktop window and Android; the terminal player stays for scripts. Round 2 closed on 2026-12-14: V2 (the session shape) moves to round 3, and the learned steps (L1–L3), snaps and claps, and café and fire textures are dropped (PLAN2 section 6 says why).
 
-**Now: round 3, from captivating to released** ([PLAN3.md](PLAN3.md)). The goal is a 1.0 that people other than the owner install, leave on for hours and share. Next up: R0 (benchmark) and R4 (golden renders), then R2 (determinism across targets), R1 and R3 (long runs, budgets in CI), and the first listening panel (E1). These decide what the sound work does next. Every sound PR still waits for the owner to listen (AGENTS.md, Workflow).
+**Now: round 3, from captivating to released** ([PLAN3.md](PLAN3.md)). The goal is a 1.0 that people other than the owner install, leave on for hours and share. Every sound PR still waits for the owner to listen (AGENTS.md, Workflow).
+
+**In progress: R0, performance** (14 December 2026). `cargo xtask bench` (#107) measures each mood; the desktop budget is a real-time factor of 20. It started at 9–12 and is at 12.5–17 after three bit-identical PRs: subnormals flushed and coefficients cached (#108), and `fract`/`floor` without library calls (#109). What it learned: composing costs nothing; subnormal floats were the largest waste; on baseline x86-64 `fract`, `floor`, `round` and `trunc` are library calls, while `sin` and `exp` cost 4–9 ns each, so per-sample transcendentals in the voices are now most of the time: the FM e-piano, vibraphone and bells (about half of work), the Rhodes model (a third of focus), the vowel pad (40% of sleep), and the keys bus (plate, tape, wow). **Next:** cheaper FM voices (a branchless polynomial sine in the core, envelopes as running products), a sound PR with renders for the owner, measured per voice before and after; then the Rhodes and the vowel pad the same way; then R0's web `?bench` page and Android screen, which say how far the real targets (WebAssembly and ARM64, which have native `floor` and `trunc`) are from the desktop numbers. After R0: R4 golden renders, R2 determinism across targets, R1 and R3, and the first listening panel (E1).
 
 **Open from earlier rounds, now part of round 3:** the listening pass and the Phase 0 exit criterion (→ E1, X1), web on phones (→ D3), Android headset buttons and unplugging (→ D3), Windows media keys (→ D3), the blind panel (→ E1), the focus boost (→ F1), session drift (→ V2).
 
@@ -13,7 +15,7 @@
 Steps that don't change the sound can run while a sound PR waits. The order is in PLAN3.md section 6.
 
 **Readiness tools (no sound change):**
-- [ ] R0 performance benchmark: `cargo xtask bench`, a `?bench` page on the web, an Android debug screen; fix the worst offenders bit-identically (the desktop bench and a per-stage profile in #107; denormals flushed and coefficients cached, bit-identical, in #108)
+- [ ] R0 performance benchmark: `cargo xtask bench`, a `?bench` page on the web, an Android debug screen; fix the worst offenders bit-identically (the desktop bench and a per-stage profile in #107; denormals flushed and coefficients cached, bit-identical, in #108; `fract` and `floor` without library calls in #109)
 - [ ] R1 long runs: `cargo xtask soak <hours>`
 - [ ] R2 determinism across targets: note-event hashes on x86-64, ARM64 and WASM
 - [ ] R3 budgets in CI: download, package size, licences
