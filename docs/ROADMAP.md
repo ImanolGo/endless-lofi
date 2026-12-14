@@ -156,7 +156,7 @@ Everything here is done or dropped; V2 moved to round 3.
 - ~~L2 a DDSP-style timbre model, L3 a drum-hit generator~~: dropped; PLAN3 section 2 finds neural synthesis not worth its cost here
 
 **The screen:**
-- [x] U0 a new icon: a loop of tape as an infinity sign (`tools/icon.py`), with maskable, monochrome and favicon versions
+- [x] U0 a new icon: a loop of tape as an infinity sign (`tools/icon.py`), with maskable, monochrome and favicon versions; later a cassette, and since the parametric scenes the radio with its meter lit, with an adaptive Android icon (this PR)
 - [x] U1 a scene renderer: an indexed framebuffer in Rust on one canvas, 10 to 12 frames per second, palette cycling (#77: `pixels.rs` and the first scene on it, the view out of the window, behind `?pixels` until it is measured on a phone; the SVG room stays the default)
 - [x] U2 the room, alive: window parallax, sky by the clock, the texture sliders made visible (#80: `room.rs`; the default on the web and Android since #88, `?svg` for the earlier SVG room)
 - [x] U3 zen mode and keyboard shortcuts (#78: Z or the drawer's zen chip fades the controls after 8 s without input while the music plays; R/H/T toggle the textures, F full screen with a wake lock; S cycles the scenes since #87; C shows a pixel clock in the scene, #91)
