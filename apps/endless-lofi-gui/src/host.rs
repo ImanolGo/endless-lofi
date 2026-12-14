@@ -3,7 +3,7 @@
 //! and what plays in the window title, the tray (`tray.rs`) and the
 //! desktop's media controls (`media.rs`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::hash::{BuildHasher, Hasher};
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -47,6 +47,59 @@ pub struct DesktopHost {
     media: RefCell<Option<Media>>,
     /// To the screen: menu picks become its events.
     events: RefCell<Option<UnboundedSender<Event>>>,
+    /// The CSS size the scene was last shown at, for taps.
+    canvas_css: Cell<(f64, f64)>,
+    /// The local time's offset from UTC (hours), as the page's clock
+    /// knows it; asked at start and every hour (`listen`).
+    utc_offset_h: Rc<Cell<Option<f64>>>,
+}
+
+/// The page's side of the pixel scene: put a frame (base64 RGBA) on a
+/// canvas, sized to `cw` × `ch` CSS pixels when given. Goes in the head.
+pub const SCENE_JS: &str = "window.__lofi={put(id,b,w,h,cw,ch){\
+const c=document.getElementById(id);if(!c)return;\
+const s=atob(b),a=new Uint8ClampedArray(s.length);\
+for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);\
+if(c.width!==w||c.height!==h){c.width=w;c.height=h;}\
+c.getContext('2d').putImageData(new ImageData(a,w,h),0,0);\
+if(cw){const W=cw+'px',H=ch+'px';\
+if(c.style.width!==W)c.style.width=W;if(c.style.height!==H)c.style.height=H;}}};";
+
+/// Put a frame on a canvas, through `SCENE_JS`; `css` sizes it on screen.
+fn put(canvas: &str, rgba: &[u8], w: u32, h: u32, css: Option<(f64, f64)>) {
+    let (cw, ch) = css.unwrap_or((0.0, 0.0));
+    let js = format!(
+        "window.__lofi&&__lofi.put({canvas:?},\"{}\",{w},{h},{cw},{ch})",
+        base64(rgba)
+    );
+    let _ = dioxus::document::eval(&js);
+}
+
+/// Standard base64, for frames sent to the page.
+fn base64(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(A[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The window's inner size in CSS pixels, and its device pixel ratio.
+fn window_css() -> (f64, f64, f64) {
+    let w = dioxus::desktop::window();
+    let dpr = w.scale_factor().max(1.0);
+    let size = w.inner_size().to_logical::<f64>(dpr);
+    (size.width, size.height, dpr)
 }
 
 impl DesktopHost {
@@ -166,6 +219,7 @@ impl Host for DesktopHost {
     }
 
     fn listen(&self, events: UnboundedSender<Event>) {
+        watch_utc_offset(self.utc_offset_h.clone());
         *self.media.borrow_mut() = Media::new(events.clone());
         *self.events.borrow_mut() = Some(events);
         let tray = dioxus::desktop::icon_from_memory(TRAY_ICON)
@@ -198,6 +252,88 @@ impl Host for DesktopHost {
     fn keys_from_page(&self) -> bool {
         false
     }
+
+    /// The pixel scene, unless `ENDLESS_LOFI_SVG` asks for the SVG room.
+    fn pixel_scene(&self) -> bool {
+        std::env::var_os("ENDLESS_LOFI_SVG").is_none()
+    }
+
+    /// `ENDLESS_LOFI_DEBUG` shows the scene's debug panel.
+    fn debug(&self) -> bool {
+        std::env::var_os("ENDLESS_LOFI_DEBUG").is_some()
+    }
+
+    fn present(&self, canvas: &str, rgba: &[u8], w: u32, h: u32) {
+        // As the web build does: a whole number of device pixels per
+        // scene pixel, enough to cover the backdrop both ways.
+        let (vw, vh) = self.screen(canvas);
+        let dpr = window_css().2;
+        let k = (vw * dpr / w as f64)
+            .max(vh * dpr / h as f64)
+            .ceil()
+            .max(1.0);
+        let css = (w as f64 * k / dpr, h as f64 * k / dpr);
+        self.canvas_css.set(css);
+        put(canvas, rgba, w, h, Some(css));
+    }
+
+    fn paint(&self, canvas: &str, rgba: &[u8], w: u32, h: u32) {
+        put(canvas, rgba, w, h, None);
+    }
+
+    /// The backdrop the scene covers (style.css): the window, or its top
+    /// 58% when the window stands upright.
+    fn screen(&self, _canvas: &str) -> (f64, f64) {
+        let (w, h, _) = window_css();
+        if w <= 0.0 || h <= 0.0 {
+            (16.0, 9.0)
+        } else if h >= w {
+            (w, h * 0.58)
+        } else {
+            (w, h)
+        }
+    }
+
+    fn canvas_size(&self, _canvas: &str) -> (f64, f64) {
+        self.canvas_css.get()
+    }
+
+    fn local_time(&self) -> Option<(f32, f64)> {
+        let offset = self.utc_offset_h.get()?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_secs_f64();
+        let hour = (now / 3600.0 + offset).rem_euclid(24.0);
+        Some((hour as f32, now / 86_400.0))
+    }
+
+    fn reveal(&self, id: &str) {
+        let js = format!(
+            "{{const e=document.getElementById({id:?});\
+if(e){{const d=e.closest('details');if(d)d.open=true;e.focus();}}}}"
+        );
+        let _ = dioxus::document::eval(&js);
+    }
+}
+
+/// Ask the page for the local time's offset from UTC now and every hour
+/// (daylight saving moves it), for `local_time`.
+fn watch_utc_offset(offset: Rc<Cell<Option<f64>>>) {
+    dioxus::prelude::spawn(async move {
+        loop {
+            let e = dioxus::document::eval("return -new Date().getTimezoneOffset() / 60;");
+            if let Ok(v) = e.join::<f64>().await {
+                offset.set(Some(v));
+            }
+            let (tx, rx) = futures_channel::oneshot::channel::<()>();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+                let _ = tx.send(());
+            });
+            let _ = rx.await;
+        }
+    });
 }
 
 /// `endless-lofi/link` in the platform's settings folder.
@@ -219,4 +355,19 @@ fn settings_file() -> Option<PathBuf> {
             .or_else(|| home().map(|h| h.join(".config")))
     }?;
     Some(dir.join("endless-lofi").join("link"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base64;
+
+    #[test]
+    fn base64_pads_as_the_standard_says() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0, 255, 128, 7]), "AP+ABw==");
+    }
 }
