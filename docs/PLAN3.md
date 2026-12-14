@@ -258,7 +258,7 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 | # | Step | Sound change | Depends on | Why here | Status |
 |---|---|---|---|---|---|
 | 0 | Update `docs/AGENT_PROMPT.md` for round 3 | no | | Hands over this plan | done (this PR, with the ROADMAP's Round 3 section) |
-| 1 | R0 benchmark, R4 golden renders | no | | Round 2's DSP has never been measured on a device | R0 desktop bench and per-stage profile (#107); bit-identical fixes, denormals and cached coefficients, 1.3–1.7× faster (#108), `fract` and `floor` without library calls (#109), ring-buffer indices without division (#110); a sampling profile, the WebAssembly bench (Node) and a focus dropout found in it, and the Android screen next |
+| 1 | R0 benchmark, R4 golden renders | no | | Round 2's DSP has never been measured on a device | R0 desktop bench and per-stage profile (#107); bit-identical fixes, denormals and cached coefficients, 1.3–1.7× faster (#108), `fract` and `floor` without library calls (#109), ring-buffer indices without division (#110), envelopes and tremolo as running products in the FM, Rhodes, pickup and modal voices (#111, a sound PR); a sampling profile, the WebAssembly bench (Node) and a focus dropout found in it, and the Android screen next |
 | 2 | R2 determinism across targets | no | | Share links must work on every platform before they are promoted | |
 | 3 | R1 long runs, R3 budgets in CI | no | 1 | Cheap, and they guard everything after | |
 | 4 | E1 first listening panel | no | | Tells which complaints matter most | |
