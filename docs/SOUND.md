@@ -25,7 +25,7 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 **FM electric piano (v2, done)**
 - Three operator pairs in the spirit of the DX7 "E.PIANO 1" algorithm (`RhodesPatch`): a 1:1 body pair, a tine pair whose 14× modulator gives the metallic attack and decays fast, and a pair detuned by a few cents for slow beating warmth.
 - Velocity sets the body index by velocity squared, so hard notes are much brighter than soft ones (test `epiano_is_brighter_when_played_harder`), and drives a little even-harmonic "bark".
-- Key scaling: above middle C the index and the decay time shrink, so high notes are darker and shorter (test `epiano_high_notes_fade_sooner`).
+- Key scaling: above middle C the index and the decay time shrink, so high notes are darker and shorter (test `epiano_high_notes_fade_sooner`). It follows the note's own pitch, not its bend or vibrato.
 - Suitcase-style amplitude tremolo (about 4 Hz, varied per track). Stereo auto-pan would need per-sample panning in the mixer; not done.
 - Reference: Chowning (1973).
 

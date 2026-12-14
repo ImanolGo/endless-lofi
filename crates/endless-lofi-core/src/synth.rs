@@ -1004,11 +1004,18 @@ pub enum Kind {
         phase_c: f32,
         phase_m: f32,
         phase_t: f32,
+        /// The index, tine and decay envelopes, and the tremolo.
+        env: [Fall; 3],
+        trem: Turn,
     },
     Rhodes {
         p: RhodesPatch,
         /// Carrier and modulator phases of the three pairs.
         phases: [f32; 6],
+        /// The body index, tine index, tine level and decay envelopes, and
+        /// the tremolo.
+        env: [Fall; 4],
+        trem: Turn,
     },
     Bass {
         p: BassPatch,
@@ -1054,6 +1061,7 @@ pub enum Kind {
         c: [[f32; 3]; 4],
         w: f32,
         ready: bool,
+        trem: Turn,
     },
     /// Per partial: the oscillator (re, im), its base angle per sample,
     /// decay per sample and rotation (cos, sin) at the current pitch.
@@ -1103,6 +1111,10 @@ pub enum Kind {
         phases: [f32; 3],
         prev: f32,
         lp: f32,
+        /// The body (also the note's decay), tine and tink envelopes, and
+        /// the tremolo.
+        env: [Fall; 3],
+        trem: Turn,
     },
     /// 808-style kick: a sine whose pitch falls fast to the kit's note,
     /// a click on top, driven into a soft clipper.
@@ -1180,6 +1192,8 @@ impl Kind {
                 phase_c: 0.0,
                 phase_m: 0.0,
                 phase_t: 0.0,
+                env: [Fall::START; 3],
+                trem: Turn::START,
             },
             Sound::Bass(p) => Kind::Bass {
                 p,
@@ -1194,6 +1208,8 @@ impl Kind {
             Sound::Rhodes(p) => Kind::Rhodes {
                 p,
                 phases: [0.0; 6],
+                env: [Fall::START; 4],
+                trem: Turn::START,
             },
             Sound::Pluck(p) => Kind::Pluck {
                 p,
@@ -1261,12 +1277,15 @@ impl Kind {
                 c: [[0.0; 3]; 4],
                 w: 1.0,
                 ready: false,
+                trem: Turn::START,
             },
             Sound::Pickup(p) => Kind::Pickup {
                 p,
                 phases: [0.0; 3],
                 prev: 0.0,
                 lp: 0.0,
+                env: [Fall::START; 3],
+                trem: Turn::START,
             },
         }
     }
@@ -1294,6 +1313,64 @@ fn saw(phase: f32, dt: f32) -> f32 {
 /// One-pole low-pass coefficient for `cutoff` Hz.
 /// Key scaling around middle C at frequency `f`, ks = 261.6 / f within
 /// 0.25 to 4, raised to 0.4 and to 0.5 (Rhodes, pickup e-piano).
+/// e^(−rate·t) at t = 0, 1/sr, 2/sr, …: a running product, one multiply
+/// a sample in place of an `exp` (docs/PLAN3.md R0). In `f64`, so after
+/// minutes it is still within an `f32` rounding of the `exp`. The rate is
+/// read on the first sample and must not change after.
+#[derive(Clone, Copy)]
+pub struct Fall {
+    v: f64,
+    k: f64,
+}
+
+impl Fall {
+    pub const START: Fall = Fall { v: 1.0, k: -1.0 };
+
+    #[inline]
+    pub fn next(&mut self, rate: f32, sr: f32) -> f32 {
+        if self.k < 0.0 {
+            self.k = (-f64::from(rate) / f64::from(sr)).exp();
+        }
+        let y = self.v as f32;
+        self.v = if self.v < 1e-30 { 0.0 } else { self.v * self.k };
+        y
+    }
+}
+
+/// cos(2π·hz·t) at t = 0, 1/sr, 2/sr, …: a phasor rotated each sample in
+/// place of a `cos` (docs/PLAN3.md R0), in `f64` so it neither drifts nor
+/// grows over a note. `hz` is read on the first sample.
+#[derive(Clone, Copy)]
+pub struct Turn {
+    c: f64,
+    s: f64,
+    kc: f64,
+    ks: f64,
+}
+
+impl Turn {
+    pub const START: Turn = Turn {
+        c: 1.0,
+        s: 0.0,
+        kc: 2.0,
+        ks: 0.0,
+    };
+
+    #[inline]
+    pub fn next(&mut self, hz: f32, sr: f32) -> f32 {
+        if self.kc > 1.0 {
+            let w = std::f64::consts::TAU * f64::from(hz) / f64::from(sr);
+            (self.ks, self.kc) = w.sin_cos();
+        }
+        let y = self.c as f32;
+        (self.c, self.s) = (
+            self.c * self.kc - self.s * self.ks,
+            self.s * self.kc + self.c * self.ks,
+        );
+        y
+    }
+}
+
 fn ks_powers(f: f32) -> [f32; 2] {
     let ks = (261.6 / f).clamp(0.25, 4.0);
     [ks.powf(0.4), ks.powf(0.5)]
@@ -1580,33 +1657,42 @@ impl Voice {
                 phase_c,
                 phase_m,
                 phase_t,
+                env,
+                trem,
             } => {
                 let index =
-                    (p.index + p.index_vel * vel) * (-ts * p.index_decay).exp() + p.index_floor;
+                    (p.index + p.index_vel * vel) * env[0].next(p.index_decay, sr) + p.index_floor;
                 let m = (*phase_m * TAU).sin();
-                let tine = (*phase_t * TAU).sin() * (-ts * p.tine_decay).exp() * p.tine_level * vel;
+                let tine =
+                    (*phase_t * TAU).sin() * env[1].next(p.tine_decay, sr) * p.tine_level * vel;
                 let c = (*phase_c * TAU + index * m).sin();
                 *phase_c = fract(*phase_c + f / sr);
                 *phase_m = fract(*phase_m + f * p.mod_ratio / sr);
                 *phase_t = fract(*phase_t + f * p.tine_ratio / sr);
                 let attack = (ts / 0.003).min(1.0);
-                let decay = (-ts / p.decay_s).exp();
-                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                let decay = env[2].next(1.0 / p.decay_s, sr);
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - trem.next(p.trem_hz, sr));
                 let rel = release(p.release_s);
                 if released && rel < 1e-4 || decay < 1e-4 {
                     self.done = true;
                 }
                 (c + tine) * attack * decay * trem * rel * vel
             }
-            Kind::Rhodes { p, phases } => {
+            Kind::Rhodes {
+                p,
+                phases,
+                env,
+                trem,
+            } => {
                 // Key scaling around middle C: higher notes darker, shorter.
-                let [ks04, ks05] = self.by_f.get(f, ks_powers);
+                // From the note's own pitch, not the bent or vibrating one.
+                let [ks04, ks05] = self.by_f.get(self.freq, ks_powers);
                 let bright = ks04.min(1.5);
                 let v2 = vel * vel;
-                let body_i = (p.body_index * (0.3 + 0.7 * v2) * (-ts * p.body_decay).exp()
+                let body_i = (p.body_index * (0.3 + 0.7 * v2) * env[0].next(p.body_decay, sr)
                     + p.body_floor)
                     * bright;
-                let tine_i = p.tine_index * vel * (-ts * p.tine_decay).exp() * bright;
+                let tine_i = p.tine_index * vel * env[1].next(p.tine_decay, sr) * bright;
                 let [det, _] = self
                     .by_sr
                     .get(sr, |_| [2f32.powf(p.detune_cents / 1200.0), 0.0]);
@@ -1617,15 +1703,15 @@ impl Voice {
                 for (ph, r) in phases.iter_mut().zip(ratios) {
                     *ph = fract(*ph + f * r / sr);
                 }
-                let tine_env = (-ts * p.tine_decay * 0.4).exp();
+                let tine_env = env[2].next(p.tine_decay * 0.4, sr);
                 let mut x = (s1 + p.tine_level * tine_env * s2 + p.detune_level * s3)
                     / (1.0 + p.tine_level + p.detune_level);
                 // Bark: a touch of even-harmonic drive on hard notes.
                 let drive = p.bark * v2;
                 x = (x + drive * x * x) / (1.0 + drive);
                 let attack = (ts / 0.002).min(1.0);
-                let decay = (-ts / (p.decay_s * ks05.clamp(0.35, 1.6))).exp();
-                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                let decay = env[3].next(1.0 / (p.decay_s * ks05.clamp(0.35, 1.6)), sr);
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - trem.next(p.trem_hz, sr));
                 let rel = release(p.release_s);
                 if released && rel < 1e-4 || decay < 1e-4 {
                     self.done = true;
@@ -1860,7 +1946,14 @@ impl Voice {
                 }
                 out * p.q * attack * rel * vel
             }
-            Kind::Modal { p, y, c, w, ready } => {
+            Kind::Modal {
+                p,
+                y,
+                c,
+                w,
+                ready,
+                trem,
+            } => {
                 let ks = (261.6 / f).clamp(0.25, 4.0);
                 if !*ready {
                     *ready = true;
@@ -1897,7 +1990,7 @@ impl Voice {
                     out += v;
                     alive |= v.abs() > 1e-5;
                 }
-                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - trem.next(p.trem_hz, sr));
                 let rel = release(p.release_s);
                 if (released && rel < 1e-4) || (!alive && n > *w + sr * 0.05) {
                     self.done = true;
@@ -1909,16 +2002,18 @@ impl Voice {
                 phases,
                 prev,
                 lp,
+                env,
+                trem,
             } => {
-                let [_, ks05] = self.by_f.get(f, ks_powers);
-                let body =
-                    (phases[0] * TAU).sin() * (-ts / (p.decay_s * ks05.clamp(0.35, 1.6))).exp();
+                let [_, ks05] = self.by_f.get(self.freq, ks_powers);
+                let decay = env[0].next(1.0 / (p.decay_s * ks05.clamp(0.35, 1.6)), sr);
+                let body = (phases[0] * TAU).sin() * decay;
                 // Displacements: each partial's level over its ratio, so
                 // after the pickup's differentiation it sounds at its level.
                 let tine = p.tine_level / p.tine_ratio
                     * (phases[1] * TAU).sin()
-                    * (-ts / p.tine_decay_s).exp();
-                let tink = p.tink_level / 13.0 * (phases[2] * TAU).sin() * (-ts / 0.02).exp();
+                    * env[1].next(1.0 / p.tine_decay_s, sr);
+                let tink = p.tink_level / 13.0 * (phases[2] * TAU).sin() * env[2].next(50.0, sr);
                 for (ph, r) in phases.iter_mut().zip([1.0, p.tine_ratio, 13.0]) {
                     *ph = fract(*ph + f * r / sr);
                 }
@@ -1934,9 +2029,8 @@ impl Voice {
                 let [a, _] = self.by_sr.get(sr, |sr| [one_pole(p.lp_hz, sr), 0.0]);
                 *lp += a * (v - *lp);
                 let attack = (ts / 0.002).min(1.0);
-                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - trem.next(p.trem_hz, sr));
                 let rel = release(p.release_s);
-                let decay = (-ts / (p.decay_s * ks05.clamp(0.35, 1.6))).exp();
                 if (released && rel < 1e-4) || decay < 1e-4 {
                     self.done = true;
                 }
@@ -2429,6 +2523,33 @@ pub fn conga((hz, decay): (f32, f32)) -> Kind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `Fall` and `Turn` stay within an `f32` rounding of the `exp` and
+    /// `cos` they replace over a ten-minute note.
+    #[test]
+    fn running_envelopes_follow_exp_and_cos() {
+        let sr = 48_000.0f32;
+        for rate in [0.05f32, 0.7, 3.0, 50.0] {
+            let mut fall = Fall::START;
+            for n in 0..600 * 48_000u32 {
+                let want = (-f64::from(rate) * f64::from(n) / f64::from(sr)).exp();
+                let got = f64::from(fall.next(rate, sr));
+                assert!(
+                    (got - want).abs() <= 1e-6 * want + 1e-30,
+                    "rate {rate} at {n}: {got} vs {want}"
+                );
+            }
+        }
+        for hz in [0.3f32, 4.8, 6.0] {
+            let mut turn = Turn::START;
+            for n in 0..600 * 48_000u32 {
+                let want =
+                    (std::f64::consts::TAU * f64::from(hz) * f64::from(n) / f64::from(sr)).cos();
+                let got = f64::from(turn.next(hz, sr));
+                assert!((got - want).abs() < 1e-6, "{hz} Hz at {n}: {got} vs {want}");
+            }
+        }
+    }
 
     /// How bright a signal is: energy of its first difference over its
     /// energy (rises with frequency).
