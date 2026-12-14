@@ -448,6 +448,11 @@ impl Limiter {
         }
     }
 
+    /// How many samples the audio comes out late: the lookahead.
+    pub fn latency(&self) -> usize {
+        self.need.len() - 1
+    }
+
     pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
         let n = self.need.len();
         let peak = x[0].abs().max(x[1].abs());
