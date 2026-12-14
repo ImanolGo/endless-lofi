@@ -35,6 +35,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask android [install]
        cargo xtask determinism
        cargo xtask soak [hours = 1] [seed = 1] [--check]
+       cargo xtask budgets [--check] [--android]
        cargo xtask web [out = target/site]
        cargo xtask web serve [port = 8080]";
 
@@ -84,7 +85,10 @@ fn main() {
         }
         Some("web") => web(&args[1..]),
         Some("determinism") => determinism(),
-
+        Some("budgets") => budgets(
+            args.iter().any(|a| a == "--check"),
+            args.iter().any(|a| a == "--android"),
+        ),
         Some("soak") => {
             let check = args.iter().any(|a| a == "--check");
             let nums: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -95,6 +99,92 @@ fn main() {
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);
+        }
+    }
+}
+
+/// The size and licence budgets (PLAN3 R3).
+fn budgets(check: bool, android: bool) {
+    use xtask::budgets::{after_first_sound, measure, NATIVE, WEB_FIRST_SOUND, WEB_LISTENER};
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let report = match measure(&root, android) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+    };
+    let mb = |b: u64| b as f64 / 1e6;
+    println!("web (gzipped at level 9, as a server sends it):");
+    let mut files: Vec<_> = report.web.iter().collect();
+    files.sort_by_key(|f| std::cmp::Reverse(f.gzipped));
+    for f in files.iter().filter(|f| f.gzipped >= 10_000) {
+        let later = if after_first_sound(&f.name) {
+            "  (after the first sound)"
+        } else {
+            ""
+        };
+        println!(
+            "  {:<24} {:7.2} MB  {:7.2} MB gzipped{later}",
+            f.name,
+            mb(f.bytes),
+            mb(f.gzipped)
+        );
+    }
+    println!(
+        "  {} smaller files: {:.2} MB gzipped",
+        files.iter().filter(|f| f.gzipped < 10_000).count(),
+        mb(files
+            .iter()
+            .filter(|f| f.gzipped < 10_000)
+            .map(|f| f.gzipped)
+            .sum())
+    );
+    println!(
+        "  before the first sound  {:7.2} MB  (budget {:.1} MB)",
+        mb(report.first_sound()),
+        mb(WEB_FIRST_SOUND)
+    );
+    println!(
+        "  a listener's download   {:7.2} MB  (budget {:.1} MB; the first sound, the instruments and the largest bed)",
+        mb(report.listener()),
+        mb(WEB_LISTENER)
+    );
+    println!("  the whole site          {:7.2} MB", mb(report.all()));
+    println!("native packages (budget {:.0} MB each):", mb(NATIVE));
+    for (name, bytes) in &report.native {
+        println!("  {name:<30} {:6.1} MB", mb(*bytes));
+    }
+    if !android {
+        println!("  (the Android package with --android: it builds the app with Gradle)");
+    }
+    println!("licences:");
+    let counts: Vec<String> = report
+        .asset_counts
+        .iter()
+        .map(|(l, n)| format!("{l} {n}"))
+        .collect();
+    println!(
+        "  asset sources: {} (exceptions recorded in docs/ASSETS.md are allowed)",
+        counts.join(", ")
+    );
+    for (source, licence) in &report.asset_exceptions {
+        println!("  in the default build by exception: {source} ({licence}); PLAN3 section 4 wants it behind an option");
+    }
+    println!(
+        "  crates in the apps: {}, all under free licences unless listed below",
+        report.crates
+    );
+    let problems = report.problems();
+    if problems.is_empty() {
+        println!("\nevery budget met");
+    } else {
+        println!("\nover budget:");
+        for p in &problems {
+            println!("  {p}");
+        }
+        if check {
+            std::process::exit(1);
         }
     }
 }

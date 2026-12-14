@@ -3,6 +3,7 @@
 pub mod android;
 pub mod audit;
 pub mod bench;
+pub mod budgets;
 pub mod determinism;
 pub mod groove;
 pub mod instruments;

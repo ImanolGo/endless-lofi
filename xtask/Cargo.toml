@@ -11,11 +11,13 @@ publish = false
 [dependencies]
 claxon = "0.4.3"
 ebur128 = "0.1.11"
+flate2 = "1.1.11"
 endless-lofi-assets = { path = "../crates/endless-lofi-assets", features = ["engine"] }
 endless-lofi-core = { path = "../crates/endless-lofi-core", features = ["profile"] }
 hound = "3.5.1"
 midly = "0.5.3"
 rustfft = "6.4.1"
 serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 toml = "1.0.7"
 wasm-bindgen-cli-support = "=0.2.130"
