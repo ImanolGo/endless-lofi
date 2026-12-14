@@ -29,11 +29,17 @@ fn main() {
         .with_inner_size(LogicalSize::new(960.0, 640.0))
         .with_min_inner_size(LogicalSize::new(360.0, 560.0))
         .with_window_icon(dioxus::desktop::icon_from_memory::<Icon>(ICON).ok());
+    // The page is served as text/html with no charset: the meta tag makes
+    // it UTF-8 (the drawer's ▴, the scene's names). Then the scene's side
+    // of the pixel renderer (`host::SCENE_JS`).
     let config = Config::new()
         .with_window(window)
         .with_menu(None)
         .with_background_color(BACKGROUND)
-        .with_custom_head(format!("<style>{STYLE}</style>"));
+        .with_custom_head(format!(
+            "<meta charset=\"utf-8\"><style>{STYLE}</style><script>{}</script>",
+            host::SCENE_JS
+        ));
     LaunchBuilder::desktop().with_cfg(config).launch(root);
 }
 
