@@ -26,6 +26,9 @@ use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
 
+/// FNV-1a, for `note_hash`.
+const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
+const FNV_PRIME: u64 = 0x0100_0000_01b3;
 const STEPS_PER_BAR: u32 = 16;
 /// Most bars in a loop.
 const MAX_LOOP_BARS: usize = 8;
@@ -945,6 +948,8 @@ pub struct Engine {
     /// Frames played in the session and in the current track.
     frames_played: u64,
     track_frames: u64,
+    /// A running hash of every note started (`note_hash`, docs/PLAN3.md R2).
+    note_hash: u64,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1110,6 +1115,7 @@ impl Engine {
             meter: 0.0,
             frames_played: 0,
             track_frames: 0,
+            note_hash: FNV_OFFSET,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -1689,6 +1695,24 @@ impl Engine {
     #[cfg(feature = "profile")]
     pub fn reset_profile(&mut self) {
         self.prof.reset();
+    }
+
+    /// A hash of every note started so far: when, on which bus, its pitch,
+    /// velocity, gain, pan, delay and length. Two engines with the same
+    /// seed and mood that composed the same music have the same hash
+    /// (docs/PLAN3.md R2).
+    pub fn note_hash(&self) -> u64 {
+        self.note_hash
+    }
+
+    /// The `note_hash` of `seconds` of `mood` from `seed`, composed at 48
+    /// kHz without synthesizing and without recordings: the same on every
+    /// target (`tests/determinism.rs`, and the web build's
+    /// `lofi_note_hash`). Allocates; not for the audio thread.
+    pub fn composed_hash(seed: u64, mood: Mood, seconds: u32) -> u64 {
+        let mut e = Engine::new(48_000.0, seed, mood);
+        e.advance(u64::from(seconds) * 48_000);
+        e.note_hash()
     }
 
     /// Fill an interleaved stereo buffer (`[L, R, L, R, ...]`).
@@ -3867,6 +3891,25 @@ impl Engine {
         }
         self.voice_seed = self.voice_seed.wrapping_add(0x9E37_79B9);
         let gate = (gate_s * self.sr) as i64;
+        // What was decided, to a resolution far finer than anyone hears
+        // (a cent, a thousandth), so rounding between targets doesn't count.
+        let q = |x: f32, k: f32| (x * k).round() as i64 as u64;
+        for word in [
+            self.track_count,
+            self.frames_played,
+            self.voice_seed,
+            bus as u64,
+            q(note, 100.0),
+            q(vel, 1000.0),
+            q(gain, 1000.0),
+            q(pan, 1000.0),
+            delay as u64,
+            gate as u64,
+        ] {
+            for b in word.to_le_bytes() {
+                self.note_hash = (self.note_hash ^ u64::from(b)).wrapping_mul(FNV_PRIME);
+            }
+        }
         self.voices.push(Voice::new(
             kind,
             bus,

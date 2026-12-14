@@ -196,6 +196,17 @@ pub unsafe extern "C" fn lofi_status_len(player: *mut Player) -> u32 {
     with(player, |p| p.status.len as u32).unwrap_or(0)
 }
 
+/// The hash of every note composed in `seconds` of the mood at index
+/// `mood` from the seed `seed_hi << 32 | seed_lo` (`Engine::composed_hash`),
+/// for `cargo xtask determinism` (docs/PLAN3.md R2). Allocates and takes
+/// a while: not for the audio thread.
+#[no_mangle]
+pub extern "C" fn lofi_note_hash(seed_hi: u32, seed_lo: u32, mood: u32, seconds: u32) -> u64 {
+    let mood = Mood::ALL.get(mood as usize).copied().unwrap_or(Mood::Focus);
+    let seed = (u64::from(seed_hi) << 32) | u64::from(seed_lo);
+    Engine::composed_hash(seed, mood, seconds)
+}
+
 /// Free a player. The pointer must not be used again.
 ///
 /// # Safety

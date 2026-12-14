@@ -29,6 +29,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask assets
        cargo xtask groove
        cargo xtask android [install]
+       cargo xtask determinism
        cargo xtask web [out = target/site]
        cargo xtask web serve [port = 8080]";
 
@@ -77,10 +78,31 @@ fn main() {
             }
         }
         Some("web") => web(&args[1..]),
+        Some("determinism") => determinism(),
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);
         }
+    }
+}
+
+/// The note hashes on every target there is here (docs/PLAN3.md R2).
+fn determinism() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut failed = false;
+    println!("the same seed, the same notes (crates/endless-lofi-core/tests/golden/notes.txt):");
+    for (target, result) in xtask::determinism::run(&root) {
+        match result {
+            Ok(true) => println!("  {target:<22} same"),
+            Ok(false) => println!("  {target:<22} skipped: no device (adb)"),
+            Err(e) => {
+                failed = true;
+                println!("  {target:<22} DIFFERENT\n{e}");
+            }
+        }
+    }
+    if failed {
+        std::process::exit(1);
     }
 }
 
