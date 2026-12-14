@@ -104,7 +104,7 @@ fn bench_web(seconds: f64, seeds: u64, check: bool) {
         MAX_WORST_WEB * 100.0
     );
     println!(
-        "{:<9} {:>7} {:>7} {:>7} {:>7}  {:<18} {:>7}  {:<26} {:>7} {:>7}",
+        "{:<9} {:>7} {:>7} {:>7} {:>7}  {:<18} {:>7}  {:<26} {:>7} {:>7}  gc pauses",
         "mood", "RTF", "p99", "p99.9", "worst", "worst at", "loaded", "loading", "memory", "start"
     );
     let mut failed = false;
@@ -112,7 +112,7 @@ fn bench_web(seconds: f64, seeds: u64, check: bool) {
         let b = &r.bench;
         failed |= !r.passes();
         println!(
-            "{:<9} {:>7.1} {:>6.1}% {:>6.1}% {:>6.1}%  seed {} at {:>5.1} s {:>6.1}%  {:>5.1} s, a step <= {:>5.2} ms {:>4.0} MiB {:>4.0} ms{}",
+            "{:<9} {:>7.1} {:>6.1}% {:>6.1}% {:>6.1}%  seed {} at {:>5.1} s {:>6.1}%  {:>5.1} s, a step <= {:>5.2} ms {:>4.0} MiB {:>4.0} ms  {} blocks, <= {:.0}%{}",
             r.mood,
             b.rtf,
             b.p99 * 100.0,
@@ -125,11 +125,13 @@ fn bench_web(seconds: f64, seeds: u64, check: bool) {
             r.step_ms,
             r.memory_mib,
             r.start_ms,
+            r.gc_blocks,
+            r.gc_worst * 100.0,
             if r.passes() { "" } else { "  OVER BUDGET" }
         );
     }
     println!(
-        "\nworst: any block, the start included; loaded: the worst once the instruments are in;\nloading: playback until they are, one step a block, and the longest step; memory: the engine's at the end;\nstart: compiling, the worklet's warm-up and the player, before the first sound (the longest)"
+        "\nworst: any block, the start included; loaded: the worst once the instruments are in;\nloading: playback until they are, one step a block, and the longest step; memory: the engine's at the end;\nstart: compiling, the worklet's warm-up and the player, before the first sound (the longest);\ngc pauses: blocks a JavaScript garbage collection overlapped, left out of worst and loaded\n(most come from the bench compiling a module per seed; the worklet allocates a few bytes a status)"
     );
     if results.first().is_some_and(|r| !r.bench.cpu_time) {
         println!("(real-time factor from wall time: this Node has no per-thread CPU time)");
