@@ -45,8 +45,9 @@ pub struct Layout {
     pub bulb: (i32, i32),
 }
 
-/// The radio's size.
-pub const RADIO_W: i32 = 34;
+/// The radio's body (the handle and antenna stand above it).
+pub const RADIO_W: i32 = 26;
+pub const RADIO_H: i32 = 15;
 /// From the radio's left to past the plant's leaves, and a little air
 /// before the lamp.
 const PROPS_W: i32 = 84;
@@ -118,7 +119,7 @@ impl Layout {
             shore: ledge - if portrait { 16 } else { 12 },
             cx: (w - 320) / 2,
             win,
-            radio: x0,
+            radio: x0 + 6,
             mug: x0 + 42,
             plant: x0 + 60,
             lamp,

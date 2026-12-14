@@ -52,6 +52,7 @@ const EASE: [f32; KNOBS] = [0.8, 0.35, 0.0, 0.5, 0.0, 0.5, 0.4, 0.8, 0.0, 0.0, 0
 pub struct Auto {
     knobs: Option<[f32; KNOBS]>,
     energy: f32,
+    station: Option<f32>,
     time: f32,
 }
 
@@ -85,6 +86,11 @@ impl Auto {
         };
         self.energy += (target - self.energy) * (dt * 8.0).min(1.0);
         p.energy = self.energy;
+        // The tuner glides to the new mood's station, about as long as
+        // the music takes to change.
+        let s = self.station.get_or_insert(p.station);
+        *s += (p.station - *s) * (dt * 7.0).min(1.0);
+        p.station = *s;
         p
     }
 }
@@ -142,8 +148,20 @@ pub fn settled(i: &Inputs, o: &Overrides) -> Params {
         knobs,
         energy: 0.0,
         music: i.music,
+        station: station(i.mood),
         bpm: i.bpm,
         perk: i.perk,
+    }
+}
+
+/// A mood's station on the radio's tuner, from calm to lively.
+pub fn station(m: Mood) -> f32 {
+    match m {
+        Mood::Sleep => 0.0,
+        Mood::Relax => 0.25,
+        Mood::Focus => 0.5,
+        Mood::Work => 0.75,
+        Mood::Energize => 1.0,
     }
 }
 

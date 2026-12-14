@@ -182,6 +182,9 @@ pub struct Params {
     pub energy: f32,
     /// The radio is on.
     pub music: bool,
+    /// Where the radio's tuner needle sits, 0..1: each mood its own
+    /// station.
+    pub station: f32,
     pub bpm: f32,
     /// Just after a section change: the plant perks up.
     pub perk: bool,
@@ -204,6 +207,7 @@ impl Default for Params {
             knobs: [0.0, 1.0, 1.0, 0.4, 0.0, 0.3, 0.0, 0.5, 0.7, 0.7, 0.5],
             energy: 0.0,
             music: false,
+            station: 0.5,
             bpm: 80.0,
             perk: false,
         }
@@ -242,7 +246,7 @@ impl Sun {
 /// was drawn from.
 #[derive(Clone, Debug, Default)]
 pub struct Memory {
-    pub peaks: [f32; 7],
+    pub peaks: [f32; 5],
     back: Option<(BackKey, Frame)>,
 }
 
