@@ -4,6 +4,7 @@
 
 use endless_lofi_core::drums::Lane;
 use endless_lofi_core::fx::Texture;
+use endless_lofi_core::sampler::to_pcm;
 use endless_lofi_core::synth::Inst;
 use endless_lofi_core::{Command, Engine, Mood, SampleBank};
 use std::fs::File;
@@ -261,7 +262,7 @@ fn bank(only: Option<&str>) -> SampleBank {
                     Lane::ALL[hit.lane as usize],
                     hit.layer,
                     kit.rate as f32,
-                    rr,
+                    to_pcm(&rr),
                 );
             }
         }
@@ -275,7 +276,7 @@ fn bank(only: Option<&str>) -> SampleBank {
             if name.starts_with("shot:") {
                 if std::env::var("ENDLESS_LOFI_SHOTS").as_deref() != Ok("off") {
                     for x in ins.samples {
-                        bank.add_bed(name, ins.rate as f32, x, Vec::new(), None);
+                        bank.add_bed(name, ins.rate as f32, to_pcm(&x), Vec::new(), None);
                     }
                 }
                 continue;
@@ -283,7 +284,13 @@ fn bank(only: Option<&str>) -> SampleBank {
             if std::env::var("ENDLESS_LOFI_BEDS").as_deref() != Ok("off") {
                 let mut lr = ins.samples.into_iter();
                 let (l, r) = (lr.next().unwrap_or_default(), lr.next().unwrap_or_default());
-                bank.add_bed(name, ins.rate as f32, l, r, ins.levels.first().copied());
+                bank.add_bed(
+                    name,
+                    ins.rate as f32,
+                    to_pcm(&l),
+                    to_pcm(&r),
+                    ins.levels.first().copied(),
+                );
             }
             continue;
         }
@@ -299,7 +306,7 @@ fn bank(only: Option<&str>) -> SampleBank {
         let buffers: Vec<usize> = ins
             .samples
             .into_iter()
-            .map(|s| bank.add_note_sample(ins.rate as f32, s))
+            .map(|s| bank.add_note_sample(ins.rate as f32, to_pcm(&s)))
             .collect();
         for z in ins.zones {
             let root = z.root_cents as f32 / 100.0;

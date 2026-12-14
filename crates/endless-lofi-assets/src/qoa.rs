@@ -171,7 +171,7 @@ pub struct Decoder {
     at: usize,
     total: usize,
     rate: u32,
-    out: Vec<f32>,
+    out: Vec<i16>,
 }
 
 impl Decoder {
@@ -239,8 +239,7 @@ impl Decoder {
                     slice <<= 3;
                     let dq = DEQUANT[sf][q];
                     let rec = clamp16(lms.predict() + dq);
-                    // −32768 would be just under −1.
-                    self.out.push((rec as f32 / i16::MAX as f32).max(-1.0));
+                    self.out.push(rec as i16);
                     lms.update(rec, dq);
                 }
                 left -= n;
@@ -250,8 +249,8 @@ impl Decoder {
         Ok(())
     }
 
-    /// The samples (−1..1) and the sample rate.
-    pub fn finish(mut self) -> (Vec<f32>, u32) {
+    /// The 16-bit samples and the sample rate.
+    pub fn finish(mut self) -> (Vec<i16>, u32) {
         self.out.truncate(self.total);
         (self.out, self.rate)
     }
@@ -263,7 +262,14 @@ pub fn decode(bytes: &[u8]) -> Result<(Vec<f32>, u32), QoaError> {
     while !d.is_done() {
         d.step(bytes, usize::MAX)?;
     }
-    Ok(d.finish())
+    let (x, rate) = d.finish();
+    Ok((x.into_iter().map(to_f32).collect(), rate))
+}
+
+/// A 16-bit sample as −1..1, as the core reads it
+/// (`endless_lofi_core::sampler::pcm`): `s / 32767`, −32768 as −1.
+pub fn to_f32(s: i16) -> f32 {
+    (s as f32 / i16::MAX as f32).max(-1.0)
 }
 
 #[cfg(test)]
@@ -365,7 +371,9 @@ mod tests {
             steps += 1;
         }
         assert_eq!(steps, 3);
-        assert_eq!(d.finish(), decode(&q).unwrap());
+        let (x, rate) = d.finish();
+        let x: Vec<f32> = x.into_iter().map(to_f32).collect();
+        assert_eq!((x, rate), decode(&q).unwrap());
     }
 
     #[test]

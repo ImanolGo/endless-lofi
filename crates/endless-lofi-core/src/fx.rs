@@ -4,6 +4,9 @@
 use crate::memo::{Memo, Memo1};
 use crate::mood::Mood;
 use crate::rng::{Pink, Rng};
+#[cfg(test)]
+use crate::sampler::to_pcm;
+use crate::sampler::{pcm, Pcm};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// RBJ biquad low-pass, processed in stereo.
@@ -1728,7 +1731,7 @@ const MAX_SHOTS: usize = 16;
 /// A one-shot variant: a mono recording at its own rate, peak −1 dBFS.
 struct Shot {
     kind: usize,
-    data: Vec<f32>,
+    data: Pcm,
     /// Frames of it per output sample.
     step: f32,
 }
@@ -1745,8 +1748,8 @@ struct ShotVoice {
 /// A recorded texture: a stereo loop at its own rate, its crossfade baked
 /// in when it was built (`cargo xtask assets`), so it loops seamlessly.
 pub struct Bed {
-    left: Vec<f32>,
-    right: Vec<f32>,
+    left: Pcm,
+    right: Pcm,
     /// Frames of the bed per output sample, and where it plays.
     step: f32,
     pos: f32,
@@ -1761,8 +1764,10 @@ impl Bed {
         let i = self.pos as usize;
         let f = self.pos - i as f32;
         let j = if i + 1 >= n { 0 } else { i + 1 };
-        let l = self.left[i] + f * (self.left[j] - self.left[i]);
-        let r = self.right[i] + f * (self.right[j] - self.right[i]);
+        let (l0, l1) = (pcm(self.left[i]), pcm(self.left[j]));
+        let (r0, r1) = (pcm(self.right[i]), pcm(self.right[j]));
+        let l = l0 + f * (l1 - l0);
+        let r = r0 + f * (r1 - r0);
         self.pos += self.step;
         if self.pos >= n as f32 {
             self.pos -= n as f32;
@@ -1867,8 +1872,8 @@ impl Ambience {
         &mut self,
         name: &str,
         rate: f32,
-        left: Vec<f32>,
-        right: Vec<f32>,
+        left: Pcm,
+        right: Pcm,
         rms: Option<f32>,
         sr: f32,
     ) -> bool {
@@ -1881,7 +1886,11 @@ impl Ambience {
         let rms = rms
             .filter(|r| r.is_finite() && *r > 0.0)
             .unwrap_or_else(|| {
-                let ms = left.iter().chain(&right).map(|s| s * s).sum::<f32>();
+                let ms = left
+                    .iter()
+                    .chain(&right)
+                    .map(|&s| pcm(s) * pcm(s))
+                    .sum::<f32>();
                 (ms / (2 * left.len()) as f32).sqrt()
             });
         let start = self.bed_rng.range(0.0, left.len() as f32);
@@ -1930,7 +1939,7 @@ impl Ambience {
     /// Hand over a one-shot variant of `kind` (from `SHOTS`): a mono
     /// recording at `rate`. Moves it in, allocating nothing. False for a
     /// kind it doesn't know, or when it holds `MAX_SHOTS` already.
-    pub fn add_shot(&mut self, kind: &str, rate: f32, data: Vec<f32>, sr: f32) -> bool {
+    pub fn add_shot(&mut self, kind: &str, rate: f32, data: Pcm, sr: f32) -> bool {
         let Some(kind) = SHOTS.iter().position(|k| *k == kind) else {
             return false;
         };
@@ -2011,7 +2020,8 @@ impl Ambience {
             return [0.0; 2];
         }
         let f = v.pos - i as f32;
-        let x = (s.data[i] + f * (s.data[i + 1] - s.data[i])) * v.gain;
+        let (a, b) = (pcm(s.data[i]), pcm(s.data[i + 1]));
+        let x = (a + f * (b - a)) * v.gain;
         v.pos += s.step;
         [
             x * (0.5 * (1.0 - v.pan)).sqrt(),
@@ -2349,11 +2359,11 @@ mod tests {
         let sr = 8_000.0;
         let mut a = Ambience::new(3);
         // Unknown kinds and empty recordings are refused.
-        assert!(!a.add_shot("bell", sr, vec![0.5; 10], sr));
+        assert!(!a.add_shot("bell", sr, to_pcm(&[0.5; 10]), sr));
         assert!(!a.add_shot("page", sr, Vec::new(), sr));
         for _ in 0..2 {
-            assert!(a.add_shot("page", sr, vec![0.89; 800], sr));
-            assert!(a.add_shot("cup", sr, vec![0.89; 800], sr));
+            assert!(a.add_shot("page", sr, to_pcm(&[0.89; 800]), sr));
+            assert!(a.add_shot("cup", sr, to_pcm(&[0.89; 800]), sr));
         }
         assert_eq!(a.shot_count("page"), 2);
         // No room tone: no one-shots.
@@ -2386,9 +2396,17 @@ mod tests {
         // the real beds, low-passed under their Nyquist, don't lose.)
         let mut r = Rng::new(3);
         let left: Vec<f32> = (0..88_200).map(|_| r.bipolar() * 0.3).collect();
-        let right = left.iter().map(|x| -x).collect();
+        let right: Vec<f32> = left.iter().map(|x| -x).collect();
+        let (left, right) = (to_pcm(&left), to_pcm(&right));
         let mut a = Ambience::new(5);
-        assert!(!a.set_bed("thunder", 24_000.0, vec![0.1], vec![0.1], None, sr));
+        assert!(!a.set_bed(
+            "thunder",
+            24_000.0,
+            to_pcm(&[0.1]),
+            to_pcm(&[0.1]),
+            None,
+            sr
+        ));
         assert!(a.set_bed("rain", sr, left, right, None, sr));
         assert!(a.has_bed(Texture::Rain) && !a.has_bed(Texture::Room));
         a.set_user(Texture::Rain, Some(1.0));
@@ -2421,7 +2439,7 @@ mod tests {
         let mut a = Ambience::new(5);
         for (name, seed) in [("ocean", 1), ("train", 2)] {
             let (l, r) = bed(seed);
-            assert!(a.set_bed(name, sr, l, r, None, sr));
+            assert!(a.set_bed(name, sr, to_pcm(&l), to_pcm(&r), None, sr));
         }
         // The room's crickets haven't loaded: its room tone is synthesized.
         assert_eq!(a.place(), Place::Room);
@@ -2475,8 +2493,8 @@ mod tests {
                 a.set_bed(
                     "crackle",
                     32_000.0,
-                    vec![0.2; 64],
-                    vec![0.2; 64],
+                    to_pcm(&[0.2; 64]),
+                    to_pcm(&[0.2; 64]),
                     None,
                     44_100.0,
                 );

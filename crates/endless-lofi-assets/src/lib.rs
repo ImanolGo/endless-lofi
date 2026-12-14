@@ -39,24 +39,24 @@ pub const LANES: [&str; 9] = [
 /// The default drum kits, as built by `cargo xtask assets`.
 pub const DRUMS: &[u8] = include_bytes!("../data/drums.lofikit");
 
-/// A drum kit.
+/// A drum kit, its samples as `f32` (−1..1) or, for the engine, `i16`.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Kit {
+pub struct Kit<S = f32> {
     pub name: String,
     /// Sample rate of every buffer in the kit (Hz).
     pub rate: u32,
-    pub hits: Vec<Hit>,
+    pub hits: Vec<Hit<S>>,
 }
 
 /// One lane and velocity layer of a kit.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Hit {
+pub struct Hit<S = f32> {
     /// Index into [`LANES`].
     pub lane: u8,
     /// 0 = soft, 1 = hard.
     pub layer: u8,
-    /// One mono buffer per round robin, in −1..1.
-    pub round_robins: Vec<Vec<f32>>,
+    /// One mono buffer per round robin.
+    pub round_robins: Vec<Vec<S>>,
 }
 
 /// The default kits as the engine's sample bank, ready for
@@ -65,7 +65,9 @@ pub struct Hit {
 pub fn drum_bank() -> endless_lofi_core::SampleBank {
     use endless_lofi_core::drums::Lane;
     let mut bank = endless_lofi_core::SampleBank::new();
-    for kit in default_drums() {
+    // Straight to 16-bit, as the bank keeps them: no `f32` copy on the way.
+    let kits = decode_as(DRUMS, |v| v).expect("the embedded drum kits are valid");
+    for kit in kits {
         let k = bank.add_kit(&kit.name);
         for hit in kit.hits {
             for rr in hit.round_robins {
@@ -95,6 +97,7 @@ pub fn bank() -> endless_lofi_core::SampleBank {
 /// Add melodic instruments to a sample bank.
 #[cfg(feature = "engine")]
 pub fn add_instruments(bank: &mut endless_lofi_core::SampleBank, instruments: Vec<Instrument>) {
+    use endless_lofi_core::sampler::to_pcm;
     use endless_lofi_core::synth::Inst;
     for mut ins in instruments {
         // A recorded texture bed travels as an "instrument" with two
@@ -103,13 +106,13 @@ pub fn add_instruments(bank: &mut endless_lofi_core::SampleBank, instruments: Ve
             if bed.starts_with("shot:") {
                 // One-shots: each sample a variant, mono.
                 for x in ins.samples.drain(..) {
-                    bank.add_bed(bed, ins.rate as f32, x, Vec::new(), None);
+                    bank.add_bed(bed, ins.rate as f32, to_pcm(&x), Vec::new(), None);
                 }
             } else if ins.samples.len() == 2 {
                 let right = ins.samples.pop().unwrap_or_default();
                 let left = ins.samples.pop().unwrap_or_default();
                 let rms = ins.levels.first().copied();
-                bank.add_bed(bed, ins.rate as f32, left, right, rms);
+                bank.add_bed(bed, ins.rate as f32, to_pcm(&left), to_pcm(&right), rms);
             }
             continue;
         }
@@ -126,7 +129,7 @@ pub fn add_instruments(bank: &mut endless_lofi_core::SampleBank, instruments: Ve
         let buffers: Vec<usize> = ins
             .samples
             .into_iter()
-            .map(|s| bank.add_note_sample(ins.rate as f32, s))
+            .map(|s| bank.add_note_sample(ins.rate as f32, to_pcm(&s)))
             .collect();
         for z in ins.zones {
             bank.add_zone(
@@ -205,6 +208,11 @@ pub fn encode(kits: &[Kit]) -> Vec<u8> {
 
 /// Decode kits written by [`encode`].
 pub fn decode(bytes: &[u8]) -> Result<Vec<Kit>, Error> {
+    decode_as(bytes, |v| v as f32 / i16::MAX as f32)
+}
+
+/// Decode kits written by [`encode`], each 16-bit sample through `sample`.
+pub fn decode_as<S>(bytes: &[u8], sample: impl Fn(i16) -> S) -> Result<Vec<Kit<S>>, Error> {
     let mut r = Reader { bytes, at: 0 };
     if r.take(MAGIC.len())? != MAGIC {
         return Err(Error::BadMagic);
@@ -228,7 +236,7 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Kit>, Error> {
                             let data = r.take(frames * 2)?;
                             Ok(data
                                 .chunks_exact(2)
-                                .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / i16::MAX as f32)
+                                .map(|b| sample(i16::from_le_bytes([b[0], b[1]])))
                                 .collect())
                         })
                         .collect::<Result<_, _>>()?;

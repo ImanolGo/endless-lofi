@@ -251,8 +251,8 @@ impl<B: AsRef<[u8]>> Stream<B> {
         })
     }
 
-    /// The next recording.
-    pub fn sample(&mut self) -> Result<Vec<f32>, Error> {
+    /// The next recording, 16-bit (−1..1 is `qoa::to_f32`).
+    pub fn sample(&mut self) -> Result<Vec<i16>, Error> {
         loop {
             if let Some(x) = self.sample_in_parts(usize::MAX)? {
                 return Ok(x);
@@ -263,7 +263,7 @@ impl<B: AsRef<[u8]>> Stream<B> {
     /// The next recording, decoding at most `frames` QOA frames (5120
     /// samples each) per call: `None` until it is complete. A PCM
     /// recording comes back on the first call.
-    pub fn sample_in_parts(&mut self, frames: usize) -> Result<Option<Vec<f32>>, Error> {
+    pub fn sample_in_parts(&mut self, frames: usize) -> Result<Option<Vec<i16>>, Error> {
         if self.pending.is_none() {
             let qoa = self.qoa;
             let start = self.read(|r| {
@@ -277,7 +277,7 @@ impl<B: AsRef<[u8]>> Stream<B> {
                 let pcm = r
                     .take(frames.checked_mul(2).ok_or(Error::Truncated)?)?
                     .chunks_exact(2)
-                    .map(|b| i16::from_le_bytes([b[0], b[1]]) as f32 / i16::MAX as f32)
+                    .map(|b| i16::from_le_bytes([b[0], b[1]]))
                     .collect();
                 Ok(Ok(pcm))
             })?;
@@ -338,7 +338,10 @@ pub fn decode(bytes: &[u8]) -> Result<Vec<Instrument>, Error> {
     let mut out = Vec::new();
     while let Some(h) = s.header()? {
         let samples = (0..h.samples)
-            .map(|_| s.sample())
+            .map(|_| {
+                s.sample()
+                    .map(|x| x.into_iter().map(crate::qoa::to_f32).collect())
+            })
             .collect::<Result<_, _>>()?;
         let zones = s.zones(&h)?;
         out.push(Instrument {
