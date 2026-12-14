@@ -30,6 +30,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask groove
        cargo xtask android [install]
        cargo xtask determinism
+       cargo xtask soak [hours = 1] [seed = 1] [--check]
        cargo xtask web [out = target/site]
        cargo xtask web serve [port = 8080]";
 
@@ -79,9 +80,66 @@ fn main() {
         }
         Some("web") => web(&args[1..]),
         Some("determinism") => determinism(),
+        Some("soak") => {
+            let check = args.iter().any(|a| a == "--check");
+            let nums: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
+            let hours: f64 = nums.first().and_then(|s| s.parse().ok()).unwrap_or(1.0);
+            let seed = nums.get(1).and_then(|s| s.parse().ok()).unwrap_or(1);
+            soak(hours, seed, check);
+        }
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);
+        }
+    }
+}
+
+/// Every mood for `hours`, measured per 10-minute window (PLAN3 R1).
+fn soak(hours: f64, seed: u64, check: bool) {
+    use xtask::soak::{clock, soak_all, WINDOW_S};
+    let seconds = (hours * 3600.0).round().max(1.0) as u32;
+    let started = std::time::Instant::now();
+    let runs = soak_all(seed, seconds);
+    println!(
+        "soak: {} per mood, seed {seed}, the instruments loaded, 128-frame blocks at 48 kHz, a thread per mood ({:.0} s); per {} min window: LUFS / peak dBFS / most voices / x real time\n",
+        clock(seconds),
+        started.elapsed().as_secs_f64(),
+        WINDOW_S / 60
+    );
+    let mut problems = Vec::new();
+    for run in &runs {
+        println!(
+            "{} ({} tracks)",
+            run.mood.name(),
+            run.windows.last().map_or(0, |w| w.tracks)
+        );
+        for w in &run.windows {
+            println!(
+                "  {}  {:6.1}  {:6.1}  {:3}  {}{}{}",
+                clock(w.start_s),
+                w.lufs,
+                20.0 * w.peak.max(1e-9).log10(),
+                w.max_voices,
+                w.rtf.map_or("-".to_string(), |r| format!("{r:5.1}")),
+                if w.non_finite > 0 { "  NOT FINITE" } else { "" },
+                if w.len_s < xtask::soak::MIN_LOUDNESS_S {
+                    format!("  ({} s: loudness not held to the target)", w.len_s)
+                } else {
+                    String::new()
+                }
+            );
+        }
+        problems.extend(run.problems());
+    }
+    if problems.is_empty() {
+        println!("\nno problems: every sample finite and under full scale, every window within {} LU of its target, under the voice limit, and no slowdown", xtask::soak::WINDOW_LU);
+    } else {
+        println!("\nproblems:");
+        for p in &problems {
+            println!("  {p}");
+        }
+        if check {
+            std::process::exit(1);
         }
     }
 }
