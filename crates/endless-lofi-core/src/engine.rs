@@ -20,7 +20,7 @@ use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
 use crate::memo::Memo1;
 use crate::mood::{Mood, MoodParams};
 use crate::rng::{Pink, Rng};
-use crate::sampler::SampleBank;
+use crate::sampler::{pcm, SampleBank};
 use crate::song::{self as form, Device, Part, Section, Song};
 use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
@@ -1402,7 +1402,7 @@ impl Engine {
             // Shorter buffers count their silence after the end.
             let n = ((window(lane) * b.rate) as usize).max(1);
             let m = n.min(b.data.len());
-            let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt();
+            let rms = (b.data[..m].iter().map(|&s| pcm(s) * pcm(s)).sum::<f32>() / n as f32).sqrt();
             let trim = if lane == Lane::Kick {
                 db_to_gain(SAMPLED_KICK_TRIM_DB)
             } else {
@@ -5204,6 +5204,7 @@ fn level_instruments(bank: &mut SampleBank, first: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sampler::to_pcm;
     use crate::theory::Quality;
 
     #[test]
@@ -6025,8 +6026,8 @@ mod tests {
                 for _ in 0..2 {
                     let data = (0..2000)
                         .map(|i| rng.bipolar() * (-(i as f32) / 400.0).exp())
-                        .collect();
-                    b.add(k, lane, layer, 8000.0, data);
+                        .collect::<Vec<f32>>();
+                    b.add(k, lane, layer, 8000.0, to_pcm(&data));
                 }
             }
         }
@@ -6077,8 +6078,8 @@ mod tests {
                         let t = n as f32 / sr;
                         amp * (core::f32::consts::TAU * hz * t).sin() * (-t * 3.0).exp()
                     })
-                    .collect();
-                let buf = b.add_note_sample(sr, data);
+                    .collect::<Vec<f32>>();
+                let buf = b.add_note_sample(sr, to_pcm(&data));
                 b.add_zone(
                     i,
                     root.saturating_sub(3),
@@ -6212,7 +6213,7 @@ mod tests {
         let sax = || {
             let mut bank = SampleBank::new();
             let i = bank.add_instrument("test sax", RARE_LEAD, &[0.0], 0.05);
-            let buf = bank.add_note_sample(8000.0, vec![0.3; 800]);
+            let buf = bank.add_note_sample(8000.0, to_pcm(&[0.3; 800]));
             bank.add_zone(i, 0, 127, 0, buf, 72.0, 0.0);
             bank
         };
@@ -6319,8 +6320,8 @@ mod tests {
                     let t = n as f32 / 8000.0;
                     0.6 * (core::f32::consts::TAU * hz * t).sin() * (-t * 2.0).exp()
                 })
-                .collect();
-            let buf = bank.add_note_sample(8000.0, data);
+                .collect::<Vec<f32>>();
+            let buf = bank.add_note_sample(8000.0, to_pcm(&data));
             bank.add_zone(
                 i,
                 root.saturating_sub(6),
@@ -6362,8 +6363,9 @@ mod tests {
             .unwrap();
         let buf = &sampled.bank.buffers[z.buffer];
         let n = (1.0 * buf.rate) as usize;
-        let rms =
-            (buf.data[..n].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * buf.gain * 0.5;
+        let rms = (buf.data[..n].iter().map(|&s| pcm(s) * pcm(s)).sum::<f32>() / n as f32).sqrt()
+            * buf.gain
+            * 0.5;
         let want = synth::note_rms(Inst::RoundBass, 40.0, 0.5, sr, 1.0);
         assert!((20.0 * (rms / want).log10()).abs() < 0.5, "{rms} vs {want}");
     }
@@ -6481,8 +6483,9 @@ mod tests {
                 .unwrap();
             let b = &e.bank.buffers[z.buffer];
             let n = (0.3 * b.rate) as usize;
-            let rms =
-                (b.data[..n].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * vel;
+            let rms = (b.data[..n].iter().map(|&s| pcm(s) * pcm(s)).sum::<f32>() / n as f32).sqrt()
+                * b.gain
+                * vel;
             let want = synth::note_rms(Inst::EPiano, 62.0, vel, 44_100.0, 0.3);
             assert!(
                 (20.0 * (rms / want).log10()).abs() < 1.0,
@@ -6500,7 +6503,7 @@ mod tests {
             let window = if lane == Lane::Kick { 0.4 } else { 0.2 };
             let n = (window * b.rate) as usize;
             let m = n.min(b.data.len());
-            let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt();
+            let rms = (b.data[..m].iter().map(|&s| pcm(s) * pcm(s)).sum::<f32>() / n as f32).sqrt();
             let want = synth::reference_rms(lane, 44_100.0, window)
                 * if lane == Lane::Kick {
                     db_to_gain(SAMPLED_KICK_TRIM_DB)

@@ -1,5 +1,5 @@
-//! Sampled drum kits and melodic instruments. The bank holds `f32` buffers
-//! that the app hands over before playback (decoded by
+//! Sampled drum kits and melodic instruments. The bank holds 16-bit
+//! buffers ([`Pcm`]) that the app hands over before playback (decoded by
 //! `endless-lofi-assets`); the core never reads files (AGENTS.md rule 2).
 //! Building a bank allocates; playing from it does not, so `Engine::render`
 //! stays real-time safe.
@@ -7,12 +7,31 @@
 use crate::drums::Lane;
 use crate::synth::{self, Inst};
 
+/// Recorded audio as 16-bit samples, read with [`pcm`]: half the memory of
+/// `f32` (docs/PLAN3.md R0, section 4's 80 MB), and what the recordings
+/// are stored as anyway.
+pub type Pcm = Vec<i16>;
+
+/// A 16-bit sample as −1..1: `s / 32767`, −32768 read as −1. The same bits
+/// the decoders gave as `f32`, so keeping `i16` changes no output.
+#[inline]
+pub fn pcm(s: i16) -> f32 {
+    (s as f32 / i16::MAX as f32).max(-1.0)
+}
+
+/// −1..1 samples as [`Pcm`], rounded: exact for what [`pcm`] gave.
+pub fn to_pcm(x: &[f32]) -> Pcm {
+    x.iter()
+        .map(|&v| (v.clamp(-1.0, 1.0) * i16::MAX as f32).round() as i16)
+        .collect()
+}
+
 /// Velocity at and above which a hit plays the hard layer.
 pub const HARD_LAYER_FROM: f32 = 0.6;
 
 /// One recorded hit.
 pub struct Buffer {
-    pub data: Vec<f32>,
+    pub data: Pcm,
     /// The buffer's own sample rate (Hz).
     pub rate: f32,
     /// Gain that matches it to the synthesized voice it stands in for (set
@@ -72,8 +91,8 @@ pub struct SampleBank {
 pub(crate) struct BedData {
     pub name: String,
     pub rate: f32,
-    pub left: Vec<f32>,
-    pub right: Vec<f32>,
+    pub left: Pcm,
+    pub right: Pcm,
     pub rms: Option<f32>,
 }
 
@@ -87,14 +106,7 @@ impl SampleBank {
     /// mono), and its RMS if known (otherwise it is measured on loading).
     /// A one-shot's variant comes the same way: `name` is `shot:<kind>`
     /// (`fx::SHOTS`), `left` the recording and `right` empty.
-    pub fn add_bed(
-        &mut self,
-        name: &str,
-        rate: f32,
-        left: Vec<f32>,
-        right: Vec<f32>,
-        rms: Option<f32>,
-    ) {
+    pub fn add_bed(&mut self, name: &str, rate: f32, left: Pcm, right: Pcm, rms: Option<f32>) {
         self.beds.push(BedData {
             name: name.to_string(),
             rate,
@@ -106,7 +118,7 @@ impl SampleBank {
 
     /// Take a recording added with `add_note_sample` back out, leaving it
     /// empty (for a loader that decodes beds the same way as notes).
-    pub fn take_note_sample(&mut self, buffer: usize) -> Vec<f32> {
+    pub fn take_note_sample(&mut self, buffer: usize) -> Pcm {
         self.buffers
             .get_mut(buffer)
             .map(|b| std::mem::take(&mut b.data))
@@ -130,7 +142,7 @@ impl SampleBank {
 
     /// Add one round robin of `lane` at velocity `layer` (0 soft, 1 hard;
     /// higher counts as hard) to `kit`. `rate` is the buffer's sample rate.
-    pub fn add(&mut self, kit: usize, lane: Lane, layer: u8, rate: f32, data: Vec<f32>) {
+    pub fn add(&mut self, kit: usize, lane: Lane, layer: u8, rate: f32, data: Pcm) {
         self.kits[kit].hits[lane as usize][layer.min(1) as usize].push(self.buffers.len());
         self.buffers.push(Buffer {
             data,
@@ -163,7 +175,7 @@ impl SampleBank {
 
     /// Add a recording to the bank for zones to share. `rate` is its sample
     /// rate. Returns its buffer index.
-    pub fn add_note_sample(&mut self, rate: f32, data: Vec<f32>) -> usize {
+    pub fn add_note_sample(&mut self, rate: f32, data: Pcm) -> usize {
         self.buffers.push(Buffer {
             data,
             rate,
@@ -401,7 +413,9 @@ pub fn instrument_level(bank: &SampleBank, ins: usize, layer: u8) -> f32 {
         let b = &bank.buffers[z.buffer];
         let n = ((window_s * b.rate) as usize).max(1);
         let m = n.min(b.data.len());
-        let rms = (b.data[..m].iter().map(|s| s * s).sum::<f32>() / n as f32).sqrt() * b.gain * vel;
+        let rms = (b.data[..m].iter().map(|&s| pcm(s) * pcm(s)).sum::<f32>() / n as f32).sqrt()
+            * b.gain
+            * vel;
         (rms > 1e-6)
             .then(|| synth::note_rms(inst.replaces, z.root, vel, LEVEL_RATE, window_s) / rms)
     };
@@ -430,10 +444,10 @@ mod tests {
         let k = b.add_kit("test");
         for (layer, n) in [(0, 3), (1, 2)] {
             for _ in 0..n {
-                b.add(k, Lane::Snare, layer, 26_040.0, vec![0.0; 4]);
+                b.add(k, Lane::Snare, layer, 26_040.0, vec![0; 4]);
             }
         }
-        b.add(k, Lane::Hat, 1, 26_040.0, vec![0.0; 4]);
+        b.add(k, Lane::Hat, 1, 26_040.0, vec![0; 4]);
         // Soft: buffers 0, 1, 2 in turn; hard: 3, 4.
         let soft: Vec<_> = (0..4)
             .map(|_| b.pick(k, Lane::Snare, 0.3).unwrap())
@@ -453,9 +467,9 @@ mod tests {
     fn picks_notes_by_key_and_layer() {
         let mut b = SampleBank::new();
         let i = b.add_instrument("wurli", Inst::EPiano, &[0.0, 0.5], 0.1);
-        let soft = b.add_note_sample(26_040.0, vec![0.0; 4]);
-        let hard = b.add_note_sample(26_040.0, vec![0.0; 4]);
-        let high = b.add_note_sample(26_040.0, vec![0.0; 4]);
+        let soft = b.add_note_sample(26_040.0, vec![0; 4]);
+        let hard = b.add_note_sample(26_040.0, vec![0; 4]);
+        let high = b.add_note_sample(26_040.0, vec![0; 4]);
         b.add_zone(i, 48, 59, 0, soft, 52.0, 0.0);
         b.add_zone(i, 48, 59, 1, hard, 53.5, -6.0);
         b.add_zone(i, 60, 72, 1, high, 66.0, 0.0);

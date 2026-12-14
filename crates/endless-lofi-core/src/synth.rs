@@ -9,6 +9,7 @@
 use crate::fx::{flush, fract, wrap_index};
 use crate::memo::Memo;
 use crate::rng::Rng;
+use crate::sampler::pcm;
 use std::f32::consts::{PI, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1576,7 +1577,7 @@ impl Voice {
     /// Render one sample of a `Kind::Sample` voice from its buffer: cubic
     /// interpolation, scaled by velocity and gain, with an exponential
     /// release once the gate closes (a choked open hat, a key let go).
-    pub fn tick_sample(&mut self, sr: f32, data: &[f32]) -> f32 {
+    pub fn tick_sample(&mut self, sr: f32, data: &[i16]) -> f32 {
         if self.done {
             return 0.0;
         }
@@ -1601,9 +1602,9 @@ impl Voice {
         // Cubic (Hermite) between the four nearest samples: playing 22 to
         // 26 kHz recordings at 44.1 kHz, linear interpolation leaves images
         // of the highs that sound fizzy, on hats most of all.
-        let x0 = if i > 0 { data[i - 1] } else { data[i] };
-        let (x1, x2) = (data[i], data[i + 1]);
-        let x3 = data.get(i + 2).copied().unwrap_or(x2);
+        let x0 = pcm(if i > 0 { data[i - 1] } else { data[i] });
+        let (x1, x2) = (pcm(data[i]), pcm(data[i + 1]));
+        let x3 = data.get(i + 2).map_or(x2, |&s| pcm(s));
         let c1 = 0.5 * (x2 - x0);
         let c2 = x0 - 2.5 * x1 + 2.0 * x2 - 0.5 * x3;
         let c3 = 0.5 * (x3 - x0) + 1.5 * (x1 - x2);
@@ -2968,7 +2969,8 @@ mod tests {
 
     #[test]
     fn a_sample_voice_interpolates_and_can_be_choked() {
-        let data: Vec<f32> = (0..100).map(|i| i as f32 / 100.0).collect();
+        // A straight line: sample i is 300·i / 32767.
+        let data: Vec<i16> = (0..100).map(|i| i * 300).collect();
         let kind = Kind::Sample {
             buf: 0,
             pos: 1.0,
@@ -2981,7 +2983,8 @@ mod tests {
         // Two samples of delay, then half speed from the second sample, ×2
         // gain. The cubic interpolation is exact on a straight line.
         assert_eq!(&out[..2], &[0.0, 0.0]);
-        for (got, want) in out[2..].iter().zip([0.02, 0.03, 0.04, 0.05]) {
+        for (got, want) in out[2..].iter().zip([600.0, 900.0, 1200.0, 1500.0]) {
+            let want = want / 32767.0;
             assert!((got - want).abs() < 1e-6, "{out:?}");
         }
         // Choked: fades within ~70 ms (10 ms time constant) and ends.
