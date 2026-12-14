@@ -47,6 +47,9 @@ pub struct Layout {
 
 /// The radio's size.
 pub const RADIO_W: i32 = 34;
+/// From the radio's left to past the plant's leaves, and a little air
+/// before the lamp.
+const PROPS_W: i32 = 84;
 
 impl Layout {
     /// For `place` in a `w` × `h` frame whose columns `seen.0..seen.2` and
@@ -98,6 +101,9 @@ impl Layout {
                 LampKind::Table => 28,
                 LampKind::Lantern => 24,
             };
+        // Where room is short, the radio, mug and plant close up to the
+        // lamp rather than run into it.
+        let x0 = x0.min(lamp - PROPS_W);
         let bulb = match lamp_kind {
             LampKind::Desk => (lamp + 17, ledge - 21),
             LampKind::Table => (lamp + 6, ledge - 13),

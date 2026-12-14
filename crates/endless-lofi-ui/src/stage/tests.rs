@@ -398,3 +398,15 @@ fn dump() {
         }
     }
 }
+
+#[test]
+fn a_host_without_a_clock_still_moves_the_meter() {
+    let mut auto = Auto::default();
+    let i = inputs(Mood::Energize, 14.0);
+    let mut p = auto.step(&i, &Overrides::default(), f32::NAN);
+    for _ in 0..30 {
+        p = auto.step(&i, &Overrides::default(), f32::NAN);
+    }
+    assert!(p.energy.is_finite() && p.energy > 0.3, "{}", p.energy);
+    assert!(p.knobs.iter().all(|k| k.is_finite()));
+}

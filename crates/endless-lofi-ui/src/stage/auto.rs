@@ -58,7 +58,13 @@ pub struct Auto {
 impl Auto {
     /// The scene `dt` seconds after the last call.
     pub fn step(&mut self, i: &Inputs, o: &Overrides, dt: f32) -> Params {
-        let dt = dt.clamp(0.0, 0.5);
+        // A host with no clock gives NaN: take it as a frame at 60 a
+        // second, so nothing turns NaN and stays so.
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, 0.5)
+        } else {
+            1.0 / 60.0
+        };
         self.time += dt;
         let mut p = settled(i, o);
         let eased = self.knobs.get_or_insert(p.knobs);

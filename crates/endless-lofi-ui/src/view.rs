@@ -283,7 +283,12 @@ pub fn PixelScene(
                 // Knobs in 50 steps and the hour in minutes, so a still
                 // scene is drawn again only when something shows a change.
                 let (cw, ch) = host.canvas_size(CANVAS);
-                let seen = visible(frame.w, frame.h, (cw, ch), (sw, sh));
+                let seen = uncovered(
+                    visible(frame.w, frame.h, (cw, ch), (sw, sh)),
+                    frame.w,
+                    (cw, ch),
+                    (sw, sh),
+                );
                 let key = (
                     seen,
                     ticker.tick,
@@ -434,9 +439,50 @@ fn visible(w: usize, h: usize, canvas: (f64, f64), screen: (f64, f64)) -> (i32, 
     (left, top, left + seen_w.floor() as i32)
 }
 
+/// Where the panel's card ends on a wide screen (style.css: 32 px in,
+/// 440 px wide, from 760 px up), with a little air: CSS pixels from the
+/// left.
+const PANEL_EDGE: f64 = 32.0 + 440.0 + 8.0;
+const PANEL_CARD_FROM: f64 = 760.0;
+
+/// `seen` with its left edge moved right of the panel, where the panel is
+/// a card on the left of a wide screen: the props and the window go where
+/// nothing covers them. The canvas is centred on the screen.
+fn uncovered(
+    seen: (i32, i32, i32),
+    w: usize,
+    canvas: (f64, f64),
+    screen: (f64, f64),
+) -> (i32, i32, i32) {
+    let ((cw, _), (sw, sh)) = (canvas, screen);
+    if cw <= 0.0 || sw < PANEL_CARD_FROM || sh >= sw {
+        return seen;
+    }
+    let canvas_left = (sw - cw) / 2.0;
+    let edge = ((PANEL_EDGE - canvas_left) * w as f64 / cw).ceil() as i32;
+    (seen.0.max(edge), seen.1, seen.2)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_panel_card_moves_the_seen_edge() {
+        // 960 × 640: a 270 × 180 frame at 4× (1080 × 720), 60 px cut off
+        // each side; the card ends at 480 px, frame column 135.
+        let seen = visible(270, 180, (1080.0, 720.0), (960.0, 640.0));
+        assert_eq!(seen.0, 15);
+        assert_eq!(
+            uncovered(seen, 270, (1080.0, 720.0), (960.0, 640.0)),
+            (135, seen.1, seen.2)
+        );
+        // Narrow or upright: the panel is at the bottom, nothing moves.
+        let seen = visible(180, 232, (540.0, 696.0), (412.0, 531.0));
+        assert_eq!(uncovered(seen, 180, (540.0, 696.0), (412.0, 531.0)), seen);
+        let seen = visible(240, 180, (720.0, 540.0), (700.0, 500.0));
+        assert_eq!(uncovered(seen, 240, (720.0, 540.0), (700.0, 500.0)), seen);
+    }
 
     #[test]
     fn the_visible_part_is_what_the_box_shows() {

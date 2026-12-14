@@ -36,6 +36,9 @@ impl Sound for DesktopSound {
     }
 }
 
+/// When the app started, for `next_frame`'s times.
+static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
 /// Where the web app lives: shared links open there.
 const WEB_APP: &str = "https://imanolgo.github.io/endless-lofi/";
 
@@ -190,6 +193,18 @@ impl Host for DesktopHost {
             _ => "could not copy the link",
         };
         Box::pin(async move { done })
+    }
+
+    /// The next frame, about 60 a second, timed from the app's start: the
+    /// scene's fades and the meter's beat need a clock (the default has
+    /// none).
+    fn next_frame(&self) -> Later<f64> {
+        let tick = self.sleep_ms(1000 / 60);
+        let start = *START.get_or_init(std::time::Instant::now);
+        Box::pin(async move {
+            tick.await;
+            start.elapsed().as_secs_f64() * 1000.0
+        })
     }
 
     fn sleep_ms(&self, ms: u32) -> Later<()> {
