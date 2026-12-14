@@ -7,7 +7,15 @@
 //! - integrated loudness, against the mood's target;
 //! - the most voices sounding at once, against the engine's limit;
 //! - the render's CPU time, as a real-time factor, so a slowdown that
-//!   grows with the session shows.
+//!   grows with the session shows;
+//! - the heap the mood's thread holds (`Counting`, the xtask's allocator),
+//!   and, for the record, the whole process's resident memory.
+//!
+//! Over the run (two hours or more): the loudness trend (a line through
+//! the windows) within `MAX_DRIFT_LU` an hour, and no heap growth after
+//! the first hour (PLAN3 section 4, long runs). The heap is counted per
+//! thread because the process's memory isn't one mood's: it falls as the
+//! quicker moods finish.
 //!
 //! `--check` fails when a window breaks one of `Soak::problems`. A short
 //! run (20 minutes: `cargo xtask soak 0.333 1 --check`) is the nightly
@@ -28,6 +36,13 @@ pub const MAX_SLOWDOWN: f64 = 1.5;
 /// Windows shorter than this (the last, when the run isn't a whole number
 /// of windows) are too short to hold their loudness to the target.
 pub const MIN_LOUDNESS_S: u32 = 300;
+/// The most the loudness may drift (LU per hour), from a line fitted
+/// through the windows.
+pub const MAX_DRIFT_LU: f64 = 1.0;
+/// The most a mood's heap may grow after its first hour (MB).
+pub const MAX_GROWTH_MB: f64 = 1.0;
+/// How long a run must be for the drift and growth checks (s).
+pub const TREND_S: u32 = 7200;
 
 #[derive(Clone, Debug)]
 pub struct Window {
@@ -43,6 +58,65 @@ pub struct Window {
     pub rtf: Option<f64>,
     /// Tracks started by the end of the window.
     pub tracks: u64,
+    /// The heap the mood's thread holds at the window's end (MB), when
+    /// `Counting` is the allocator.
+    pub heap_mb: Option<f64>,
+    /// The whole process's resident memory at the window's end (MB),
+    /// where `/proc/self/statm` tells it.
+    pub rss_mb: Option<f64>,
+}
+
+/// An allocator that counts, per thread, the bytes allocated less those
+/// freed. A binary that sets it as its `#[global_allocator]` gives the
+/// soak each mood's heap; the engine lives on its own thread, so what it
+/// frees, it allocated there.
+pub struct Counting;
+
+std::thread_local! {
+    static HEAP: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
+}
+static COUNTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn count(bytes: i64) {
+    // `try_with`: a thread being torn down has no counter left.
+    let _ = HEAP.try_with(|h| h.set(h.get() + bytes));
+}
+
+// SAFETY: every call goes to the system allocator unchanged; the counting
+// touches a const-initialised thread-local, which doesn't allocate.
+unsafe impl std::alloc::GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        COUNTING.store(true, std::sync::atomic::Ordering::Relaxed);
+        count(layout.size() as i64);
+        unsafe { std::alloc::System.alloc(layout) }
+    }
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        count(-(layout.size() as i64));
+        unsafe { std::alloc::System.dealloc(ptr, layout) }
+    }
+    unsafe fn alloc_zeroed(&self, layout: std::alloc::Layout) -> *mut u8 {
+        COUNTING.store(true, std::sync::atomic::Ordering::Relaxed);
+        count(layout.size() as i64);
+        unsafe { std::alloc::System.alloc_zeroed(layout) }
+    }
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new: usize) -> *mut u8 {
+        count(new as i64 - layout.size() as i64);
+        unsafe { std::alloc::System.realloc(ptr, layout, new) }
+    }
+}
+
+/// The heap this thread holds (MB), if `Counting` is the allocator.
+pub fn heap_mb() -> Option<f64> {
+    COUNTING
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .then(|| HEAP.with(|h| h.get()) as f64 / 1e6)
+}
+
+/// The process's resident memory (MB), on Linux.
+pub fn rss_mb() -> Option<f64> {
+    let s = std::fs::read_to_string("/proc/self/statm").ok()?;
+    let pages: f64 = s.split_whitespace().nth(1)?.parse().ok()?;
+    Some(pages * 4096.0 / 1e6)
 }
 
 pub struct Soak {
@@ -51,6 +125,47 @@ pub struct Soak {
 }
 
 impl Soak {
+    /// The loudness trend (LU per hour): the slope of a line fitted
+    /// through the full windows. `None` for a run under `TREND_S`.
+    pub fn drift(&self) -> Option<f64> {
+        let pts: Vec<(f64, f64)> = self
+            .windows
+            .iter()
+            .filter(|w| w.len_s >= MIN_LOUDNESS_S && w.lufs.is_finite())
+            .map(|w| (f64::from(w.start_s) / 3600.0, w.lufs))
+            .collect();
+        let span = self.windows.last().map_or(0, |w| w.start_s + w.len_s);
+        if span < TREND_S || pts.len() < 3 {
+            return None;
+        }
+        let n = pts.len() as f64;
+        let (mx, my) = (
+            pts.iter().map(|p| p.0).sum::<f64>() / n,
+            pts.iter().map(|p| p.1).sum::<f64>() / n,
+        );
+        let sxy: f64 = pts.iter().map(|p| (p.0 - mx) * (p.1 - my)).sum();
+        let sxx: f64 = pts.iter().map(|p| (p.0 - mx).powi(2)).sum();
+        Some(sxy / sxx)
+    }
+
+    /// How much the mood's heap grew after its first hour (MB): the last
+    /// window against the most in the first hour. `None` for a run under
+    /// `TREND_S` or without the heap figure.
+    pub fn growth_mb(&self) -> Option<f64> {
+        let span = self.windows.last().map_or(0, |w| w.start_s + w.len_s);
+        if span < TREND_S {
+            return None;
+        }
+        let first = self
+            .windows
+            .iter()
+            .filter(|w| w.start_s < 3600)
+            .filter_map(|w| w.heap_mb)
+            .fold(f64::NEG_INFINITY, f64::max);
+        let last = self.windows.last()?.heap_mb?;
+        first.is_finite().then_some(last - first)
+    }
+
     /// What is wrong with the run, one line each; empty if nothing.
     pub fn problems(&self) -> Vec<String> {
         let target = crate::target(self.mood);
@@ -84,6 +199,22 @@ impl Soak {
                         "{at}: {rtf:.1}x real time, against {median:.1}x for the run"
                     ));
                 }
+            }
+        }
+        if let Some(d) = self.drift() {
+            if d.abs() > MAX_DRIFT_LU {
+                out.push(format!(
+                    "{}: loudness drifts {d:+.2} LU an hour",
+                    self.mood.name()
+                ));
+            }
+        }
+        if let Some(g) = self.growth_mb() {
+            if g > MAX_GROWTH_MB {
+                out.push(format!(
+                    "{}: the heap grew {g:.2} MB after the first hour",
+                    self.mood.name()
+                ));
             }
         }
         out
@@ -134,6 +265,8 @@ pub fn soak(mood: Mood, seed: u64, seconds: u32) -> Soak {
             max_voices,
             rtf: (cpu > 0.0).then(|| audio_s / cpu),
             tracks: engine.status().track,
+            heap_mb: heap_mb(),
+            rss_mb: rss_mb(),
         });
     }
     Soak { mood, windows: out }
@@ -150,4 +283,45 @@ pub fn soak_all(seed: u64, seconds: u32) -> Vec<Soak> {
             .map(|r| r.join().expect("soak thread"))
             .collect()
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run(lufs: impl Fn(u32) -> f64, heap: impl Fn(u32) -> f64) -> Soak {
+        let windows = (0..18)
+            .map(|k| Window {
+                start_s: k * WINDOW_S,
+                len_s: WINDOW_S,
+                lufs: lufs(k),
+                peak: 0.5,
+                non_finite: 0,
+                max_voices: 10,
+                rtf: Some(10.0),
+                tracks: u64::from(k),
+                heap_mb: Some(heap(k)),
+                rss_mb: Some(300.0),
+            })
+            .collect();
+        Soak {
+            mood: Mood::Focus,
+            windows,
+        }
+    }
+
+    #[test]
+    fn drift_and_growth_are_caught() {
+        // Three hours, level, with the window-to-window wobble of tracks.
+        let steady = run(|k| -16.0 + if k % 2 == 0 { 0.8 } else { -0.8 }, |_| 20.0);
+        assert!(steady.drift().unwrap().abs() < 0.2);
+        assert!(steady.problems().is_empty(), "{:?}", steady.problems());
+        // 2 LU an hour quieter: 1/3 LU a window.
+        let drifting = run(|k| -15.0 - f64::from(k) / 3.0, |_| 20.0);
+        assert!((drifting.drift().unwrap() + 2.0).abs() < 1e-9);
+        assert!(drifting.problems().iter().any(|p| p.contains("drifts")));
+        // A quarter of a MB a window, after the first hour too.
+        let leaking = run(|_| -16.0, |k| 20.0 + f64::from(k) / 4.0);
+        assert!(leaking.problems().iter().any(|p| p.contains("grew")));
+    }
 }
