@@ -6,7 +6,7 @@
 //! varied copy of the preset ([`Inst::patch`]), so the same instrument never
 //! sounds exactly the same twice.
 
-use crate::fx::{flush, fract};
+use crate::fx::{flush, fract, wrap_index};
 use crate::memo::Memo;
 use crate::rng::Rng;
 use std::f32::consts::{PI, TAU};
@@ -2034,7 +2034,7 @@ impl Voice {
                 *ap_x1 = avg;
                 *ap_y1 = ap;
                 buf[*idx] = p.damp * ap;
-                *idx = (*idx + 1) % *len;
+                *idx = wrap_index(*idx + 1, *len);
                 *last += p.tone * (cur - *last); // output tone control
                                                  // Body: two resonant band-passes (state-variable, Q ≈ 3).
                 let mut res = 0.0;
