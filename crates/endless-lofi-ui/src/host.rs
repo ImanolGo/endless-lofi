@@ -92,6 +92,11 @@ pub trait Host {
     fn pixel_scene(&self) -> bool {
         false
     }
+    /// Show the scene's debug panel, which pins its knobs (`?debug` on
+    /// the web).
+    fn debug(&self) -> bool {
+        false
+    }
     /// Show a `w` × `h` RGBA frame of the pixel scene on the canvas with
     /// id `canvas`, scaled by whole device pixels to cover the backdrop.
     fn present(&self, _canvas: &str, _rgba: &[u8], _w: u32, _h: u32) {}

@@ -108,6 +108,10 @@ impl Host for WebHost {
         web::wants_pixel_scene()
     }
 
+    fn debug(&self) -> bool {
+        web::query_has("debug")
+    }
+
     fn present(&self, canvas: &str, rgba: &[u8], w: u32, h: u32) {
         web::present(canvas, rgba, w, h)
     }

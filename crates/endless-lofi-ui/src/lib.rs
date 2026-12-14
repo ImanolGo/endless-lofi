@@ -6,18 +6,14 @@
 //! (`endless_lofi_wasm::write_status`) and sends `Command`s.
 
 mod app;
-pub mod beach;
 pub mod clock;
-pub mod companion;
 mod host;
 pub mod link;
 pub mod pixels;
-pub mod rooftop;
-pub mod room;
 mod scene;
+pub mod stage;
 pub mod status;
 pub mod tapes;
-pub mod train;
 pub mod view;
 
 pub use app::{App, HostRef};

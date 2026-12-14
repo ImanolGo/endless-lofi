@@ -1,5 +1,5 @@
 //! The renderer for scenes (docs/PLAN2.md U1): a small indexed framebuffer
-//! (320 × 180, a palette of up to 32 colours), drawn by whole-pixel copies
+//! (320 × 180, a palette of up to 256 colours), drawn by whole-pixel copies
 //! of strips made once per seed, and coloured at the end through a palette.
 //! Mood and time of day are palettes, not redraws; a palette can cycle a
 //! range of its colours for flicker and glints. No browser types: scenes
@@ -14,7 +14,7 @@ pub const H: usize = 180;
 /// The longest side a frame gets (`Frame::for_screen`).
 pub const MAX_SIDE: usize = 400;
 /// Colours in a palette. Index 0 in a strip is transparent.
-pub const COLOURS: usize = 32;
+pub const COLOURS: usize = 256;
 /// Frames per second of scene time.
 pub const FPS: f64 = 12.0;
 
@@ -36,7 +36,7 @@ impl Rgb {
     }
 }
 
-/// Up to 32 colours, by index.
+/// Up to 256 colours, by index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Palette(pub [Rgb; COLOURS]);
 

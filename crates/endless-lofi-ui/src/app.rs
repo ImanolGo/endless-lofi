@@ -17,9 +17,10 @@ use futures_util::StreamExt;
 use crate::host::{Event, Host, Sound};
 use crate::link::{Link, MAX_TEXTURE, TEXTURE_KEYS};
 use crate::scene::Scene;
+use crate::stage::auto::Overrides;
 use crate::status::{clock, Status};
 use crate::tapes;
-use crate::view::{PixelScene, SceneKind, ScenePicker};
+use crate::view::{PixelScene, SceneKind, ScenePicker, StageDebug};
 
 /// The platform, as the root component's prop. Equal when it is the same
 /// host.
@@ -537,6 +538,8 @@ pub fn App(host: HostRef) -> Element {
     let scene = use_signal(|| None);
     let one_mood = use_signal(|| true);
     let show_clock = use_signal(|| false);
+    let pins = use_signal(Overrides::default);
+    let shown = use_signal(|| None);
     let tapes = use_signal(|| host.peek().0.tapes().map(|t| tapes::parse(&t)));
     let quiet = use_hook(|| CopyValue::new(0u32));
     let ui = Ui {
@@ -603,6 +606,9 @@ pub fn App(host: HostRef) -> Element {
     let rms = st.as_ref().map_or(0.0, |s| s.rms);
     let bpm = st.as_ref().map_or(80.0, |s| s.bpm);
     let section = st.as_ref().map(|s| s.section.clone()).unwrap_or_default();
+    let track_no = st.as_ref().map_or(1, |s| s.track);
+    let track_elapsed = st.as_ref().map_or(0.0, |s| s.track_elapsed);
+    let debug = ui.host().debug();
     // What the textures play at (the user's, or the mood's), for the scene.
     let textures: [f32; 3] = std::array::from_fn(|i| {
         link_now.textures[i]
@@ -647,10 +653,14 @@ pub fn App(host: HostRef) -> Element {
                         rms,
                         textures,
                         section,
+                        track: track_no,
+                        track_elapsed,
                         scene,
                         show_clock,
-                        // A tap on the window, the deck or the lamp opens its
-                        // texture's slider.
+                        debug: pins(),
+                        shown: debug.then_some(shown),
+                        // A tap on the sky or window, the radio, or the lamp,
+                        // mug or plant opens its texture's slider.
                         on_tap: move |i: usize| {
                             ui.wake();
                             ui.host().reveal(&format!("tex-{}", TEXTURE_KEYS[i]));
@@ -659,6 +669,9 @@ pub fn App(host: HostRef) -> Element {
                 } else {
                     Scene { seed, rms, rain, playing: is_playing }
                 }
+            }
+            if pixel_scene && debug {
+                StageDebug { pins, shown }
             }
             div { class: "panel",
                 header { class: "brand",
