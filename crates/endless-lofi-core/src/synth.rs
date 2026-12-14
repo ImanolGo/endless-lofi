@@ -6,7 +6,7 @@
 //! varied copy of the preset ([`Inst::patch`]), so the same instrument never
 //! sounds exactly the same twice.
 
-use crate::fx::flush;
+use crate::fx::{flush, fract};
 use crate::memo::Memo;
 use crate::rng::Rng;
 use std::f32::consts::{PI, TAU};
@@ -1586,9 +1586,9 @@ impl Voice {
                 let m = (*phase_m * TAU).sin();
                 let tine = (*phase_t * TAU).sin() * (-ts * p.tine_decay).exp() * p.tine_level * vel;
                 let c = (*phase_c * TAU + index * m).sin();
-                *phase_c = (*phase_c + f / sr).fract();
-                *phase_m = (*phase_m + f * p.mod_ratio / sr).fract();
-                *phase_t = (*phase_t + f * p.tine_ratio / sr).fract();
+                *phase_c = fract(*phase_c + f / sr);
+                *phase_m = fract(*phase_m + f * p.mod_ratio / sr);
+                *phase_t = fract(*phase_t + f * p.tine_ratio / sr);
                 let attack = (ts / 0.003).min(1.0);
                 let decay = (-ts / p.decay_s).exp();
                 let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
@@ -1615,7 +1615,7 @@ impl Voice {
                 let s3 = (phases[4] * TAU + 0.5 * body_i * (phases[5] * TAU).sin()).sin();
                 let ratios = [1.0, 1.0, 1.0, p.tine_ratio, det, det];
                 for (ph, r) in phases.iter_mut().zip(ratios) {
-                    *ph = (*ph + f * r / sr).fract();
+                    *ph = fract(*ph + f * r / sr);
                 }
                 let tine_env = (-ts * p.tine_decay * 0.4).exp();
                 let mut x = (s1 + p.tine_level * tine_env * s2 + p.detune_level * s3)
@@ -1725,10 +1725,10 @@ impl Voice {
             Kind::Ladder { p, phases, y } => {
                 let dt = f / sr;
                 let saw1 = saw(phases[0], dt);
-                let square = saw1 - saw((phases[0] + 0.5).fract(), dt);
+                let square = saw1 - saw(fract(phases[0] + 0.5), dt);
                 let sub = (phases[1] * TAU).sin();
-                phases[0] = (phases[0] + dt).fract();
-                phases[1] = (phases[1] + dt * 0.5).fract();
+                phases[0] = fract(phases[0] + dt);
+                phases[1] = fract(phases[1] + dt * 0.5);
                 let x = (1.0 - p.square) * saw1 + p.square * 0.5 * square + p.sub * sub;
                 let fc = (p.cutoff + p.env * vel * (-ts / p.env_decay).exp()).min(sr * 0.3);
                 let g = 1.0 - (-TAU * fc / sr).exp();
@@ -1753,15 +1753,15 @@ impl Voice {
                 pwm_phase,
             } => {
                 let dt = f / sr;
-                *pwm_phase = (*pwm_phase + p.pwm_hz / sr).fract();
+                *pwm_phase = fract(*pwm_phase + p.pwm_hz / sr);
                 let width = 0.5 + 0.4 * p.pwm_depth * (*pwm_phase * TAU).sin();
                 // A pulse as the difference of two saws `width` apart.
                 let saw1 = saw(phases[0], dt);
-                let pulse = saw1 - saw((phases[0] + width).fract(), dt);
+                let pulse = saw1 - saw(fract(phases[0] + width), dt);
                 // The sub: a square an octave down, from two saws.
-                let sub = saw(phases[1], dt * 0.5) - saw((phases[1] + 0.5).fract(), dt * 0.5);
-                phases[0] = (phases[0] + dt).fract();
-                phases[1] = (phases[1] + dt * 0.5).fract();
+                let sub = saw(phases[1], dt * 0.5) - saw(fract(phases[1] + 0.5), dt * 0.5);
+                phases[0] = fract(phases[0] + dt);
+                phases[1] = fract(phases[1] + dt * 0.5);
                 let x = (1.0 - p.pulse) * saw1 + p.pulse * pulse * 0.5 + p.sub * sub * 0.5;
                 let open = (ts / p.attack_s).min(1.0);
                 let a = one_pole(p.cutoff + p.env * open, sr);
@@ -1782,7 +1782,7 @@ impl Voice {
                 noise,
             } => {
                 // This note's tape: a slow wow of its own.
-                wow[1] = (wow[1] + wow[0] / sr).fract();
+                wow[1] = fract(wow[1] + wow[0] / sr);
                 let bend = 1.0 + p.wow_cents / 1731.0 * (wow[1] * TAU).sin();
                 let ff = f * bend;
                 let x = if p.strings {
@@ -1790,7 +1790,7 @@ impl Voice {
                     for (ph, d) in phases.iter_mut().zip([0.996, 1.0, 1.004]) {
                         let dt = ff * d / sr;
                         x += saw(*ph, dt);
-                        *ph = (*ph + dt).fract();
+                        *ph = fract(*ph + dt);
                     }
                     x / 3.0
                 } else {
@@ -1798,7 +1798,7 @@ impl Voice {
                         + 0.3 * (phases[1] * TAU).sin()
                         + 0.1 * (phases[2] * TAU).sin();
                     for (ph, h) in phases.iter_mut().zip([1.0, 2.0, 3.0]) {
-                        *ph = (*ph + ff * h / sr).fract();
+                        *ph = fract(*ph + ff * h / sr);
                     }
                     x / 1.4
                 };
@@ -1832,13 +1832,13 @@ impl Voice {
             } => {
                 let dt = f / sr;
                 let s = saw(*phase, dt);
-                *phase = (*phase + dt).fract();
+                *phase = fract(*phase + dt);
                 *noise ^= *noise << 13;
                 *noise ^= *noise >> 17;
                 *noise ^= *noise << 5;
                 let n = (*noise as f32 / u32::MAX as f32) * 2.0 - 1.0;
                 let x = s + p.noise * n;
-                *morph = (*morph + p.morph_hz / sr).fract();
+                *morph = fract(*morph + p.morph_hz / sr);
                 let m = 0.5 - 0.5 * (*morph * TAU).cos();
                 // "oo" to "ah": formant centres and levels.
                 const OO: [f32; 3] = [300.0, 870.0, 2240.0];
@@ -1920,7 +1920,7 @@ impl Voice {
                     * (-ts / p.tine_decay_s).exp();
                 let tink = p.tink_level / 13.0 * (phases[2] * TAU).sin() * (-ts / 0.02).exp();
                 for (ph, r) in phases.iter_mut().zip([1.0, p.tine_ratio, 13.0]) {
-                    *ph = (*ph + f * r / sr).fract();
+                    *ph = fract(*ph + f * r / sr);
                 }
                 let u = p.drive * vel * (body + tine + tink) + p.offset;
                 // The pickup: a Rhodes's bell of flux around the tine, or
@@ -1947,7 +1947,7 @@ impl Voice {
                 let body = (*phase * TAU).sin() + p.h2 * (*phase * 2.0 * TAU).sin();
                 let cutoff = p.cutoff + p.cutoff_env * (-ts / p.cutoff_decay).exp();
                 *lp += one_pole(cutoff, sr) * (saw(*phase, dt) - *lp);
-                *phase = (*phase + dt).fract();
+                *phase = fract(*phase + dt);
                 let s = (1.0 - p.saw) * body + p.saw * 2.0 * *lp;
                 let attack = (ts / 0.006).min(1.0);
                 let decay = p.sustain + (1.0 - p.sustain) * (-ts / p.decay_s).exp();
@@ -1963,7 +1963,7 @@ impl Voice {
                 for (ph, d) in phases.iter_mut().zip(detune) {
                     let dt = f * d / sr;
                     s += saw(*ph, dt);
-                    *ph = (*ph + dt).fract();
+                    *ph = fract(*ph + dt);
                 }
                 s /= 3.0;
                 let cutoff = p.cutoff + p.lfo_depth * (ts * p.lfo_hz * TAU).sin();
@@ -2055,7 +2055,7 @@ impl Voice {
                 let mut s = 0.0;
                 for ((ph, level), ratio) in phases.iter_mut().zip(p.levels).zip(p.ratios) {
                     s += level * (*ph * TAU).sin();
-                    *ph = (*ph + f * ratio / sr).fract();
+                    *ph = fract(*ph + f * ratio / sr);
                 }
                 // Percussion: the 3rd partial again, decaying in ~0.2 s.
                 s += p.perc * (phases[2] * TAU).sin() * (-ts / 0.2).exp();
@@ -2077,7 +2077,7 @@ impl Voice {
                 let fv = f * (1.0 + p.vib_depth * vib_amt * (ts * p.vib_hz * TAU).sin());
                 let x = *phase * TAU;
                 let tone = x.sin() + p.h2 * (2.0 * x).sin() + p.h3 * (3.0 * x).sin();
-                *phase = (*phase + fv / sr).fract();
+                *phase = fract(*phase + fv / sr);
                 // Breath: noise low-passed near 3 kHz, louder in the attack.
                 *breath_lp += one_pole(3000.0, sr) * (self.noise.bipolar() - *breath_lp);
                 let chiff = 0.4 + 0.6 * (-ts / 0.08).exp();
@@ -2091,7 +2091,7 @@ impl Voice {
             Kind::Kick { k, phase, hp, prev } => {
                 let pitch = k.kick_hz * (1.0 + k.kick_sweep * (-ts * 30.0).exp());
                 let body = (*phase * TAU).sin() * (-ts / k.kick_decay).exp();
-                *phase = (*phase + pitch / sr).fract();
+                *phase = fract(*phase + pitch / sr);
                 // Click: a 1.5 ms noise burst, high-passed so it ticks
                 // rather than thumps.
                 let n = self.noise.bipolar() * (-ts / 0.0015).exp();
@@ -2108,8 +2108,8 @@ impl Voice {
                 let drop = 1.0 + 0.15 * (-ts * 40.0).exp();
                 let m1 = (phases[0] * TAU).sin() * (-ts / 0.1).exp();
                 let m2 = (phases[1] * TAU).sin() * (-ts / 0.06).exp();
-                phases[0] = (phases[0] + k.snare_hz[0] * drop / sr).fract();
-                phases[1] = (phases[1] + k.snare_hz[1] / sr).fract();
+                phases[0] = fract(phases[0] + k.snare_hz[0] * drop / sr);
+                phases[1] = fract(phases[1] + k.snare_hz[1] / sr);
                 // Snappy: noise band-limited to about 1–7 kHz.
                 let n = self.noise.bipolar();
                 *lp += 0.6 * (n - *lp);
@@ -2132,7 +2132,7 @@ impl Voice {
                 let mut metal = 0.0;
                 for (ph, f) in phases.iter_mut().zip(HAT_OSC) {
                     metal += if *ph < 0.5 { 1.0 } else { -1.0 };
-                    *ph = (*ph + f * k.hat_tune / sr).fract();
+                    *ph = fract(*ph + f * k.hat_tune / sr);
                 }
                 let x = k.hat_metal * metal / 6.0 + (1.0 - k.hat_metal) * self.noise.bipolar();
                 // Two one-pole high-passes (~6–7 kHz), then a gentle top cut.
@@ -2159,8 +2159,8 @@ impl Voice {
                     0.0
                 };
                 let tone = (phases[0] * TAU).sin() * 0.6 + (phases[1] * TAU).sin() * 0.4;
-                phases[0] = (phases[0] + 1720.0 / sr).fract();
-                phases[1] = (phases[1] + 830.0 / sr).fract();
+                phases[0] = fract(phases[0] + 1720.0 / sr);
+                phases[1] = fract(phases[1] + 830.0 / sr);
                 let env = (-ts / 0.022).exp();
                 if env < 1e-4 {
                     self.done = true;
@@ -2192,7 +2192,7 @@ impl Voice {
                 let mut ring = 0.0;
                 for (p, (hz, a)) in phases.iter_mut().zip(TAMB_JINGLES) {
                     ring += (*p * TAU).sin() * a;
-                    *p = (*p + hz / sr).fract();
+                    *p = fract(*p + hz / sr);
                 }
                 let attack = (ts / 0.004).min(1.0);
                 let env = attack * (-ts / 0.07).exp();
@@ -2209,7 +2209,7 @@ impl Voice {
             } => {
                 let f = *hz * (1.0 + 0.3 * (-ts / 0.01).exp());
                 let tone = (*phase * TAU).sin();
-                *phase = (*phase + f / sr).fract();
+                *phase = fract(*phase + f / sr);
                 *lp += 0.3 * (self.noise.bipolar() - *lp);
                 let slap = *lp * (-ts / 0.004).exp();
                 let env = (-ts / *decay).exp();

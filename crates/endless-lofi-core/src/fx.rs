@@ -21,6 +21,33 @@ pub(crate) fn flush(x: f32) -> f32 {
     }
 }
 
+/// `x.fract()`, bit for bit, without the library call that `fract`
+/// (like `floor`, `round` and `trunc`) is on baseline x86-64, where it
+/// was most of the cost of advancing an oscillator (docs/PLAN3.md R0). A
+/// phase plus an increment under one is in (0, 2), where subtracting 1 is
+/// exactly what `fract` does; anything else goes to `fract` itself.
+#[inline]
+pub(crate) fn fract(x: f32) -> f32 {
+    if x > 0.0 && x < 1.0 {
+        x
+    } else if (1.0..2.0).contains(&x) {
+        x - 1.0
+    } else {
+        x.fract()
+    }
+}
+
+/// `x.floor()`, bit for bit: truncation for positive `x` under 2^23 (one
+/// instruction everywhere), `floor` itself otherwise.
+#[inline]
+pub(crate) fn floor(x: f32) -> f32 {
+    if x > 0.0 && x < 8_388_608.0 {
+        x as i32 as f32
+    } else {
+        x.floor()
+    }
+}
+
 pub struct Lowpass {
     b0: f32,
     b1: f32,
@@ -525,8 +552,8 @@ impl WowFlutter {
     pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
         let n = self.buf.len();
         self.buf[self.w] = x;
-        self.wow_phase = (self.wow_phase + self.wow_hz / sr).fract();
-        self.flutter_phase = (self.flutter_phase + self.flutter_hz / sr).fract();
+        self.wow_phase = fract(self.wow_phase + self.wow_hz / sr);
+        self.flutter_phase = fract(self.flutter_phase + self.flutter_hz / sr);
         self.drift_n += 1;
         if self.drift_n >= 64 {
             self.drift_n = 0;
@@ -542,8 +569,8 @@ impl WowFlutter {
             + self.flutter_depth_ms * (self.flutter_phase * TAU).sin();
         let d = delay_ms * 0.001 * sr;
         let pos = self.w as f32 - d + n as f32;
-        let i = pos.floor() as usize;
-        let frac = pos - pos.floor();
+        let i = floor(pos) as usize;
+        let frac = pos - floor(pos);
         let a = self.buf[i % n];
         let b = self.buf[(i + 1) % n];
         self.w = (self.w + 1) % n;
@@ -591,8 +618,8 @@ impl Chorus {
     fn read(&self, delay: f32) -> f32 {
         let n = self.buf.len();
         let pos = self.w as f32 - delay + n as f32;
-        let i = pos.floor() as usize;
-        let frac = pos - pos.floor();
+        let i = floor(pos) as usize;
+        let frac = pos - floor(pos);
         let a = self.buf[i % n];
         let b = self.buf[(i + 1) % n];
         a + (b - a) * frac
@@ -605,7 +632,7 @@ impl Chorus {
             self.w = (self.w + 1) % n;
             return x;
         }
-        self.phase = (self.phase + self.rate_hz / sr).fract();
+        self.phase = fract(self.phase + self.rate_hz / sr);
         // Triangle in [-1, 1].
         let tri = 4.0 * (self.phase - 0.5).abs() - 1.0;
         let [a, a_hp] = self.k.get(sr, |sr| {
@@ -650,7 +677,7 @@ impl AutoPan {
         if self.depth <= 0.0 {
             return x;
         }
-        self.phase = (self.phase + self.rate_hz / sr).fract();
+        self.phase = fract(self.phase + self.rate_hz / sr);
         // A triangle rounded by a sine: no corners to click.
         let tri = 4.0 * (self.phase - 0.5).abs() - 1.0;
         let lfo = (tri * std::f32::consts::FRAC_PI_2).sin();
@@ -696,12 +723,12 @@ impl Azimuth {
             return x;
         }
         self.buf[self.w] = x[1];
-        self.phase = (self.phase + self.rate_hz / sr).fract();
+        self.phase = fract(self.phase + self.rate_hz / sr);
         let gap = self.max_us * 1e-6 * sr * 0.5 * (1.0 - (self.phase * TAU).cos());
         let gap = gap.min(6.0);
         let pos = self.w as f32 - gap + 8.0;
-        let i = pos.floor() as usize;
-        let frac = pos - pos.floor();
+        let i = floor(pos) as usize;
+        let frac = pos - floor(pos);
         let a = self.buf[i % 8];
         let b = self.buf[(i + 7) % 8];
         self.w = (self.w + 1) % 8;
@@ -872,7 +899,7 @@ impl Wear {
             self.lp = x;
             return x;
         }
-        self.phase = (self.phase + self.wobble_hz / sr).fract();
+        self.phase = fract(self.phase + self.wobble_hz / sr);
         let wobble = self.wobble_db * 0.5 * (self.phase * TAU).sin();
         if self.next == 0 {
             // Exponential gaps: a dropout every `MEAN_GAP_S` on average,
@@ -983,8 +1010,8 @@ impl TapeStop {
         self.speed = (self.speed - self.rate * (0.4 + self.speed)).max(0.0);
         self.lag = (self.lag + 1.0 - self.speed).min((n - 2) as f32);
         let pos = (self.w + n - 1) as f32 - self.lag;
-        let i = pos.floor() as usize;
-        let frac = pos - pos.floor();
+        let i = floor(pos) as usize;
+        let frac = pos - floor(pos);
         let a = self.buf[i % n];
         let b = self.buf[(i + 1) % n];
         let hz = 200.0 + 12_000.0 * self.speed * self.speed;
@@ -1027,7 +1054,7 @@ impl Line {
     /// Read `age` samples back, linearly interpolated.
     fn read_frac(&self, age: f32) -> f32 {
         let a = age.max(1.0);
-        let i = a.floor() as usize;
+        let i = floor(a) as usize;
         let f = a - i as f32;
         self.read(i) * (1.0 - f) + self.read(i + 1) * f
     }
@@ -1181,7 +1208,7 @@ impl Plate {
         for d in &mut self.input {
             y = d.process(y);
         }
-        self.phase = (self.phase + self.mod_inc).fract();
+        self.phase = fract(self.phase + self.mod_inc);
         let wob = (self.phase * TAU).sin() * self.excursion;
         let wobs = [wob, -wob];
         let dl = [self.lens[0], self.lens[2]];
@@ -2117,7 +2144,7 @@ impl Ambience {
                     let s = (d.phase * TAU).sin() * d.amp * g;
                     out[0] += s * d.gains[0];
                     out[1] += s * d.gains[1];
-                    d.phase = (d.phase + d.inc).fract();
+                    d.phase = fract(d.phase + d.inc);
                     d.amp *= decay;
                 }
             }
@@ -2198,6 +2225,40 @@ impl Ambience {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `fract` and `floor` give the bits the library would, for any input.
+    #[test]
+    fn fract_and_floor_are_the_library_s_bit_for_bit() {
+        let mut xs = vec![
+            0.0,
+            -0.0,
+            1.0,
+            -1.0,
+            0.5,
+            1.5,
+            2.0,
+            f32::MIN_POSITIVE,
+            1.0 - f32::EPSILON / 2.0,
+            2.0 - f32::EPSILON,
+            8_388_607.5,
+            8_388_608.0,
+            -3.25,
+            1e30,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NAN,
+        ];
+        let mut rng = Rng::new(9);
+        for _ in 0..200_000 {
+            xs.push(rng.range(-4.0, 4.0));
+            xs.push(rng.range(0.0, 2.0));
+            xs.push(f32::from_bits(rng.next_u64() as u32));
+        }
+        for x in xs {
+            assert_eq!(fract(x).to_bits(), x.fract().to_bits(), "fract {x:e}");
+            assert_eq!(floor(x).to_bits(), x.floor().to_bits(), "floor {x:e}");
+        }
+    }
 
     fn subnormal(x: f32) -> bool {
         x != 0.0 && x.abs() < f32::MIN_POSITIVE
