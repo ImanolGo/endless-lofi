@@ -23,6 +23,7 @@ pub mod groove;
 mod groove_table;
 pub mod harmony;
 pub mod melody;
+mod memo;
 pub mod mood;
 #[cfg(feature = "profile")]
 pub mod profile;

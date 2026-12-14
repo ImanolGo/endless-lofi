@@ -1,12 +1,26 @@
 //! The lo-fi effects chain. All buffers are allocated in constructors,
 //! never inside `process` calls (those run on the audio thread).
 
+use crate::memo::{Memo, Memo1};
 use crate::mood::Mood;
 use crate::rng::{Pink, Rng};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// RBJ biquad low-pass, processed in stereo.
 /// Ref: Audio EQ Cookbook, https://www.w3.org/TR/audio-eq-cookbook/
+/// Zero for a state that has decayed below 1e-25 (about −500 dB), so it
+/// never reaches the subnormal floats under 1.2e-38, which most CPUs
+/// handle a hundred times slower (docs/PLAN3.md R0). Added to anything
+/// that sounds, a value this small rounds away, so the output is the same.
+#[inline]
+pub(crate) fn flush(x: f32) -> f32 {
+    if x.abs() < 1e-25 {
+        0.0
+    } else {
+        x
+    }
+}
+
 pub struct Lowpass {
     b0: f32,
     b1: f32,
@@ -47,8 +61,8 @@ impl Lowpass {
         for ch in 0..2 {
             // Transposed direct form II.
             let y = self.b0 * x[ch] + self.z[ch][0];
-            self.z[ch][0] = self.b1 * x[ch] - self.a1 * y + self.z[ch][1];
-            self.z[ch][1] = self.b2 * x[ch] - self.a2 * y;
+            self.z[ch][0] = flush(self.b1 * x[ch] - self.a1 * y + self.z[ch][1]);
+            self.z[ch][1] = flush(self.b2 * x[ch] - self.a2 * y);
             out[ch] = y;
         }
         out
@@ -132,8 +146,8 @@ impl Biquad {
     pub fn process(&mut self, x: f32) -> f32 {
         // Transposed direct form II.
         let y = self.b[0] * x + self.z[0];
-        self.z[0] = self.b[1] * x - self.a[0] * y + self.z[1];
-        self.z[1] = self.b[2] * x - self.a[1] * y;
+        self.z[0] = flush(self.b[1] * x - self.a[0] * y + self.z[1]);
+        self.z[1] = flush(self.b[2] * x - self.a[1] * y);
         y
     }
 }
@@ -172,6 +186,11 @@ pub struct Ducker {
     attack_left: u32,
     /// Countdowns (in samples) to pending kicks; `u32::MAX` is empty.
     pending: [u32; 4],
+    /// The attack and release coefficients and the gain, kept until
+    /// their inputs change (the gain holds at 1 between kicks).
+    attack_k: Memo1,
+    release_k: Memo1,
+    gain: Memo1,
 }
 
 impl Ducker {
@@ -184,6 +203,9 @@ impl Ducker {
             env: 0.0,
             attack_left: 0,
             pending: [u32::MAX; 4],
+            attack_k: Memo1::new(),
+            release_k: Memo1::new(),
+            gain: Memo1::new(),
         }
     }
 
@@ -213,11 +235,17 @@ impl Ducker {
         }
         if self.attack_left > 0 {
             self.attack_left -= 1;
-            self.env += (1.0 - self.env) * (1.0 - (-1.0 / (0.3 * Self::ATTACK_S * sr)).exp());
+            let k = self
+                .attack_k
+                .one(sr, |sr| 1.0 - (-1.0 / (0.3 * Self::ATTACK_S * sr)).exp());
+            self.env += (1.0 - self.env) * k;
         } else {
-            self.env *= (-2.0 / (self.release * sr)).exp();
+            self.env *= self
+                .release_k
+                .one(self.release * sr, |rs| (-2.0 / rs).exp());
         }
-        10f32.powf(-self.depth_db * self.env / 20.0)
+        self.gain
+            .one(-self.depth_db * self.env / 20.0, |db| 10f32.powf(db))
     }
 }
 
@@ -539,6 +567,8 @@ pub struct Chorus {
     pub depth_ms: f32,
     /// Wet level against the dry signal (0 = off).
     pub mix: f32,
+    /// The low- and high-pass coefficients, from the sample rate.
+    k: Memo<2>,
 }
 
 impl Chorus {
@@ -554,6 +584,7 @@ impl Chorus {
             rate_hz: 0.5,
             depth_ms: 1.75,
             mix: 0.0,
+            k: Memo::new(),
         }
     }
 
@@ -577,15 +608,19 @@ impl Chorus {
         self.phase = (self.phase + self.rate_hz / sr).fract();
         // Triangle in [-1, 1].
         let tri = 4.0 * (self.phase - 0.5).abs() - 1.0;
-        let a = 1.0 - (-TAU * 8000.0f32.min(sr * 0.45) / sr).exp();
-        let a_hp = 1.0 - (-TAU * 250.0 / sr).exp();
+        let [a, a_hp] = self.k.get(sr, |sr| {
+            [
+                1.0 - (-TAU * 8000.0f32.min(sr * 0.45) / sr).exp(),
+                1.0 - (-TAU * 250.0 / sr).exp(),
+            ]
+        });
         let mut out = x;
         for (ch, sign) in [(0, 1.0), (1, -1.0)] {
             let d = (Self::CENTRE_MS + sign * self.depth_ms * tri) * 0.001 * sr;
             let wet = self.read(d);
-            self.lp[ch] += a * (wet - self.lp[ch]);
+            self.lp[ch] = flush(self.lp[ch] + a * (wet - self.lp[ch]));
             // The high-pass: the low-passed wet minus its own lows.
-            self.hp[ch] += a_hp * (self.lp[ch] - self.hp[ch]);
+            self.hp[ch] = flush(self.hp[ch] + a_hp * (self.lp[ch] - self.hp[ch]));
             out[ch] += self.mix * (self.lp[ch] - self.hp[ch]);
         }
         self.w = (self.w + 1) % n;
@@ -696,6 +731,8 @@ pub struct Tape {
     /// How hard the clip is driven (1 = barely).
     pub drive: f32,
     pub bias: f32,
+    /// The clip's offset at rest, from the drive and the bias.
+    offset: Memo1,
 }
 
 impl Tape {
@@ -709,6 +746,7 @@ impl Tape {
             dc_k: 1.0 - (-TAU * 10.0 / sr).exp(),
             drive: 1.0,
             bias: 0.1,
+            offset: Memo1::new(),
         };
         t.set(sr, 5.0, 2.0, 80.0, 13_000.0);
         t
@@ -724,7 +762,7 @@ impl Tape {
 
     pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
         let d = self.drive.max(0.1);
-        let offset = (d * self.bias).tanh() / d;
+        let [offset] = self.offset.get2(d, self.bias, |d, b| [(d * b).tanh() / d]);
         let mut out = [0.0; 2];
         for ch in 0..2 {
             let y = self.pre[ch].process(x[ch]);
@@ -797,6 +835,11 @@ pub struct Wear {
     hold: u32,
     lp: [f32; 2],
     pub on: bool,
+    /// The envelope's coefficient, the gain and the low-pass coefficient,
+    /// kept until their inputs change (steady between dropouts).
+    env_k: Memo1,
+    gain: Memo1,
+    lp_k: Memo1,
 }
 
 impl Wear {
@@ -814,6 +857,9 @@ impl Wear {
             hold: 0,
             lp: [0.0; 2],
             on: false,
+            env_k: Memo1::new(),
+            gain: Memo1::new(),
+            lp_k: Memo1::new(),
         }
     }
 
@@ -847,11 +893,18 @@ impl Wear {
             0.0
         };
         // 10 ms in and out.
-        self.env += (target - self.env) * (1.0 - (-1.0 / (0.01 * sr)).exp());
-        let g = 10f32.powf((wobble + Self::DROPOUT_DB * self.env) / 20.0);
+        let k = self.env_k.one(sr, |sr| 1.0 - (-1.0 / (0.01 * sr)).exp());
+        self.env += (target - self.env) * k;
+        let g = self
+            .gain
+            .one((wobble + Self::DROPOUT_DB * self.env) / 20.0, |db| {
+                10f32.powf(db)
+            });
         // Darker while it drops: a one-pole from wide open to ~2 kHz.
         let hz = 18_000.0 * (1.0 - self.env) + 2000.0 * self.env;
-        let a = 1.0 - (-TAU * hz.min(sr * 0.45) / sr).exp();
+        let a = self
+            .lp_k
+            .one(hz.min(sr * 0.45), |h| 1.0 - (-TAU * h / sr).exp());
         let mut out = [0.0; 2];
         for ch in 0..2 {
             self.lp[ch] += a * (x[ch] - self.lp[ch]);
@@ -875,6 +928,8 @@ pub struct TapeStop {
     lp: [f32; 2],
     gain: f32,
     stopping: bool,
+    /// The fade-in's coefficient, from the sample rate.
+    gain_k: Memo1,
 }
 
 impl TapeStop {
@@ -888,6 +943,7 @@ impl TapeStop {
             lp: [0.0; 2],
             gain: 1.0,
             stopping: false,
+            gain_k: Memo1::new(),
         }
     }
 
@@ -916,7 +972,8 @@ impl TapeStop {
         self.buf[self.w] = x;
         self.w = (self.w + 1) % n;
         // Fade back in after a reset (5 ms).
-        self.gain += (1.0 - self.gain) * (1.0 - (-1.0 / (0.005 * sr)).exp());
+        let k = self.gain_k.one(sr, |sr| 1.0 - (-1.0 / (0.005 * sr)).exp());
+        self.gain += (1.0 - self.gain) * k;
         if !self.stopping {
             self.lp = x;
             return [x[0] * self.gain, x[1] * self.gain];
@@ -958,7 +1015,7 @@ impl Line {
     }
 
     fn push(&mut self, x: f32) {
-        self.buf[self.w] = x;
+        self.buf[self.w] = flush(x);
         self.w = (self.w + 1) % self.buf.len();
     }
 
@@ -1137,7 +1194,7 @@ impl Plate {
             let a = self.mod_ap[h].process_at(a, base + wobs[h]);
             self.d1[h].push(a);
             let b = self.d1[h].read(dl[h]);
-            self.lp[h] = b * (1.0 - self.damp) + self.lp[h] * self.damp;
+            self.lp[h] = flush(b * (1.0 - self.damp) + self.lp[h] * self.damp);
             let c = self.ap2[h].process(self.lp[h] * self.decay);
             self.d2[h].push(c);
             out_feed[h] = self.d2[h].read(d2l[h]);
@@ -1206,7 +1263,7 @@ impl<const N: usize> Fdn<N> {
         let mut v = [0.0f32; N];
         for (i, o) in v.iter_mut().enumerate() {
             let y = self.lines[i].read(self.lens[i]);
-            self.lp[i] += self.lp_k * (y - self.lp[i]);
+            self.lp[i] = flush(self.lp[i] + self.lp_k * (y - self.lp[i]));
             *o = self.hi[i] * y + (self.lo[i] - self.hi[i]) * self.lp[i];
         }
         let out = [
@@ -1433,6 +1490,8 @@ pub struct Vinyl {
     scratch: f32,
     /// A needle drop: a swell of crackle at the start of a track.
     swell: f32,
+    /// The coefficients below, from the sample rate.
+    k: Memo<5>,
 }
 
 impl Vinyl {
@@ -1458,6 +1517,7 @@ impl Vinyl {
             last_rotation: 0.0,
             scratch: 0.0,
             swell: 0.0,
+            k: Memo::new(),
         }
     }
 
@@ -1472,13 +1532,23 @@ impl Vinyl {
     /// One sample of crackle; `rotation` is the record's phase (0..1), for
     /// the scratches.
     pub fn process(&mut self, sr: f32, rotation: f32) -> [f32; 2] {
+        // Hiss one-pole, swell, scratch, pop and dust decays.
+        let [a_hiss, swell_k, scratch_k, pop_k, dust_k] = self.k.get(sr, |sr| {
+            [
+                1.0 - (-TAU * 2500.0 / sr).exp(),
+                (-1.0 / (0.5 * sr)).exp(),
+                (-1.0 / (0.012 * sr)).exp(),
+                (-PI * 2000.0 / sr).exp(),
+                (-PI * 6000.0 / sr).exp(),
+            ]
+        });
         // Surface hiss: noise under a one-pole at 2.5 kHz.
         let n = self.rng.bipolar();
-        self.hiss_lp += (1.0 - (-TAU * 2500.0 / sr).exp()) * (n - self.hiss_lp);
+        self.hiss_lp += a_hiss * (n - self.hiss_lp);
         let hiss = self.hiss_lp * 0.012;
         // A needle drop swells the crackle and settles.
         let swell = 1.0 + 3.0 * self.swell;
-        self.swell *= (-1.0 / (0.5 * sr)).exp();
+        self.swell = flush(self.swell * swell_k);
         // Pops (`pops_hz` a second on average, more in a swell), random
         // amplitude, each with its own resonance.
         if self.rng.chance(self.pops_hz * swell / sr) {
@@ -1501,22 +1571,22 @@ impl Vinyl {
         if self.scratch > 0.01 && self.rng.chance(0.5) {
             self.pop += self.rng.bipolar() * 0.25 * self.scratch;
         }
-        self.scratch *= (-1.0 / (0.012 * sr)).exp();
+        self.scratch = flush(self.scratch * scratch_k);
         let pop = self.pop;
-        self.pop *= (-PI * 2000.0 / sr).exp();
+        self.pop = flush(self.pop * pop_k);
         // Dust: about 40 tiny clicks a second, straight through.
         if self.rng.chance(40.0 * swell / sr) {
             self.dust = self.rng.range(0.01, 0.04) * if self.rng.chance(0.5) { 1.0 } else { -1.0 };
         }
         let dust = self.dust;
-        self.dust *= (-PI * 6000.0 / sr).exp();
+        self.dust = flush(self.dust * dust_k);
         // The right channel hears the pop a little softer.
         let mut out = [0.0f32; 2];
         for (ch, (o, st)) in out.iter_mut().zip(&mut self.res).enumerate() {
             let x = pop * if ch == 0 { 1.0 } else { 0.85 };
             let hp = x - st[0] - Self::RES_DAMP * st[1];
-            st[1] += self.res_f * hp;
-            st[0] += self.res_f * st[1];
+            st[1] = flush(st[1] + self.res_f * hp);
+            st[0] = flush(st[0] + self.res_f * st[1]);
             *o = (hiss + 1.2 * st[1] + 0.1 * x + dust) * self.level;
         }
         out
@@ -1665,6 +1735,8 @@ struct Drop {
     inc: f32,
     amp: f32,
     pan: f32,
+    /// The pan's gains, left and right (equal power).
+    gains: [f32; 2],
 }
 
 /// Synthesized ambience: rain, tape hiss and room tone. Each layer fades
@@ -1714,6 +1786,10 @@ pub struct Ambience {
     last_shot: [usize; 2],
     next_shot_s: f32,
     shot_rng: Rng,
+    /// The filter and fade coefficients, from the sample rate.
+    k: Memo<8>,
+    /// The place crossfade's two gains, from how far it has gone.
+    place_w: Memo<2>,
 }
 
 impl Ambience {
@@ -1930,6 +2006,8 @@ impl Ambience {
             last_shot: [usize::MAX; 2],
             next_shot_s: 60.0,
             shot_rng: Rng::new(seed ^ 0x5407_0000),
+            k: Memo::new(),
+            place_w: Memo::new(),
         }
     }
 
@@ -1984,8 +2062,19 @@ impl Ambience {
     // Per-channel filter state lives in parallel arrays, indexed by channel.
     #[allow(clippy::needless_range_loop)]
     pub fn process(&mut self, sr: f32) -> [f32; 2] {
-        // ~4 s fade time constant toward the targets.
-        let k = 1.0 - (-1.0 / (4.0 * sr)).exp();
+        let [k, gust_k, a_lo, a_hi, decay, a_hp, a_lp, a_room] = self.k.get(sr, |sr| {
+            [
+                1.0 - (-1.0 / (4.0 * sr)).exp(),
+                1.0 - (-1.0 / (2.0 * sr)).exp(),
+                1.0 - (-TAU * 7000.0f32.min(sr * 0.45) / sr).exp(),
+                1.0 - (-TAU * 400.0 / sr).exp(),
+                (-1.0 / (0.004 * sr)).exp(),
+                (-TAU * 1000.0 / sr).exp(),
+                1.0 - (-TAU * 7000.0f32.min(sr * 0.45) / sr).exp(),
+                1.0 - (-TAU * 120.0 / sr).exp(),
+            ]
+        });
+        // ~4 s fade time constant toward the targets (`k`).
         for t in Texture::ALL {
             let target = self.target(t);
             self.gain[t as usize] += k * (target - self.gain[t as usize]);
@@ -2002,11 +2091,9 @@ impl Ambience {
             if self.rng.chance(1.0 / (3.0 * sr)) {
                 self.gust_target = self.rng.range(0.55, 1.0);
             }
-            self.gust += (1.0 - (-1.0 / (2.0 * sr)).exp()) * (self.gust_target - self.gust);
-            // Band-pass ~400 Hz – 7 kHz, two poles at the top: the
-            // "shhh" of rain on a window, with no air above it.
-            let a_lo = 1.0 - (-TAU * 7000.0f32.min(sr * 0.45) / sr).exp();
-            let a_hi = 1.0 - (-TAU * 400.0 / sr).exp();
+            self.gust += gust_k * (self.gust_target - self.gust);
+            // Band-pass ~400 Hz – 7 kHz (`a_hi`, `a_lo`), two poles at the
+            // top: the "shhh" of rain on a window, with no air above it.
             for ch in 0..2 {
                 let n = self.rng.bipolar();
                 self.rain_lp[ch] += a_lo * (n - self.rain_lp[ch]);
@@ -2021,14 +2108,15 @@ impl Ambience {
                 d.inc = self.rng.range(2000.0, 6000.0) / sr;
                 d.amp = self.rng.range(0.1, 0.5);
                 d.pan = self.rng.bipolar();
+                d.gains = [(0.5 * (1.0 - d.pan)).sqrt(), (0.5 * (1.0 + d.pan)).sqrt()];
                 self.next_drop = (self.next_drop + 1) % self.drops.len();
             }
-            let decay = (-1.0 / (0.004 * sr)).exp();
+            // Each droplet decays by `decay`.
             for d in &mut self.drops {
                 if d.amp > 1e-4 {
                     let s = (d.phase * TAU).sin() * d.amp * g;
-                    out[0] += s * (0.5 * (1.0 - d.pan)).sqrt();
-                    out[1] += s * (0.5 * (1.0 + d.pan)).sqrt();
+                    out[0] += s * d.gains[0];
+                    out[1] += s * d.gains[1];
                     d.phase = (d.phase + d.inc).fract();
                     d.amp *= decay;
                 }
@@ -2039,9 +2127,8 @@ impl Ambience {
             let g = self.gain[1] * Self::SCALE[1];
             // Tape hiss as it comes off a cassette: a high-pass near 1 kHz
             // and two poles at 7 kHz, so it rises gently into 2–4 kHz and
-            // rolls off above, as the playback head and de-emphasis leave it.
-            let a_hp = (-TAU * 1000.0 / sr).exp();
-            let a_lp = 1.0 - (-TAU * 7000.0f32.min(sr * 0.45) / sr).exp();
+            // rolls off above, as the playback head and de-emphasis leave it
+            // (`a_hp`, `a_lp`).
             for ch in 0..2 {
                 let n = self.rng.bipolar();
                 self.hiss_hp[ch] = a_hp * (self.hiss_hp[ch] + n - self.hiss_prev[ch]);
@@ -2065,10 +2152,9 @@ impl Ambience {
             if self.place_fade < 1.0 {
                 self.place_fade = (self.place_fade + 1.0 / (2.0 * sr)).min(1.0);
             }
-            let (a, b) = (
-                (FRAC_PI_2 * self.place_fade).sin(),
-                (FRAC_PI_2 * self.place_fade).cos(),
-            );
+            let [a, b] = self.place_w.get(self.place_fade, |f| {
+                [(FRAC_PI_2 * f).sin(), (FRAC_PI_2 * f).cos()]
+            });
             for (i, w) in [(now, a), (was, b)] {
                 if let (true, Some(bed)) = (w > 1e-3, &mut self.beds[i]) {
                     let [l, r] = bed.next();
@@ -2078,12 +2164,11 @@ impl Ambience {
             }
         } else if room {
             let g = self.gain[2] * Self::SCALE[2];
-            // Two one-poles at ~120 Hz: a soft, low room rumble.
-            let a = 1.0 - (-TAU * 120.0 / sr).exp();
+            // Two one-poles at ~120 Hz (`a_room`): a soft, low room rumble.
             for ch in 0..2 {
                 let n = self.rng.bipolar();
-                self.room_lp[ch] += a * (n - self.room_lp[ch]);
-                self.room_lp2[ch] += a * (self.room_lp[ch] - self.room_lp2[ch]);
+                self.room_lp[ch] += a_room * (n - self.room_lp[ch]);
+                self.room_lp2[ch] += a_room * (self.room_lp[ch] - self.room_lp2[ch]);
                 // Two-pole lowpassed noise is quiet; scale it up to unit-ish RMS.
                 out[ch] += self.room_lp2[ch] * 8.0 * g;
             }
@@ -2113,6 +2198,48 @@ impl Ambience {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn subnormal(x: f32) -> bool {
+        x != 0.0 && x.abs() < f32::MIN_POSITIVE
+    }
+
+    /// Decaying states flush to zero before they turn subnormal, which
+    /// costs most CPUs a hundredfold (docs/PLAN3.md R0): the crackle
+    /// between pops, and reverb tails and filters ringing out in silence.
+    #[test]
+    fn decays_never_turn_subnormal() {
+        let sr = 48_000.0;
+        let mut v = Vinyl::new(3);
+        let mut rot = 0.0f32;
+        for _ in 0..(sr * 20.0) as usize {
+            rot = (rot + 0.55 / sr).fract();
+            let out = v.process(sr, rot);
+            assert!(out.iter().all(|&x| !subnormal(x)));
+            let states = [v.pop, v.dust, v.scratch, v.swell, v.res[0][0], v.res[0][1]];
+            assert!(states.iter().all(|&x| !subnormal(x)), "{states:?}");
+        }
+        // An impulse, then 60 s of silence through the plate, an FDN, a
+        // biquad and the low-pass.
+        let mut plate = Plate::new(sr);
+        plate.set_decay(2.0);
+        let mut fdn = Fdn::new(sr, [31.0, 37.0, 41.0, 43.0], 3000.0);
+        fdn.set_decay(sr, 3.0);
+        let mut bq = Biquad::peaking(sr, 1000.0, 4.0, 6.0);
+        let mut lp = Lowpass::new(sr, 5000.0);
+        for i in 0..(sr * 60.0) as usize {
+            let x = if i == 0 { 1.0 } else { 0.0 };
+            let outs = [
+                plate.process([x, x]),
+                fdn.process([x, x]),
+                lp.process([x, x]),
+            ];
+            let b = bq.process(x);
+            assert!(!subnormal(b) && bq.z.iter().all(|&z| !subnormal(z)));
+            assert!(outs.iter().flatten().all(|&y| !subnormal(y)), "sample {i}");
+        }
+        let lines = plate.d1.iter().chain(&plate.d2).chain(&fdn.lines);
+        assert!(lines.flat_map(|l| &l.buf).all(|&x| !subnormal(x)));
+    }
 
     fn rms_db(x: &[f32]) -> f32 {
         let ms = x.iter().map(|s| s * s).sum::<f32>() / x.len() as f32;

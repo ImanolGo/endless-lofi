@@ -6,6 +6,8 @@
 //! varied copy of the preset ([`Inst::patch`]), so the same instrument never
 //! sounds exactly the same twice.
 
+use crate::fx::flush;
+use crate::memo::Memo;
 use crate::rng::Rng;
 use std::f32::consts::{PI, TAU};
 
@@ -1290,6 +1292,13 @@ fn saw(phase: f32, dt: f32) -> f32 {
 }
 
 /// One-pole low-pass coefficient for `cutoff` Hz.
+/// Key scaling around middle C at frequency `f`, ks = 261.6 / f within
+/// 0.25 to 4, raised to 0.4 and to 0.5 (Rhodes, pickup e-piano).
+fn ks_powers(f: f32) -> [f32; 2] {
+    let ks = (261.6 / f).clamp(0.25, 4.0);
+    [ks.powf(0.4), ks.powf(0.5)]
+}
+
 fn one_pole(cutoff: f32, sr: f32) -> f32 {
     1.0 - (-TAU * cutoff.min(sr * 0.45) / sr).exp()
 }
@@ -1326,6 +1335,16 @@ pub struct Voice {
     detune_cents: f32,
     /// A slow fade in over this many samples (0 = none, C5).
     attack: f32,
+    /// Values kept until their input changes (docs/PLAN3.md R0), so the
+    /// voice computes them once a note, not once a sample:
+    /// - `by_f`, from the frequency: the key-scaling powers ks^0.4 and
+    ///   ks^0.5 (Rhodes, pickup e-piano);
+    /// - `by_sr`, from the sample rate with the patch fixed: the Rhodes's
+    ///   detune ratio, the pickup's and the string's one-pole coefficients;
+    /// - `pan`, from the pan: the left and right gains.
+    by_f: Memo<2>,
+    by_sr: Memo<2>,
+    pan_gains: Memo<2>,
 }
 
 /// How long vibrato takes to reach its depth once it starts (s).
@@ -1371,7 +1390,18 @@ impl Voice {
             vib_delay_s: 0.0,
             detune_cents: 0.0,
             attack: 0.0,
+            by_f: Memo::new(),
+            by_sr: Memo::new(),
+            pan_gains: Memo::new(),
         }
+    }
+
+    /// The equal-power gains of `pan`, left and right.
+    #[inline]
+    pub fn pan_gains(&mut self) -> [f32; 2] {
+        self.pan_gains.get(self.pan, |pan| {
+            [(0.5 * (1.0 - pan)).sqrt(), (0.5 * (1.0 + pan)).sqrt()]
+        })
     }
 
     /// Fade the note in over `seconds`, whatever its instrument (C5).
@@ -1570,14 +1600,16 @@ impl Voice {
             }
             Kind::Rhodes { p, phases } => {
                 // Key scaling around middle C: higher notes darker, shorter.
-                let ks = (261.6 / f).clamp(0.25, 4.0);
-                let bright = ks.powf(0.4).min(1.5);
+                let [ks04, ks05] = self.by_f.get(f, ks_powers);
+                let bright = ks04.min(1.5);
                 let v2 = vel * vel;
                 let body_i = (p.body_index * (0.3 + 0.7 * v2) * (-ts * p.body_decay).exp()
                     + p.body_floor)
                     * bright;
                 let tine_i = p.tine_index * vel * (-ts * p.tine_decay).exp() * bright;
-                let det = 2f32.powf(p.detune_cents / 1200.0);
+                let [det, _] = self
+                    .by_sr
+                    .get(sr, |_| [2f32.powf(p.detune_cents / 1200.0), 0.0]);
                 let s1 = (phases[0] * TAU + body_i * (phases[1] * TAU).sin()).sin();
                 let s2 = (phases[2] * TAU + tine_i * (phases[3] * TAU).sin()).sin();
                 let s3 = (phases[4] * TAU + 0.5 * body_i * (phases[5] * TAU).sin()).sin();
@@ -1592,7 +1624,7 @@ impl Voice {
                 let drive = p.bark * v2;
                 x = (x + drive * x * x) / (1.0 + drive);
                 let attack = (ts / 0.002).min(1.0);
-                let decay = (-ts / (p.decay_s * ks.powf(0.5).clamp(0.35, 1.6))).exp();
+                let decay = (-ts / (p.decay_s * ks05.clamp(0.35, 1.6))).exp();
                 let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
                 let rel = release(p.release_s);
                 if released && rel < 1e-4 || decay < 1e-4 {
@@ -1658,10 +1690,14 @@ impl Voice {
                 for k in 0..*n {
                     let [c, s] = rot[k];
                     let (a, b) = (re[k], im[k]);
-                    re[k] = d[k] * (a * c - b * s);
-                    im[k] = d[k] * (a * s + b * c);
+                    re[k] = flush(d[k] * (a * c - b * s));
+                    im[k] = flush(d[k] * (a * s + b * c));
                     out += im[k];
                 }
+                // The thump's and the tone's one-pole coefficients.
+                let [thump_k, tone_k] = self
+                    .by_sr
+                    .get(sr, |sr| [one_pole(p.thump_hz, sr), one_pole(p.tone_hz, sr)]);
                 // The thump of the finger or the click of the pick.
                 let len = 0.004 * sr;
                 let i = ts * sr;
@@ -1671,15 +1707,14 @@ impl Voice {
                     *noise ^= *noise << 5;
                     let x = (*noise as f32 / u32::MAX as f32) * 2.0 - 1.0;
                     let env = (1.0 - i / len).powi(2);
-                    lp[2] += one_pole(p.thump_hz, sr) * (x * env - lp[2]);
+                    lp[2] += thump_k * (x * env - lp[2]);
                 }
                 out += p.thump * vel * lp[2] * 4.0;
                 if i >= len {
                     lp[2] *= 0.99;
                 }
-                let a = one_pole(p.tone_hz, sr);
-                lp[0] += a * (out - lp[0]);
-                lp[1] += a * (lp[0] - lp[1]);
+                lp[0] += tone_k * (out - lp[0]);
+                lp[1] += tone_k * (lp[0] - lp[1]);
                 let rel = release(p.release_s);
                 let quiet = re[0] * re[0] + im[0] * im[0] < 1e-10 && ts > 0.1;
                 if (released && rel < 1e-4) || quiet {
@@ -1875,9 +1910,9 @@ impl Voice {
                 prev,
                 lp,
             } => {
-                let ks = (261.6 / f).clamp(0.25, 4.0);
-                let body = (phases[0] * TAU).sin()
-                    * (-ts / (p.decay_s * ks.powf(0.5).clamp(0.35, 1.6))).exp();
+                let [_, ks05] = self.by_f.get(f, ks_powers);
+                let body =
+                    (phases[0] * TAU).sin() * (-ts / (p.decay_s * ks05.clamp(0.35, 1.6))).exp();
                 // Displacements: each partial's level over its ratio, so
                 // after the pickup's differentiation it sounds at its level.
                 let tine = p.tine_level / p.tine_ratio
@@ -1896,11 +1931,12 @@ impl Voice {
                 let first = ts == 0.0;
                 *prev = flux;
                 let v = if first { 0.0 } else { v };
-                *lp += one_pole(p.lp_hz, sr) * (v - *lp);
+                let [a, _] = self.by_sr.get(sr, |sr| [one_pole(p.lp_hz, sr), 0.0]);
+                *lp += a * (v - *lp);
                 let attack = (ts / 0.002).min(1.0);
                 let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
                 let rel = release(p.release_s);
-                let decay = (-ts / (p.decay_s * ks.powf(0.5).clamp(0.35, 1.6))).exp();
+                let decay = (-ts / (p.decay_s * ks05.clamp(0.35, 1.6))).exp();
                 if (released && rel < 1e-4) || decay < 1e-4 {
                     self.done = true;
                 }
