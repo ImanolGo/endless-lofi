@@ -12,7 +12,7 @@
 //!   Dataset (xtask/src/groove.rs).
 //! - `cargo xtask android [install]`: build the Android app (and install
 //!   it on the connected device or emulator).
-//! - `cargo xtask web [out]`: build the web app into `out` (target/web);
+//! - `cargo xtask web [out]`: build the web app into `out` (target/site);
 //!   `cargo xtask web serve [port]` builds it and serves it on localhost.
 
 use endless_lofi_core::Mood;
@@ -25,7 +25,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask assets
        cargo xtask groove
        cargo xtask android [install]
-       cargo xtask web [out = target/web]
+       cargo xtask web [out = target/site]
        cargo xtask web serve [port = 8080]";
 
 fn main() {
@@ -204,7 +204,8 @@ fn web(args: &[String]) {
     let serve = args.first().is_some_and(|a| a == "serve");
     let out = match (serve, args.first()) {
         (false, Some(dir)) => std::path::PathBuf::from(dir),
-        _ => root.join("target/web"),
+        // Not target/web: that is the `web` profile's build folder.
+        _ => root.join("target/site"),
     };
     let result = xtask::web::build(&root, &out).and_then(|files| {
         for f in &files {

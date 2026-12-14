@@ -9,7 +9,7 @@ rust-version.workspace = true
 publish = false
 
 # Built with `cargo xtask web`, which runs wasm-bindgen and assembles the
-# site in target/web. On other targets it compiles (so clippy and tests
+# site in target/site. On other targets it compiles (so clippy and tests
 # cover it) but does nothing when run.
 [dependencies]
 endless-lofi-core = { path = "../../crates/endless-lofi-core" }

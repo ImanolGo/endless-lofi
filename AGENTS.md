@@ -34,7 +34,7 @@ cargo run --release -p endless-lofi-desktop -- relax
 cargo run --release -p endless-lofi-desktop -- relax --json   # JSON lines, for plugins (--help)
 cargo run --release -p endless-lofi-gui                       # the desktop window
 cargo check -p endless-lofi-core --target wasm32-unknown-unknown
-cargo xtask web                                  # build the web app into target/web
+cargo xtask web                                  # build the web app into target/site
 cargo xtask web serve                            # build it and serve it at http://localhost:8080
 cargo xtask android [install]                    # build the Android app (and install it on a device or emulator)
 ```
