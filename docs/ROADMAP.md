@@ -164,7 +164,7 @@ Everything here is done or dropped; V2 moved to round 3.
 - [x] U3 zen mode and keyboard shortcuts (#78: Z or the drawer's zen chip fades the controls after 8 s without input while the music plays; R/H/T toggle the textures, F full screen with a wake lock; S cycles the scenes since #87; C shows a pixel clock in the scene, #91)
 - [x] U4–U6 scenes: night train, beach at night, rooftop at dusk; a scene picker (the night train in #87, for focus and sleep, with S and a drawer chip to pick a scene; the beach in #82, for relax and half the sleep seeds; the rooftop in #83, for energize; the picker with thumbnails in #90)
 - [x] U7 a companion, rare events, the now-playing line as a cassette label (the cat and the seeded events in #84; the cassette label, the share title and the tape shelf in #85)
-- [x] U8 parametric scenes: five places in front of generated views, any mood on any of them, the radio, lamp, mug and plant at the same spot in every place, the weather and the light set by the mood, the track, the clock and the music; `?debug` pins any of it; moods fade, scenes crossfade (#100; the cat retired); in the desktop window too (#102)
+- [x] U8 parametric scenes: five places in front of generated views, any mood on any of them, the radio, lamp, mug and plant at the same spot in every place, the weather and the light set by the mood, the track, the clock and the music; `?debug` pins any of it; moods fade, scenes crossfade (#100; the cat retired); in the desktop window too (#102); the radio redrawn to match the icon, its tuner gliding to each mood's station (#PR)
 
 ## Phase 2: samples, variety and polish (folded into rounds 2 and 3)
 

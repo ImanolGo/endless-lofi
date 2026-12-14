@@ -4,7 +4,7 @@
 //! shadows away from it).
 
 use super::draw::{dither, get, line, rect, set, setf, vline};
-use super::layout::RADIO_W;
+use super::layout::{RADIO_H, RADIO_W};
 use super::palette::ink::*;
 use super::{clamp01, hash, Knob, LampKind, Layout, Memory, Params, Sun};
 use crate::pixels::Frame;
@@ -70,61 +70,82 @@ fn shade(top: u8) -> u8 {
     }
 }
 
+/// The radio, the same drawing as the app's icon (`tools/icon.py`): a
+/// handle, a slanted antenna, a round speaker, the tuner (its needle on the
+/// mood's station, gliding to the next on a change) and the meter.
 fn radio(f: &mut Frame, l: &Layout, p: &Params, t: f32, mem: &mut Memory) {
     let (x, y1) = (l.radio, l.ledge);
-    let y0 = y1 - 20;
-    rect(f, x + 1, y0 + 3, 32, 17, RADIO);
-    rect(f, x, y0 + 4, 34, 15, RADIO);
-    rect(f, x + 1, y0 + 3, 32, 1, RADIO_L);
-    rect(f, x + 6, y0, 22, 1, RADIO_D);
-    vline(f, x + 6, y0, y0 + 3, RADIO_D);
-    vline(f, x + 27, y0, y0 + 3, RADIO_D);
+    // The handle and the antenna.
+    rect(f, x + 6, y1 - 17, 14, 2, METAL_D);
+    vline(f, x + 6, y1 - 17, y1 - 15, METAL_D);
+    vline(f, x + 19, y1 - 17, y1 - 15, METAL_D);
     line(
         f,
-        (x + 30) as f32,
-        (y0 + 3) as f32,
-        (x + 38) as f32,
-        (y0 - 13) as f32,
-        RADIO_D,
+        (x + 21) as f32,
+        (y1 - 15) as f32,
+        (x + 25) as f32,
+        (y1 - 24) as f32,
+        METAL,
     );
-    for yy in y0 + 6..y1 - 2 {
-        for xx in x + 3..x + 15 {
-            if (xx + yy) % 2 == 0 {
+    set(f, x + 25, y1 - 25, MUG);
+    // The body, its corners cut.
+    let y0 = y1 - RADIO_H;
+    let corners = [
+        (x, y0),
+        (x + RADIO_W - 1, y0),
+        (x, y1 - 1),
+        (x + RADIO_W - 1, y1 - 1),
+    ];
+    let under = corners.map(|(cx, cy)| get(f, cx, cy));
+    rect(f, x, y0, RADIO_W, RADIO_H, RADIO);
+    rect(f, x, y0, RADIO_W, 1, RADIO_L);
+    rect(f, x, y1 - 1, RADIO_W, 1, RADIO_D);
+    for ((cx, cy), c) in corners.into_iter().zip(under) {
+        set(f, cx, cy, c);
+    }
+    // The round speaker: a rim, a weave.
+    let (sx, sy) = (x as f32 + 6.5, y1 as f32 - 7.5);
+    for yy in y1 - 13..y1 - 1 {
+        for xx in x + 1..x + 13 {
+            let d = (xx as f32 - sx).hypot(yy as f32 - sy);
+            if d <= 4.6 {
+                set(f, xx, yy, if (xx + yy) % 2 == 0 { RADIO_D } else { RADIO });
+            } else if d <= 5.5 {
                 set(f, xx, yy, RADIO_D);
             }
         }
     }
-    // The dial, its needle drifting along the stations.
-    rect(f, x + 17, y0 + 6, 15, 5, SCREEN);
-    rect(f, x + 18, y0 + 7, 13, 3, SCREEN_LIT);
-    let needle = x + 19 + (((t * 0.05).sin() * 0.5 + 0.5) * 10.0).round() as i32;
-    vline(f, needle, y0 + 7, y0 + 9, HOT);
-    // The meter: seven bars on the music's energy, each with a falling
-    // peak.
-    rect(f, x + 17, y0 + 12, 15, 6, SCREEN);
-    for i in 0..7 {
+    // The tuner: a lit scale, ticks, and the needle on the mood's station
+    // (a little drift while it plays).
+    let (dx, dy) = (x + 13, y1 - 13);
+    rect(f, dx, dy, 11, 3, SCREEN);
+    rect(f, dx + 1, dy + 1, 9, 1, SCREEN_LIT);
+    for k in (0..9).step_by(2) {
+        set(f, dx + 1 + k, dy, SCREEN_LIT);
+    }
+    let drift = if p.music { (t * 0.6).sin() * 0.4 } else { 0.0 };
+    let needle = dx + 1 + (clamp01(p.station) * 8.0 + drift).round().clamp(0.0, 8.0) as i32;
+    vline(f, needle, dy, dy + 2, HOT);
+    // The meter: five bars on the music's energy, each with a falling
+    // peak, all inside the glass.
+    let my = y1 - 9;
+    rect(f, dx, my, 11, 7, SCREEN);
+    for (i, peak) in mem.peaks.iter_mut().enumerate() {
         let fi = i as f32;
         let v = clamp01(
             p.energy * (0.55 + 0.45 * (t * (5.0 + fi) + fi * 1.7).sin()) * (1.1 - fi * 0.06),
         );
-        let peak = &mut mem.peaks[i];
         *peak = v.max(*peak - 0.04);
-        let bx = x + 18 + i as i32 * 2;
-        for k in 0..(v * 5.0).round() as i32 {
-            set(f, bx, y1 - 3 - k, if k >= 4 { HOT } else { METER });
+        let bx = dx + 1 + i as i32 * 2;
+        let bottom = my + 5;
+        for k in 0..(v * 4.0).round() as i32 {
+            set(f, bx, bottom - k, if k >= 3 { HOT } else { METER });
         }
-        let top = (*peak * 5.0).round() as i32;
+        let top = (*peak * 4.0).round() as i32;
         if top > 0 {
-            set(f, bx, y1 - 3 - top, SUN);
+            set(f, bx, bottom - top, SUN);
         }
     }
-    let beat = (t * p.bpm / 30.0) as i32 % 2 == 1;
-    set(
-        f,
-        x + 32,
-        y0 + 5,
-        if p.music && beat { HOT } else { RADIO_D },
-    );
 }
 
 fn mug(f: &mut Frame, l: &Layout) {

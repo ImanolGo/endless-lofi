@@ -15,6 +15,7 @@ fn params(place: Place, view: View) -> Params {
         knobs: [1.0, 0.5, 1.0, 0.6, 0.5, 0.5, 0.5, 0.8, 0.7, 0.7, 0.6],
         energy: 0.7,
         music: true,
+        station: 0.5,
         bpm: 84.0,
         perk: false,
     }
@@ -409,4 +410,41 @@ fn a_host_without_a_clock_still_moves_the_meter() {
     }
     assert!(p.energy.is_finite() && p.energy > 0.3, "{}", p.energy);
     assert!(p.knobs.iter().all(|k| k.is_finite()));
+}
+
+#[test]
+fn the_tuner_glides_to_the_moods_station() {
+    let o = Overrides::default();
+    let mut a = Auto::default();
+    let dt = 1.0 / 60.0;
+    assert_eq!(a.step(&inputs(Mood::Sleep, 22.0), &o, dt).station, 0.0);
+    let p = a.step(&inputs(Mood::Energize, 22.0), &o, dt);
+    assert!(p.station > 0.0 && p.station < 0.3, "{}", p.station);
+    let mut p = p;
+    for _ in 0..60 {
+        p = a.step(&inputs(Mood::Energize, 22.0), &o, dt);
+    }
+    assert!(p.station > 0.98, "{}", p.station);
+}
+
+#[test]
+fn the_meter_stays_inside_its_glass() {
+    use super::palette::ink::{HOT, METER, SUN};
+    let p = Params {
+        energy: 1.0,
+        ..params(Place::Bedroom, View::City)
+    };
+    let mut mem = Memory::default();
+    let mut f = Frame::new(320, 180);
+    for tick in 0..200 {
+        draw(&p, tick, (0, 0, 320), &mut mem, &mut f);
+        let l = Layout::new(p.place, 320, 180, (0, 0, 320));
+        // The row between the tuner and the meter, and the meter's top.
+        for y in [l.ledge - 10, l.ledge - 9] {
+            for x in l.radio + 13..l.radio + 24 {
+                let ink = f.px[y as usize * 320 + x as usize] & 63;
+                assert!(![HOT, METER, SUN].contains(&ink), "tick {tick} ({x}, {y})");
+            }
+        }
+    }
 }
