@@ -4,6 +4,9 @@
 //! - `cargo xtask audit [seconds] [seed]`: the mix measurements of
 //!   docs/RESEARCH.md for every mood, and the round-2 scorecard against the
 //!   target bands of docs/PLAN2.md section 4.
+//! - `cargo xtask bench [seconds] [seeds] [--check]`: render speed per
+//!   mood (real-time factor, worst block) and where the time goes, against
+//!   the desktop budget of docs/PLAN3.md section 4.
 //! - `cargo xtask variety [minutes] [seed]`: what a long session of each
 //!   mood is made of (instruments, grooves, progressions, forms, keys...).
 //! - `cargo xtask assets`: build the embedded drum kits from
@@ -21,6 +24,7 @@ use xtask::{measure, target, CEILING_DBTP, TOLERANCE_LU};
 
 const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask audit    [seconds = 600] [seed = 1]
+       cargo xtask bench    [seconds = 60] [seeds = 5] [--check]
        cargo xtask variety  [minutes = 90] [seed = 1]
        cargo xtask assets
        cargo xtask groove
@@ -35,6 +39,13 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("loudness") => loudness(seconds, seed),
         Some("audit") => audit_all(seconds, seed),
+        Some("bench") => {
+            let check = args.iter().any(|a| a == "--check");
+            let nums: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
+            let seconds = nums.first().and_then(|s| s.parse().ok()).unwrap_or(60.0);
+            let seeds = nums.get(1).and_then(|s| s.parse().ok()).unwrap_or(5);
+            bench(seconds, seeds, check);
+        }
         Some("variety") => {
             let minutes = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(90.0);
             variety(minutes, seed);
@@ -66,6 +77,71 @@ fn main() {
             eprintln!("{USAGE}");
             std::process::exit(2);
         }
+    }
+}
+
+/// Time every mood, one at a time on this thread, then profile seed 1.
+fn bench(seconds: f64, seeds: u64, check: bool) {
+    use xtask::bench::{self, BLOCK, MAX_WORST, MIN_RTF, SR};
+    let seeds: Vec<u64> = (1..=seeds.max(1)).collect();
+    println!(
+        "{seconds} s per seed, seeds 1-{}, {BLOCK}-frame blocks at {SR} Hz ({:.2} ms), one thread",
+        seeds.len(),
+        BLOCK as f64 * 1000.0 / SR as f64
+    );
+    println!(
+        "budget: real-time factor >= {MIN_RTF}, worst block <= {:.0}%\n",
+        MAX_WORST * 100.0
+    );
+    println!(
+        "{:<9} {:>7} {:>7} {:>7} {:>7}  {:<18}",
+        "mood", "RTF", "p99", "p99.9", "worst", "worst at"
+    );
+    let mut failed = false;
+    for &mood in Mood::ALL.iter() {
+        let b = bench::bench(mood, &seeds, seconds);
+        let pass = b.passes();
+        failed |= !pass;
+        println!(
+            "{:<9} {:>7.1} {:>6.1}% {:>6.1}% {:>6.1}%  seed {} at {:>5.1} s{}",
+            mood.name(),
+            b.rtf,
+            b.p99 * 100.0,
+            b.p999 * 100.0,
+            b.worst * 100.0,
+            b.worst_at.0,
+            b.worst_at.1,
+            if pass { "" } else { "  OVER BUDGET" }
+        );
+        if !b.cpu_time {
+            println!("          (real-time factor from wall time: no per-thread CPU time here)");
+        }
+    }
+
+    let clock = bench::clock_cost();
+    println!(
+        "\nwhere the time goes, seed 1 ({seconds} s, a clock read of {clock:.0} ns taken out):"
+    );
+    for &mood in Mood::ALL.iter() {
+        let p = bench::profile(mood, 1, seconds);
+        let (stages, kinds) = bench::shares(&p, clock);
+        let fmt = |v: &[(&str, f64)]| {
+            v.iter()
+                .map(|(n, s)| format!("{n} {:.0}%", s * 100.0))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        println!("{:<9} stages: {}", mood.name(), fmt(&stages));
+        println!(
+            "{:<9} voices: {} (at most {} at once)",
+            "",
+            fmt(&kinds),
+            p.peak_voices
+        );
+    }
+    if check && failed {
+        eprintln!("\nover the desktop budget of docs/PLAN3.md section 4");
+        std::process::exit(1);
     }
 }
 

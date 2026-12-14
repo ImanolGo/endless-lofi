@@ -12,7 +12,7 @@ publish = false
 claxon = "0.4.3"
 ebur128 = "0.1.11"
 endless-lofi-assets = { path = "../crates/endless-lofi-assets", features = ["engine"] }
-endless-lofi-core = { path = "../crates/endless-lofi-core" }
+endless-lofi-core = { path = "../crates/endless-lofi-core", features = ["profile"] }
 hound = "3.5.1"
 midly = "0.5.3"
 rustfft = "6.4.1"

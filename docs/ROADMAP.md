@@ -13,7 +13,7 @@
 Steps that don't change the sound can run while a sound PR waits. The order is in PLAN3.md section 6.
 
 **Readiness tools (no sound change):**
-- [ ] R0 performance benchmark: `cargo xtask bench`, a `?bench` page on the web, an Android debug screen; fix the worst offenders bit-identically
+- [ ] R0 performance benchmark: `cargo xtask bench`, a `?bench` page on the web, an Android debug screen; fix the worst offenders bit-identically (the desktop bench and a per-stage profile in #107)
 - [ ] R1 long runs: `cargo xtask soak <hours>`
 - [ ] R2 determinism across targets: note-event hashes on x86-64, ARM64 and WASM
 - [ ] R3 budgets in CI: download, package size, licences

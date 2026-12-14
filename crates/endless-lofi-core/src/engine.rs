@@ -1066,6 +1066,9 @@ pub struct Engine {
     switch_gain: f32,
     crunch: Crunch,
     frame: u64,
+    /// Time per stage, when a clock is lent (`cargo xtask bench`).
+    #[cfg(feature = "profile")]
+    prof: crate::profile::Profile,
     /// Every drum hit as (lane, bar, step, delay, velocity), for tests.
     #[cfg(test)]
     hit_log: Vec<LoggedHit>,
@@ -1248,6 +1251,8 @@ impl Engine {
             switch_gain: 1.0,
             crunch: Crunch::new(),
             frame: 0,
+            #[cfg(feature = "profile")]
+            prof: crate::profile::Profile::default(),
             #[cfg(test)]
             hit_log: Vec::new(),
             #[cfg(test)]
@@ -1658,6 +1663,25 @@ impl Engine {
 
     pub fn sample_rate(&self) -> f32 {
         self.sr
+    }
+
+    /// Lend the engine a clock (nanoseconds) to time its stages with, or
+    /// take it back. For `cargo xtask bench`; the output doesn't change.
+    #[cfg(feature = "profile")]
+    pub fn set_clock(&mut self, clock: Option<fn() -> u64>) {
+        self.prof.set_clock(clock);
+    }
+
+    /// The time per stage and per kind of voice since the last reset.
+    #[cfg(feature = "profile")]
+    pub fn profile(&self) -> &crate::profile::Profile {
+        &self.prof
+    }
+
+    /// Zero the profile's counts.
+    #[cfg(feature = "profile")]
+    pub fn reset_profile(&mut self) {
+        self.prof.reset();
     }
 
     /// Fill an interleaved stereo buffer (`[L, R, L, R, ...]`).
@@ -3148,6 +3172,17 @@ impl Engine {
 
     /// One output frame, and the bus taps for [`render_stems`](Self::render_stems).
     fn next_frame(&mut self) -> ([f32; 2], Stems) {
+        #[cfg(feature = "profile")]
+        let mut t = self.prof.now();
+        // Charge the time since the last lap to a stage (`profile`).
+        macro_rules! lap {
+            ($stage:expr) => {
+                #[cfg(feature = "profile")]
+                {
+                    t = self.prof.lap($stage, t);
+                }
+            };
+        }
         match self.switching {
             Some(left) if left <= 0.0 => {
                 self.switching = None;
@@ -3166,6 +3201,7 @@ impl Engine {
             self.on_step();
             self.samples_to_step += self.step_samples();
         }
+        lap!(0);
 
         // Voices, summed into their buses.
         // Keys, pad, lead and counter (`TONE_ROLES` order), bass, drums.
@@ -3173,11 +3209,21 @@ impl Engine {
         let mut bass = [0.0f32; 2];
         let mut drums = [0.0f32; 2];
         let mut snare = 0.0f32;
+        #[cfg(feature = "profile")]
+        let timing = self.prof.on();
+        #[cfg(feature = "profile")]
+        {
+            self.prof.peak_voices = self.prof.peak_voices.max(self.voices.len());
+        }
         for v in &mut self.voices {
             let s = match v.kind {
                 Kind::Sample { buf, .. } => v.tick_sample(self.sr, &self.bank.buffers[buf].data),
                 _ => v.tick(self.sr),
             };
+            #[cfg(feature = "profile")]
+            if timing {
+                t = self.prof.voice(v, t);
+            }
             let gl = (0.5 * (1.0 - v.pan)).sqrt();
             let gr = (0.5 * (1.0 + v.pan)).sqrt();
             let bus = match v.bus {
@@ -3195,6 +3241,7 @@ impl Engine {
             bus[0] += s * gl;
             bus[1] += s * gr;
         }
+        lap!(1);
         self.frame += 1;
         if self.frame % 256 == 0 {
             self.voices.retain(|v| !v.is_done());
@@ -3203,6 +3250,7 @@ impl Engine {
             }
             self.update_filter();
         }
+        lap!(2);
 
         // Each part through its own low-pass: dark keys, bright drums.
         for (part, f) in parts.iter_mut().zip(&mut self.tone) {
@@ -3228,6 +3276,7 @@ impl Engine {
             parts[0][1] + parts[1][1] + tail[1],
         ];
         let lead = [parts[2][0] + parts[3][0], parts[2][1] + parts[3][1]];
+        lap!(3);
         // The tape echo on the melody, thrown before a breakdown.
         let (send, fb) = if self.throw {
             (THROW_SEND, THROW_FEEDBACK)
@@ -3261,6 +3310,7 @@ impl Engine {
             keys[1] + rev[1] * send + echo,
         ]);
         let keys = self.wow.process(self.sr, keys);
+        lap!(4);
 
         // Bass: ducked, a little warmth. Drums: sampler crunch, then tape
         // driven hardest. Both wait for the wow line's delay.
@@ -3305,6 +3355,7 @@ impl Engine {
         self.bloom_mean += (self.bloom_env - self.bloom_mean) / (2.0 * self.sr);
         let bass = self.dry_delay[0].process(bass);
         let drums = self.dry_delay[1].process(drums);
+        lap!(5);
         let stems = Stems {
             music: [keys[0] + bass[0], keys[1] + bass[1]],
             drums,
@@ -3323,6 +3374,7 @@ impl Engine {
         // (In this order, so a gain of 1 changes nothing.)
         mix = mix.map(|x| x * MASTER * self.fade * self.switch_gain);
 
+        lap!(7);
         // Vinyl and textures carry on through a track transition (outside
         // the fade), under a low-pass of their own at the track's ceiling
         // (the master filter's open value), so the noise stops where the
@@ -3335,6 +3387,7 @@ impl Engine {
         let bed = self
             .tex_lpf
             .process([(vin[0] + amb[0]) * tex, (vin[1] + amb[1]) * tex]);
+        lap!(6);
         // The glue on everything, the noise inside it.
         let [l, r] = self.glue.process([mix[0] + bed[0], mix[1] + bed[1]]);
 
@@ -3349,6 +3402,8 @@ impl Engine {
         self.out_gain += (target - self.out_gain) / (2.0 * self.sr);
         let g = self.out_gain;
         let out = self.limiter.process([(mid + side) * g, (mid - side) * g]);
+        #[cfg(feature = "profile")]
+        self.prof.lap(7, t);
         (out, stems)
     }
 
