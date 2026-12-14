@@ -130,6 +130,7 @@ Sound steps go one at a time and wait for the owner's ears; screen and tool step
 
 **Variety and polish:**
 - [x] Level sliders for the ambience layers: `Engine::set_texture` (desktop: `rain 0.8`, `hiss +`, `room off`, `rain auto`; GUI sliders come with the apps)
+- [x] A quick switch: a mood change, skip or new seed fades out in 0.6 s and starts the next track at once, instead of after a transition bar (2–6 s)
 - [ ] Session-level style drift and a longer no-repeat memory
 - [ ] Repetition metrics logged per session (unique-chord-sequence ratio, kit reuse)
 - [ ] Blind listening panel (10–20 people, 30-minute sessions)
