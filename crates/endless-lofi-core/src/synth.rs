@@ -1059,7 +1059,10 @@ pub enum Kind {
     Modal {
         p: ModalPatch,
         y: [[f32; 2]; 4],
-        c: [[f32; 3]; 4],
+        /// Per partial: the resonator's two feedback coefficients, its
+        /// input gain, and the square of `sin ω` times the amplitude
+        /// under which it counts as silent.
+        c: [[f32; 4]; 4],
         w: f32,
         ready: bool,
         trem: Turn,
@@ -1275,7 +1278,7 @@ impl Kind {
             Sound::Modal(p) => Kind::Modal {
                 p,
                 y: [[0.0; 2]; 4],
-                c: [[0.0; 3]; 4],
+                c: [[0.0; 4]; 4],
                 w: 1.0,
                 ready: false,
                 trem: Turn::START,
@@ -1424,6 +1427,10 @@ pub struct Voice {
     by_sr: Memo<2>,
     pan_gains: Memo<2>,
 }
+
+/// A modal resonator under this amplitude is silent; a note ends when
+/// all of them are.
+const MODAL_QUIET: f32 = 1e-5;
 
 /// How long vibrato takes to reach its depth once it starts (s).
 const VIB_FADE_S: f32 = 0.3;
@@ -1966,13 +1973,14 @@ impl Voice {
                     {
                         let hz = f * ratio;
                         if hz >= sr * 0.45 {
-                            *k = [0.0; 3];
+                            *k = [0.0; 4];
                             continue;
                         }
                         let t60 = decay * ks.powf(0.5).clamp(0.3, 2.0);
                         let r = (-6.91 / (t60 * sr)).exp();
                         let om = TAU * hz / sr;
-                        *k = [2.0 * r * om.cos(), -r * r, gain * om.sin()];
+                        let quiet = MODAL_QUIET * om.sin();
+                        *k = [2.0 * r * om.cos(), -r * r, gain * om.sin(), quiet * quiet];
                     }
                 }
                 // The stroke: a raised cosine with unit area.
@@ -1986,10 +1994,13 @@ impl Voice {
                 let mut alive = false;
                 for (st, k) in y.iter_mut().zip(c.iter()) {
                     let v = k[0] * st[0] + k[1] * st[1] + k[2] * x;
+                    // The amplitude whatever the phase: for y = A rⁿ cos(ωn),
+                    // y₀² − k₀ y₀ y₁ − k₁ y₁² is (A rⁿ sin ω)². One sample
+                    // alone is near 0 at every zero crossing.
+                    alive |= v * v - k[0] * v * st[0] - k[1] * st[0] * st[0] > k[3];
                     st[1] = st[0];
                     st[0] = v;
                     out += v;
-                    alive |= v.abs() > 1e-5;
                 }
                 let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - trem.next(p.trem_hz, sr));
                 let rel = release(p.release_s);
@@ -3081,6 +3092,42 @@ mod tests {
             let hard = render_vel(inst, f, 1.0, 0.03);
             let (b_soft, b_hard) = (brightness(&soft), brightness(&hard));
             assert!(b_hard > 1.2 * b_soft, "{inst:?}: {b_hard} vs {b_soft}");
+        }
+    }
+
+    /// A modal note held down rings until it has died away: it does not
+    /// end at a zero crossing while it still sounds (it did, R2), and it
+    /// does end.
+    #[test]
+    fn modal_notes_ring_until_they_have_died_away() {
+        let sr = 44_100.0;
+        for inst in [
+            Inst::Marimba,
+            Inst::ModalVibes,
+            Inst::Kalimba,
+            Inst::Glockenspiel,
+            Inst::Celesta,
+            Inst::MusicBox,
+        ] {
+            for f in [220.0, 587.3, 1046.5] {
+                let patch = inst.preset();
+                let kind = Kind::from_patch(&patch, &mut Rng::new(3));
+                let mut v = Voice::new(kind, Bus::Keys, f, 0.5, 0, i64::MAX / 2, 0.0, 1.0, 3);
+                let out: Vec<f32> = (0..(sr * 30.0) as usize)
+                    .map_while(|_| (!v.is_done()).then(|| v.tick(sr)))
+                    .collect();
+                assert!(v.is_done(), "{inst:?} at {f} Hz never ends");
+                let peak = out.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                // The last 20 ms before it ended: 80 dB under its peak.
+                let tail = &out[out.len().saturating_sub(882)..];
+                let last = tail.iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                assert!(
+                    last < 1e-4 * peak,
+                    "{inst:?} at {f} Hz ended {:.2} s in, still at {:.1} dB",
+                    out.len() as f32 / sr,
+                    20.0 * (last / peak).log10()
+                );
+            }
         }
     }
 

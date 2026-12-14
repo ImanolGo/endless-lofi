@@ -135,19 +135,17 @@ pub fn compare_audio(renders: &Path) -> Result<(), String> {
         );
     }
     if worst > MAX_AUDIO_DIFF_DB {
-        // Reported, not failed, until the modal voices stop deciding a
-        // note is over from one sample (docs/PLAN3.md R2): they cut notes
-        // at a zero crossing, which rounding moves between targets.
-        println!(
-            "    more than {MAX_AUDIO_DIFF_DB} dB: a voice that ended at another sample (see docs/PLAN3.md R2)"
-        );
+        return Err(format!(
+            "the web build's audio differs from native by more than {MAX_AUDIO_DIFF_DB} dB under the signal: a decision that rounding moves (docs/PLAN3.md R2)"
+        ));
     }
     Ok(())
 }
 
-/// The most the web build's audio may differ from native once every
-/// voice ends at the same sample everywhere: rounding alone stays near
-/// 80 dB under the signal.
+/// The most the web build's audio may differ from native: rounding alone
+/// stays 80 dB or more under the signal; a note that starts or ends at
+/// another sample (a decision on a float a maths library rounds) shows
+/// as far more.
 pub const MAX_AUDIO_DIFF_DB: f64 = -60.0;
 
 /// `Ok(false)`: no device, skipped.
