@@ -50,6 +50,107 @@ impl Bench {
     }
 }
 
+/// PLAN3 section 4, the web: the worst block at most this share of its
+/// duration (in the AudioWorklet on a mid-range laptop).
+pub const MAX_WORST_WEB: f64 = 0.5;
+
+/// One mood of `cargo xtask bench --web`.
+#[derive(Clone, Debug, Default)]
+pub struct WebBench {
+    pub mood: String,
+    pub bench: Bench,
+    /// The longest `lofi_keys_step`, in ms, and how many there were.
+    pub step_ms: f64,
+    pub steps: u32,
+    /// The worst block once the instruments are all in (a share of the
+    /// block): without the start's compiling and loading.
+    pub steady: f64,
+    /// Seconds of playback until the instruments were all in.
+    pub load_s: f64,
+    /// The engine's WebAssembly memory at the end, MiB.
+    pub memory_mib: f64,
+}
+
+impl WebBench {
+    pub fn passes(&self) -> bool {
+        self.bench.worst <= MAX_WORST_WEB
+    }
+}
+
+/// Build engine.wasm and time it in Node, as the AudioWorklet runs it
+/// (`bench_web.mjs` says how): `seconds` of each mood from seeds 1 to
+/// `seeds`. Needs `node` on the PATH.
+pub fn bench_web(
+    root: &std::path::Path,
+    seconds: f64,
+    seeds: u64,
+) -> Result<Vec<WebBench>, String> {
+    use crate::web::{cargo, target_dir, WASM};
+    cargo(
+        root,
+        &[
+            "build",
+            "--release",
+            "--lib",
+            "-p",
+            "endless-lofi-wasm",
+            "--target",
+            WASM,
+        ],
+    )?;
+    let target = target_dir(root);
+    let wasm = target
+        .join(WASM)
+        .join("release")
+        .join("endless_lofi_wasm.wasm");
+    let keys = root.join("crates/endless-lofi-assets/data/keys.lofikit");
+    let script = target.join("bench_web.mjs");
+    std::fs::write(&script, include_str!("bench_web.mjs"))
+        .map_err(|e| format!("{}: {e}", script.display()))?;
+    let out = std::process::Command::new("node")
+        .arg("--expose-gc")
+        .arg(&script)
+        .arg(&wasm)
+        .arg(&keys)
+        .arg(seconds.to_string())
+        .arg(seeds.to_string())
+        .output()
+        .map_err(|e| format!("node: {e} (the web bench needs Node.js on the PATH)"))?;
+    if !out.status.success() {
+        return Err(format!("node: {}", String::from_utf8_lossy(&out.stderr)));
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .map(parse_web)
+        .collect()
+}
+
+/// One line of `bench_web.mjs`.
+fn parse_web(line: &str) -> Result<WebBench, String> {
+    let f: Vec<&str> = line.split_whitespace().collect();
+    let num = |i: usize| -> Result<f64, String> {
+        f.get(i)
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| format!("bench_web.mjs: unexpected line {line:?}"))
+    };
+    Ok(WebBench {
+        mood: f.first().unwrap_or(&"?").to_string(),
+        bench: Bench {
+            rtf: num(1)?,
+            cpu_time: num(2)? == 1.0,
+            p99: num(3)?,
+            p999: num(4)?,
+            worst: num(5)?,
+            worst_at: (num(6)? as u64, num(7)?),
+        },
+        step_ms: num(8)?,
+        steps: num(9)? as u32,
+        steady: num(10)?,
+        load_s: num(11)?,
+        memory_mib: num(12)?,
+    })
+}
+
 /// Render `seconds` of `mood` from each of `seeds`, a block at a time,
 /// timing every block.
 pub fn bench(mood: Mood, seeds: &[u64], seconds: f64) -> Bench {
@@ -174,6 +275,16 @@ pub fn shares(p: &Profile, clock_ns: f64) -> (Shares, Shares) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_the_web_bench_lines() {
+        let b = parse_web("work 9.5 1 0.27 0.4 0.52 3 12.5 0.8 210 0.3 34.6 141").unwrap();
+        assert_eq!(b.mood, "work");
+        assert_eq!(b.bench.worst_at, (3, 12.5));
+        assert!(b.bench.cpu_time && b.steps == 210 && !b.passes());
+        assert_eq!((b.steady, b.load_s, b.memory_mib), (0.3, 34.6, 141.0));
+        assert!(parse_web("work 9.5").is_err());
+    }
 
     /// Lending the clock changes no sample of the output.
     #[test]
