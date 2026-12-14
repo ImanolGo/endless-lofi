@@ -83,8 +83,9 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 | `src/harmony.rs` | Harmony: the chords of a track's loop per half bar (harmonic rhythm, tritone subs, side-slips, planing), and approach chords into sections |
 | `src/synth.rs` | Instrument presets (`Inst` → `Patch`, varied per track) and voices: e-piano (3 FM pairs), FM vibraphone and bells, organ, Karplus-Strong plucks (pick position, body), flute, polyBLEP pads, basses, an 808-style drum kit (kick, snare, hats) varied per track, rimshot, shaker |
 | `src/control.rs` | `Command`: every control a UI has (play, pause, mood, textures, skip, seed, sleep timer, volume), applied with `Engine::apply`; `Words`: a command as five numbers, for shells across a language boundary |
-| `src/fx.rs` | Filters, saturation (`drive`), chorus, stereo tremolo (`AutoPan`), azimuth drift, sidechain ducker, glue (parallel peak compressor), lookahead limiter, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone) |
+| `src/fx.rs` | Filters, saturation (`drive`), chorus, stereo tremolo (`AutoPan`), azimuth drift, sidechain ducker, glue (parallel peak compressor), lookahead limiter, drum crunch (sample-rate and bit reduction), wow and flutter, reverb, vinyl, ambience textures (rain, tape hiss, room tone); `flush`, which zeroes a decaying state below 1e-25 before it turns subnormal |
 | `src/rng.rs` | Deterministic xorshift PRNG, and `Pink` (1/f noise, Voss-McCartney) |
+| `src/memo.rs` | `Memo`: a value kept until its input's bits change (coefficients from the sample rate, levels from decibels, key scaling from a note's frequency), so the render does less work for the same bits |
 | `src/profile.rs` | Feature `profile` only: time per stage of a frame and per kind of voice, with a clock the host lends (`Engine::set_clock`), for `cargo xtask bench`. Changes no output; the stages are marked with `lap!` in `Engine::next_frame` |
 | `src/sampler.rs` | `SampleBank`: sampled drum kits by lane, velocity layer and round robin, and melodic instruments by key zone and velocity layer (standing in for an `Inst`), handed over with `Engine::load_samples` |
 | `crates/endless-lofi-assets` | The embedded drum kits (`data/drums.lofikit`) and melodic instruments (`data/keys.lofikit`), built by `cargo xtask assets` from `assets/manifest.toml`; their file formats; `bank()` and `KeysLoader`, which loads instruments into a playing engine a recording at a time (feature `engine`). No dependencies |
@@ -107,5 +108,6 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 - Musical time: 16 steps per bar; a loop of 4 or 8 bars; sections of 4 to 32 bars, planned per track in `song.rs` (2–3 minutes).
 - Keep musical numbers (tempo ranges, densities) in `mood.rs`, not scattered through code.
 - Prefer small, readable DSP over clever DSP. Comment the math (cutoffs, time constants).
+- Keep the render cheap (`cargo xtask bench`): compute what doesn't change per sample once (`Memo`, or at note-on), and pass every state that decays toward zero (filters, feedback, envelopes multiplied down, resonators) through `fx::flush`, because subnormal floats cost most CPUs a hundredfold and WebAssembly can't switch them off. `fx::tests::decays_never_turn_subnormal` guards the shared filters and reverbs.
 - Write tests for theory and logic. For sound, add a render-based smoke test.
 - Commit style: Conventional Commits (`feat(synth): add tine bark to e-piano`).

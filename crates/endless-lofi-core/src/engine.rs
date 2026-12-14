@@ -17,6 +17,7 @@ use crate::fx::{
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
 use crate::melody::{self, Bar, Dev, Line, Motif, FIRST_ANSWERING_FORM, FORMS};
+use crate::memo::Memo1;
 use crate::mood::{Mood, MoodParams};
 use crate::rng::{Pink, Rng};
 use crate::sampler::SampleBank;
@@ -1066,6 +1067,10 @@ pub struct Engine {
     switch_gain: f32,
     crunch: Crunch,
     frame: u64,
+    /// The texture bed's and the output's gains from the mood's decibels,
+    /// kept until those change.
+    tex_gain: Memo1,
+    level_gain: Memo1,
     /// Time per stage, when a clock is lent (`cargo xtask bench`).
     #[cfg(feature = "profile")]
     prof: crate::profile::Profile,
@@ -1251,6 +1256,8 @@ impl Engine {
             switch_gain: 1.0,
             crunch: Crunch::new(),
             frame: 0,
+            tex_gain: Memo1::new(),
+            level_gain: Memo1::new(),
             #[cfg(feature = "profile")]
             prof: crate::profile::Profile::default(),
             #[cfg(test)]
@@ -3224,8 +3231,7 @@ impl Engine {
             if timing {
                 t = self.prof.voice(v, t);
             }
-            let gl = (0.5 * (1.0 - v.pan)).sqrt();
-            let gr = (0.5 * (1.0 + v.pan)).sqrt();
+            let [gl, gr] = v.pan_gains();
             let bus = match v.bus {
                 Bus::Keys => &mut parts[0],
                 Bus::Pad => &mut parts[1],
@@ -3383,7 +3389,7 @@ impl Engine {
         let amb = self.ambience.process(self.sr);
         let rise = (self.bloom_env / self.bloom_mean.max(1e-6)).min(3.0);
         let bloom = 1.0 - self.params.bloom + self.params.bloom * rise;
-        let tex = 0.7 * db_to_gain(self.params.texture_db) * bloom;
+        let tex = 0.7 * self.tex_gain.one(self.params.texture_db, db_to_gain) * bloom;
         let bed = self
             .tex_lpf
             .process([(vin[0] + amb[0]) * tex, (vin[1] + amb[1]) * tex]);
@@ -3398,7 +3404,7 @@ impl Engine {
 
         // Output level per mood, gliding over ~2 s on a mood change, then a
         // limiter that only catches stray peaks.
-        let target = db_to_gain(self.params.level_db);
+        let target = self.level_gain.one(self.params.level_db, db_to_gain);
         self.out_gain += (target - self.out_gain) / (2.0 * self.sr);
         let g = self.out_gain;
         let out = self.limiter.process([(mid + side) * g, (mid - side) * g]);
