@@ -111,7 +111,7 @@ def main():
                               cwd=ROOT, stdout=subprocess.DEVNULL)
     chrome = subprocess.Popen(["chromium", "--headless=new", "--remote-debugging-port=9222",
                                f"--user-data-dir={work / 'profile'}", "--hide-scrollbars",
-                               "--autoplay-policy=no-user-gesture-required", "about:blank"],
+                               "--autoplay-policy=no-user-gesture-required", "--mute-audio", "about:blank"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_for(f"http://localhost:{PORT}/", 600)

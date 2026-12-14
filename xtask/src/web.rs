@@ -1,5 +1,5 @@
 //! `cargo xtask web [out]`: build the web app into `out` (default
-//! `target/web`), a static site for any host. `cargo xtask web serve [port]`
+//! `target/site`), a static site for any host. `cargo xtask web serve [port]`
 //! builds it and serves it on localhost.
 //!
 //! The site holds two wasm modules:
