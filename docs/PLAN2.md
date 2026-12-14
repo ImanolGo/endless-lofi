@@ -274,7 +274,7 @@ Nothing here blocks anything above. Each ships as data, is trained with Python i
 
 None of these change the sound. Follow the web workflow in AGENTS.md (try it in a browser, check the console), and keep every control reachable without the picture (real buttons, labels, reduced motion).
 
-**U0. Icon (done in this round).** A loop of tape as an infinity sign, warm on one side and cool on the other. `tools/icon.py` writes the SVG, the favicon, the PNGs, a maskable icon, a monochrome one and the Android launcher icon. With the parametric scenes (U8) the owner picked a new picture from five: the radio, its meter lit, the one thing in every scene; the Android launcher icon is now adaptive (masked to a circle on a Pixel, and themed in one colour) (this PR).
+**U0. Icon (done in this round).** A loop of tape as an infinity sign, warm on one side and cool on the other. `tools/icon.py` writes the SVG, the favicon, the PNGs, a maskable icon, a monochrome one and the Android launcher icon. With the parametric scenes (U8) the owner picked a new picture from five: the radio, its meter lit, the one thing in every scene; the Android launcher icon is now adaptive (masked to a circle on a Pixel, and themed in one colour) (#106).
 
 **U1. A renderer for scenes.**
 - Draw scenes in Rust into a small indexed framebuffer (about 320 × 180; a taller crop for portrait) with a palette of up to 32 colours, in a new module of `endless-lofi-ui` that has no browser types, so scenes can be golden-tested natively.
