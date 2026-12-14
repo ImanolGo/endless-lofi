@@ -69,6 +69,9 @@ pub struct WebBench {
     pub load_s: f64,
     /// The engine's WebAssembly memory at the end, MiB.
     pub memory_mib: f64,
+    /// The longest start (compiling the module, the worklet's warm-up and
+    /// the player), ms: before the first sound, not in a block.
+    pub start_ms: f64,
 }
 
 impl WebBench {
@@ -148,6 +151,7 @@ fn parse_web(line: &str) -> Result<WebBench, String> {
         steady: num(10)?,
         load_s: num(11)?,
         memory_mib: num(12)?,
+        start_ms: num(13)?,
     })
 }
 
@@ -278,11 +282,12 @@ mod tests {
 
     #[test]
     fn reads_the_web_bench_lines() {
-        let b = parse_web("work 9.5 1 0.27 0.4 0.52 3 12.5 0.8 210 0.3 34.6 141").unwrap();
+        let b = parse_web("work 9.5 1 0.27 0.4 0.52 3 12.5 0.8 210 0.3 34.6 141 55.5").unwrap();
         assert_eq!(b.mood, "work");
         assert_eq!(b.bench.worst_at, (3, 12.5));
         assert!(b.bench.cpu_time && b.steps == 210 && !b.passes());
         assert_eq!((b.steady, b.load_s, b.memory_mib), (0.3, 34.6, 141.0));
+        assert_eq!(b.start_ms, 55.5);
         assert!(parse_web("work 9.5").is_err());
     }
 

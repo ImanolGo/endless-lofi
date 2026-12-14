@@ -11,6 +11,10 @@ const BLOCK = 128; // frames per lofi_render call (endless_lofi_wasm::BLOCK_FRAM
 const STATUS_EVERY = 25; // blocks between status posts: ~15 a second at 48 kHz
 const STATUS_EVERY_HIDDEN = 750; // ~2 s while the page is hidden
 const KEYS_COPY = 512 * 1024; // bytes of keys.lofikit copied in per block
+// Blocks a scratch player renders in the constructor, before the music: the
+// browser compiles each wasm function on its first call, which made the
+// first real block take a whole block's time (docs/PLAN3.md R0).
+const WARM_BLOCKS = 8;
 
 class EndlessLofi extends AudioWorkletProcessor {
   constructor(options) {
@@ -19,6 +23,11 @@ class EndlessLofi extends AudioWorkletProcessor {
     // Synchronous compile is allowed off the main thread.
     const module = new WebAssembly.Module(o.wasm);
     this.x = new WebAssembly.Instance(module, {}).exports;
+    // Warm up on a scratch player of the same seed and mood, then free it:
+    // the real one starts on compiled code, in the memory the scratch used.
+    const scratch = this.x.lofi_new(sampleRate, o.seedHi >>> 0, o.seedLo >>> 0, o.mood >>> 0);
+    for (let i = 0; i < WARM_BLOCKS; i++) this.x.lofi_render(scratch, BLOCK);
+    this.x.lofi_free(scratch);
     this.player = this.x.lofi_new(sampleRate, o.seedHi >>> 0, o.seedLo >>> 0, o.mood >>> 0);
     this.every = STATUS_EVERY;
     this.count = 0;

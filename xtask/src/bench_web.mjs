@@ -1,9 +1,11 @@
 // `cargo xtask bench --web`: engine.wasm in Node, driven as
 // apps/endless-lofi-web/static/worklet.js drives it (docs/PLAN3.md R0).
 //
-// Node runs WebAssembly with V8, Chrome's engine. Per seed, a fresh
-// instance renders 128-frame blocks at 48 kHz with no warm-up, since the
-// worklet starts cold too. From the first block it loads keys.lofikit as
+// Node runs WebAssembly with V8, Chrome's engine. Per seed the module is
+// compiled afresh, as on a page load, and set up as the worklet's
+// constructor does (a scratch player renders WARM_BLOCKS and is freed;
+// that time is reported as the start); then the player renders 128-frame
+// blocks at 48 kHz. From the first block it loads keys.lofikit as
 // the worklet does: 512 KiB copied in per block, then one `lofi_keys_step`
 // per block. It reads the status every 25 blocks. Each callback (render,
 // loading, status) is timed whole, as the audio thread would see it.
@@ -14,7 +16,7 @@
 // block, the seed and second of the worst, the longest loading step in
 // ms, the number of loading steps, the worst callback once the
 // instruments are in, the seconds loading took, and the engine's memory
-// at the end in MiB (the most of any seed).
+// at the end in MiB (the most of any seed), and the longest start in ms.
 
 import fs from "node:fs";
 
@@ -25,9 +27,10 @@ const BLOCK = 128;
 const SR = 48000;
 const KEYS_COPY = 512 * 1024;
 const STATUS_EVERY = 25;
+const WARM_BLOCKS = 8; // as worklet.js
 const MOODS = ["focus", "work", "energize", "relax", "sleep"];
 
-const module = new WebAssembly.Module(fs.readFileSync(wasmPath));
+const wasm = fs.readFileSync(wasmPath);
 const keys = new Uint8Array(fs.readFileSync(keysPath));
 const blockMs = (BLOCK / SR) * 1000;
 const blocks = Math.ceil((seconds * SR) / BLOCK);
@@ -52,12 +55,18 @@ for (let mood = 0; mood < MOODS.length; mood++) {
   let steady = 0;
   let loadS = 0;
   let memory = 0;
+  let start = 0;
   for (let seed = 1; seed <= seeds; seed++) {
     // The worklet has one player; here the last seed's, and its memory,
     // are garbage. Collect them now, not in a timed block (`--expose-gc`).
     if (globalThis.gc) globalThis.gc();
-    const x = new WebAssembly.Instance(module, {}).exports;
+    const t0 = performance.now();
+    const x = new WebAssembly.Instance(new WebAssembly.Module(wasm), {}).exports;
+    const scratch = x.lofi_new(SR, 0, seed, mood);
+    for (let i = 0; i < WARM_BLOCKS; i++) x.lofi_render(scratch, BLOCK);
+    x.lofi_free(scratch);
     const p = x.lofi_new(SR, 0, seed, mood);
+    start = Math.max(start, performance.now() - t0);
     let keysPtr = x.lofi_keys_buffer(p, keys.length);
     let keysAt = 0;
     let loading = true;
@@ -105,6 +114,6 @@ for (let mood = 0; mood < MOODS.length; mood++) {
   const q = (f) => times[Math.min(n - 1, Math.floor(n * f))] / blockMs;
   const rtf = (seconds * seeds * 1000) / work;
   console.log(
-    [MOODS[mood], rtf, threadCpu ? 1 : 0, q(0.99), q(0.999), worst / blockMs, worstAt[0], worstAt[1], stepWorst, steps, steady / blockMs, loadS, memory].join(" "),
+    [MOODS[mood], rtf, threadCpu ? 1 : 0, q(0.99), q(0.999), worst / blockMs, worstAt[0], worstAt[1], stepWorst, steps, steady / blockMs, loadS, memory, start].join(" "),
   );
 }
