@@ -41,6 +41,20 @@ Round 1 made the music correct. Round 2 made it sound played, recorded and diffe
 4. **Attribution in every build.** CC BY needs credit in every app, and the Studio Rhodes LA's CC Sampling+ licence is not a free licence for app stores that check (F-Droid marks non-free assets).
 5. **Scope.** Three platforms plus synthesis research is a lot for one owner.
 
+**Two of the review's recommendations are out of date** [S, M]. Its first two, "raise the drum bus by 10–20 dB" and "make it more loop-like", came from early round-1 numbers.
+- *Drum level is fine now.* The drum bus sits within about 4 dB of the music in RMS (SOUND.md). Don't raise it.
+- *Loop-likeness has regressed during round 2* [M]. Loop corr from `cargo xtask audit 600 <seed>` on ee8c9d3:
+
+  | Seed | Focus | Work | Energize | Relax | Sleep |
+  |---|---|---|---|---|---|
+  | 1 | 0.25 | 0.33 | 0.37 | 0.37 | 0.47 |
+  | 2 | 0.40 | 0.62 | 0.41 | 0.56 | 0.34 |
+  | 3 | 0.53 | 0.39 | 0.57 | 0.46 | 0.35 |
+  | 4 | 0.44 | 0.34 | 0.34 | 0.44 | 0.26 |
+
+  16 of 20 renders are below the ≥ 0.5 target. RESEARCH2 measured 0.52–0.53 before round 2. The 27 CC references have a median of 0.60 (20th–80th percentile 0.56–0.68). Section 5, K, measures it properly and wins it back.
+- *Caveat:* the audit's window (150 s from 20 s) can contain a track change, which the references never do, so part of the drop may be the measurement. K1 measures per track.
+
 **From reading Suhina** (a GPL-3.0 Rust DAW, so **read for ideas only; never copy or port its code**, which would make this project GPL):
 - Its vinyl effect models two kinds of stylus distortion besides crackle: even harmonics from a stylus that doesn't trace the groove exactly, and odd harmonics in opposite phase between the channels from the groove's sideways motion.
 - Its modal bank is a fixed-size set of decaying sine modes with no allocation, and its "Instrument" can play the modal body, a recording, or a mix of both.
@@ -64,6 +78,14 @@ Round 1 made the music correct. Round 2 made it sound played, recorded and diffe
 | **Free means free** | The default build can be shipped by any free-software store. Anything with a restrictive licence stays optional and swappable |
 | **Write it ourselves** | Learn from GPL or proprietary designs only from their public descriptions. Code comes from papers, permissive sources (with credit) or our own work |
 
+**Not in round 3:**
+- full physical modelling of the acoustic piano;
+- neural synthesis (DDSP, RAVE);
+- new platforms: an iOS app, and Windows or macOS signing beyond D3's unsigned builds;
+- accounts, and anything server-side.
+
+**If time runs short,** the release ships the web and Android first, and the desktop packages wait.
+
 ## 4. Targets
 
 Add each target to CI in the step that introduces it. All numbers are [I] starting points; the owner may move them.
@@ -80,10 +102,11 @@ Add each target to CI in the step that introduces it. All numbers are [I] starti
 | **Long runs** | 8 hours of each mood: finite, no denormal slowdown, loudness drift ≤ 1 LU per hour, no growing memory |
 | **Determinism** | For seeds 1–20 and tracks 1–10 of each mood, the note-event hash is identical on native x86-64, native ARM64 and WASM. Audio identical per target; across targets within −90 dB of difference energy |
 | **Listening panel** | Per mood, ≥ 70% of listeners would leave it on for 30 minutes; mean "sounds like people played it" ≥ 3.5 of 5; in blind pairs against Creative Commons lo-fi of the same mood, the engine picked ≥ 35% of the time |
+| **Loop-likeness** | Per-track loop corr (K1) ≥ 0.56 in every mood on seeds 1–4, the references' 20th percentile. It was ≥ 0.5 over the whole render (PLAN2 section 4) |
 | **Variety without fatigue** | In a 90-minute session, no listener-reported "that again" moments in the panel; `cargo xtask variety` keeps PLAN2's V1 targets |
 | **Licences** | The default build contains only CC0, public-domain, CC BY and the code's own licence. Everything else sits behind an option |
 
-Unchanged from rounds 1 and 2: loudness (−16 LUFS, sleep −20, ≤ −1 dBTP), crest, envelope and the PLAN2 section 4 mix bands.
+Unchanged from rounds 1 and 2: loudness (−16 LUFS, sleep −20, ≤ −1 dBTP), crest, envelope and the PLAN2 section 4 mix bands, except loop correlation, which K1 measures per track and raises (above).
 
 ## 5. The work
 
@@ -111,6 +134,38 @@ Every step that changes the sound follows AGENTS.md rule 6: renders before and a
 - For every effect in `fx` (tape, crunch, chorus, glue, plate, FDN, echo, vinyl), render short fixed inputs (an impulse, a sine sweep, noise, a drum loop) and store a hash or a small reference file.
 - Test that each effect at zero amount passes its input through unchanged, delayed only by its stated latency.
 - These protect sound-neutral refactors (R0's optimisations, R2's fixes).
+
+### K. Keep the loop
+
+Lo-fi is loop music: the groove comes back bar for bar, and changes land at section boundaries. Round 2's variations made the music less loop-like (section 2). Measure it per track first, then find what costs it, then take variation away where it costs the most.
+
+**K1. Loop-likeness per track** (no sound change).
+- Measure `loop_corr` per track on the engine's own track clock, the way `pump` already is (`xtask/src/audit.rs`), and average it over the tracks, so track changes don't count against it.
+- Keep the old whole-render number next to it, for comparison with RESEARCH2 and the references.
+- Raise the target from ≥ 0.5 to ≥ 0.56 [I]: section 4, and the band in `audit.rs`.
+- Test: a render whose tracks repeat one 4-bar loop unchanged scores ≥ 0.9.
+
+**K2. What costs loop-likeness** (no sound change).
+- For seeds 1–4 and every mood, render with each round-2 variation switched off in turn, and measure K1's per-track loop corr against the same render with everything on:
+  - per-note detune and brightness drift;
+  - 1/f timing drift;
+  - phrase arches and laid-back hooks;
+  - form templates, fills, hook chops;
+  - percussion in B sections;
+  - the counter-melody and doubling;
+  - texture changes per track;
+  - wow and tape age.
+- Where a feature has no switch, add an `ENDLESS_LOFI_*` environment switch, like `ENDLESS_LOFI_PERC`. With every switch unset, renders stay bit-identical.
+- Write a table to `docs/SOUND.md`: the per-track loop corr each feature costs, by mood.
+
+**K3. Variation by subtraction.**
+- From K2's table, cut or shrink the most expensive variations until every mood reaches K1's target on seeds 1–4.
+- Within a section, the loop repeats bar for bar: the same notes, the same voicings, the same velocities ±0.03.
+- Changes land on 4- or 8-bar boundaries, as a layer out or in, a filter move or a fill.
+- Per-note drift stays only where an A/B shows it's audible.
+- Variety between tracks (key, tempo, instruments) stays as it is.
+- Test: within a section, every repeat of the loop composes the same note events, velocities within ±0.03; and the audit's per-track loop corr is in band for every mood on seeds 1–4.
+- **Listen for:** a groove you could nod to for a whole section; nothing that sounds frozen or copy-pasted.
 
 ### Q. DSP quality
 
@@ -191,6 +246,7 @@ These steps change no composition: every seed plays the same notes. They do chan
 - Retire recorded instruments that lose to their synthesized voice. Keep them as `ENDLESS_LOFI_KEYS` options while the files exist, then remove them from the default kit file.
 - On the web, split `keys.lofikit` per mood (or per instrument) and fetch only the current mood's instruments after the music starts, then the others when the mood changes or when idle. The first sound must not wait for any of them.
 - Report the new sizes against section 4.
+- Test: a track that starts before the recordings load, and gets them mid-track, keeps its current instrument until the next track starts. No instrument switches audibly mid-track, and loading never changes what is composed (as for the drums today).
 
 **S2. Better models where they nearly win.** One instrument per PR, each with a blind A/B. Start with the roles E2 lost by the smallest margin:
 - **Rhodes-style e-piano:** a modal tine (three to six modes with seeded inharmonicity) and a tonebar; a hammer-noise burst; a pickup curve with an offset, oversampled 2× so the bark doesn't alias; release thump and damper noise. The per-track draws (tine position, hammer hardness, pickup offset, decay) give every track its own instrument. The goal is to retire the Studio Rhodes LA exception (decision 3).
@@ -231,12 +287,14 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 **D1. Credits everywhere.**
 - An About screen in the shared UI, generated from `CREDITS.md` at build time, reachable in every app.
 - The same text in the Android store listing and the desktop packages' metadata.
-- A test that fails if an asset in the kit files has no credit line.
+- The terminal player (`apps/endless-lofi-desktop`): a `--credits` flag that prints `CREDITS.md`'s table, and one line at start-up naming the CC BY and Sampling+ instruments in use.
+- A test that fails if an asset in the kit files has no credit line, in the About screen or in the terminal player.
 
 **D2. Seeds that travel.**
 - "Save this track" is done (#94: links and tapes carry `track=N`). Left: keep it exact once V2 adds session state, and when the session changed mood since the seed began.
 - The cassette label (PLAN2 U7, #85) as a share card: mood, key, tempo, seed, and a small picture from the scene renderer, exported as a PNG.
 - A daily seed: the same music for everyone today, from the date.
+- Favourites: a list of saved seed and track links, stored on the device (localStorage on the web, a file in the app's data folder on desktop and Android), with no account and no server. Each can be opened or removed, and the list exported as a text list of links.
 - None of it needs a server: everything lives in the link.
 
 **D3. Release builds.**
@@ -261,7 +319,10 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 | 1 | R0 benchmark, R4 golden renders | no | | Round 2's DSP has never been measured on a device | R0 desktop bench and per-stage profile (#107); bit-identical fixes, denormals and cached coefficients, 1.3–1.7× faster (#108), `fract` and `floor` without library calls (#109), ring-buffer indices without division (#110), envelopes and tremolo as running products in the FM, Rhodes, pickup and modal voices (#111), `cargo xtask bench --web` in Node (#112), the worklet warmed up before the music (#113: every mood within the web budget from a cold start; an occasional V8 tier-up block is over), samples kept as 16-bit (#114: 124 → 72 MiB on the web, bit-identical); collection pauses told apart in the web bench (#115: worst 27–40% once they are); the other voices' envelopes tried and dropped (no gain); Android measured on a Pixel 9 Pro over adb: 2.9–31× real time by core, no underruns with the screen off (AAudio's normal path, 160 ms buffer); on battery, work with the screen off: 3.7% an hour (target 4%; the app's own share about 0.5%), no underruns. R0 done. R4: golden renders of 15 effects and the vinyl surface on four fixed inputs, compared on x86-64 Linux (the hashes depend on the maths library: R2 decides what may differ between targets), and each effect at zero amount passes its input through (#120). R2 next |
 | 2 | R2 determinism across targets | no | | Share links must work on every platform before they are promoted | Note hashes (`Engine::note_hash`, `tests/determinism.rs`) the same on x86-64, WebAssembly and ARM64 (`cargo xtask determinism`); audio web against native 82–91 dB apart except sleep, where modal voices ended notes at a zero crossing (a bug: cut while still ringing), fixed in #122 by an amplitude test that ignores phase; now 82–91 dB in every mood, and over −60 dB fails. R2 done |
 | 3 | R1 long runs, R3 budgets in CI | no | 1 | Cheap, and they guard everything after | |
-| 4 | E1 first listening panel | no | | Tells which complaints matter most | |
+| 3a | K1 loop-likeness per track | no | | Round 2 made the music less loop-like (section 2); measure it without the track changes first | |
+| 3b | K2 what costs loop-likeness | no | 3a | Says what K3 cuts | |
+| 3c | K3 variation by subtraction | yes | 3b | The panel should hear the loop back | |
+| 4 | E1 first listening panel | no | 3c | Tells which complaints matter most | |
 | 5 | E2 instrument tournament | no | | Decides S1 and S2 | |
 | 6 | S0 sound policy | no | 5 | Written before anything is removed | |
 | 6a | Q4 modulation from the position, Q5 integer phase | yes (subtle) | 1, 2 | Makes R2 and D2 exact; do it before the sound work moves on | |
@@ -273,19 +334,19 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 | 9 | S3 vinyl stylus distortion | yes | 4 | Character, after balance | |
 | 10 | S4 brushes | yes | | The last gap recordings fill | |
 | 10a | V2 session shape (from PLAN2) | yes | | E3 and F2 build on it | |
-| 11 | E3 fatigue check, then retune V1 and V2 | yes | 4, 10a | Uses the panel's marks | |
+| 11 | E3 fatigue check, then retune V1 and V2 | yes | 3c, 4, 10a | Uses the panel's marks | |
 | 12 | F2 sleep that winds down | yes | 10a | Uses V2 | |
 | 13 | F1 focus modulation | yes (opt-in) | 2 | Experimental, off by default | |
 | 14 | S5 Faust experiment | maybe | 8 | Only if S2 stalls | |
 | 15 | Q7 grains and slices | maybe | | Only if they win their A/B | |
 | a | D1 credits everywhere | no | | Needed by any release | |
 | b | D4 privacy statement and its test | no | | | |
-| c | D2 seeds that travel | no | 10a | | save this track done (#94); share card and daily seed left |
+| c | D2 seeds that travel | no | 10a | | save this track done (#94); share card, daily seed and favourites left |
 | d | D3 release builds and phone tests | no | 1, 2, a | Phones decide the CPU work | |
 | e | D5 landing page | no | 4 | Uses the panel's results | |
 | X | X1 release 1.0 | no | all rows of section 4 | | |
 
-Run 1 to 6 first: they decide what the sound work does. If R0 shows a phone can't keep up, performance comes before any new sound. If E1 says the music already passes, skip ahead to D and X, and do S2 and S3 after the release.
+Run 1 to 6 first (3a to 3c included): they decide what the sound work does. If R0 shows a phone can't keep up, performance comes before any new sound. If E1 says the music already passes, skip ahead to D and X, and do S2 and S3 after the release.
 
 In the PR that makes each step real, update this table with its status and PR number, the matching checkbox in [ROADMAP.md](ROADMAP.md) (add a "Round 3" section in step 0), and the documents that describe the changed code (`ARCHITECTURE.md`, `SOUND.md`, `ASSETS.md`, `CREDITS.md`, `REFERENCES.md`, and the code map in `AGENTS.md`).
 
