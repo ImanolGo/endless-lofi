@@ -2,6 +2,7 @@
 
 pub mod android;
 pub mod audit;
+pub mod bench;
 pub mod groove;
 pub mod instruments;
 pub mod kits;

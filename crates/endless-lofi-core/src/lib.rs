@@ -24,6 +24,8 @@ mod groove_table;
 pub mod harmony;
 pub mod melody;
 pub mod mood;
+#[cfg(feature = "profile")]
+pub mod profile;
 pub mod rng;
 pub mod sampler;
 pub mod song;

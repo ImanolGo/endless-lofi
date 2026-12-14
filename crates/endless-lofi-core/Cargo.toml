@@ -11,6 +11,11 @@ rust-version.workspace = true
 # (native, Android, wasm32) with zero friction. Add dependencies with care.
 [dependencies]
 
+[features]
+# Time per stage of the render, with a clock the host lends
+# (`Engine::set_clock`), for `cargo xtask bench`. Changes no output.
+profile = []
+
 # The render_wav example plays the embedded drum kits. (Dev-only, and the
 # assets crate without its `engine` feature doesn't depend on the core.)
 [dev-dependencies]
