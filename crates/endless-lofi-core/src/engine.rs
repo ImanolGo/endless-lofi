@@ -1697,6 +1697,15 @@ impl Engine {
         self.prof.reset();
     }
 
+    /// How many voices are sounding now (at most `MAX_VOICES`; past it the
+    /// oldest is stolen). For `cargo xtask soak`.
+    pub fn voice_count(&self) -> usize {
+        self.voices.len()
+    }
+
+    /// The most voices that may sound at once.
+    pub const MAX_VOICES: usize = MAX_VOICES;
+
     /// A hash of every note started so far: when, on which bus, its pitch,
     /// velocity, gain, pan, delay and length. Two engines with the same
     /// seed and mood that composed the same music have the same hash

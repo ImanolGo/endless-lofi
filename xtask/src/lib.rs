@@ -8,6 +8,7 @@ pub mod groove;
 pub mod instruments;
 pub mod kits;
 pub mod sf2;
+pub mod soak;
 pub mod textures;
 pub mod variety;
 pub mod web;

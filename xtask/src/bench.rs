@@ -206,7 +206,7 @@ pub fn bench(mood: Mood, seeds: &[u64], seconds: f64) -> Bench {
 
 /// This thread's CPU time in seconds, from the scheduler's own count
 /// (Linux); `None` elsewhere.
-fn thread_cpu() -> Option<f64> {
+pub(crate) fn thread_cpu() -> Option<f64> {
     let s = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
     let ns: u64 = s.split_whitespace().next()?.parse().ok()?;
     Some(ns as f64 * 1e-9)
