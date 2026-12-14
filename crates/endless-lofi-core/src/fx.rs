@@ -21,6 +21,22 @@ pub(crate) fn flush(x: f32) -> f32 {
     }
 }
 
+/// `i % n`, the same for every input, without the division a remainder
+/// by a length known only at run time costs (25 to 40 cycles): a ring
+/// buffer's index is below `n`, or below `2n` once an offset is added, so
+/// at most a subtraction is needed; anything else takes the remainder
+/// (docs/PLAN3.md R0).
+#[inline]
+pub(crate) fn wrap_index(i: usize, n: usize) -> usize {
+    if i < n {
+        i
+    } else if i - n < n {
+        i - n
+    } else {
+        i % n
+    }
+}
+
 /// `x.fract()`, bit for bit, without the library call that `fract`
 /// (like `floor`, `round` and `trunc`) is on baseline x86-64, where it
 /// was most of the cost of advancing an oscillator (docs/PLAN3.md R0). A
@@ -196,7 +212,7 @@ impl Delay {
     pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
         let y = self.buf[self.i];
         self.buf[self.i] = x;
-        self.i = (self.i + 1) % self.buf.len();
+        self.i = wrap_index(self.i + 1, self.buf.len());
         y
     }
 }
@@ -449,9 +465,9 @@ impl Limiter {
             self.gain + self.release * (smooth - self.gain)
         };
         // The oldest sample in the window, `n - 1` samples ago.
-        let out = self.delay[(self.i + 1) % n];
+        let out = self.delay[wrap_index(self.i + 1, n)];
         self.delay[self.i] = x;
-        self.i = (self.i + 1) % n;
+        self.i = wrap_index(self.i + 1, n);
         [out[0] * self.gain, out[1] * self.gain]
     }
 }
@@ -571,9 +587,9 @@ impl WowFlutter {
         let pos = self.w as f32 - d + n as f32;
         let i = floor(pos) as usize;
         let frac = pos - floor(pos);
-        let a = self.buf[i % n];
-        let b = self.buf[(i + 1) % n];
-        self.w = (self.w + 1) % n;
+        let a = self.buf[wrap_index(i, n)];
+        let b = self.buf[wrap_index(i + 1, n)];
+        self.w = wrap_index(self.w + 1, n);
         [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
     }
 }
@@ -620,8 +636,8 @@ impl Chorus {
         let pos = self.w as f32 - delay + n as f32;
         let i = floor(pos) as usize;
         let frac = pos - floor(pos);
-        let a = self.buf[i % n];
-        let b = self.buf[(i + 1) % n];
+        let a = self.buf[wrap_index(i, n)];
+        let b = self.buf[wrap_index(i + 1, n)];
         a + (b - a) * frac
     }
 
@@ -629,7 +645,7 @@ impl Chorus {
         let n = self.buf.len();
         self.buf[self.w] = 0.5 * (x[0] + x[1]);
         if self.mix <= 0.0 {
-            self.w = (self.w + 1) % n;
+            self.w = wrap_index(self.w + 1, n);
             return x;
         }
         self.phase = fract(self.phase + self.rate_hz / sr);
@@ -650,7 +666,7 @@ impl Chorus {
             self.hp[ch] = flush(self.hp[ch] + a_hp * (self.lp[ch] - self.hp[ch]));
             out[ch] += self.mix * (self.lp[ch] - self.hp[ch]);
         }
-        self.w = (self.w + 1) % n;
+        self.w = wrap_index(self.w + 1, n);
         out
     }
 }
@@ -997,7 +1013,7 @@ impl TapeStop {
     pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
         let n = self.buf.len();
         self.buf[self.w] = x;
-        self.w = (self.w + 1) % n;
+        self.w = wrap_index(self.w + 1, n);
         // Fade back in after a reset (5 ms).
         let k = self.gain_k.one(sr, |sr| 1.0 - (-1.0 / (0.005 * sr)).exp());
         self.gain += (1.0 - self.gain) * k;
@@ -1012,8 +1028,8 @@ impl TapeStop {
         let pos = (self.w + n - 1) as f32 - self.lag;
         let i = floor(pos) as usize;
         let frac = pos - floor(pos);
-        let a = self.buf[i % n];
-        let b = self.buf[(i + 1) % n];
+        let a = self.buf[wrap_index(i, n)];
+        let b = self.buf[wrap_index(i + 1, n)];
         let hz = 200.0 + 12_000.0 * self.speed * self.speed;
         let k = 1.0 - (-TAU * hz / sr).exp();
         let g = self.speed.sqrt();
@@ -1043,12 +1059,12 @@ impl Line {
 
     fn push(&mut self, x: f32) {
         self.buf[self.w] = flush(x);
-        self.w = (self.w + 1) % self.buf.len();
+        self.w = wrap_index(self.w + 1, self.buf.len());
     }
 
     fn read(&self, age: usize) -> f32 {
         let n = self.buf.len();
-        self.buf[(self.w + n - age.clamp(1, n - 1)) % n]
+        self.buf[wrap_index(self.w + n - age.clamp(1, n - 1), n)]
     }
 
     /// Read `age` samples back, linearly interpolated.
@@ -1487,8 +1503,8 @@ impl Freeze {
         }
         let len = self.buf.len();
         let l = self.buf[self.pos];
-        let r = self.buf[(self.pos + len / 2) % len];
-        self.pos = (self.pos + 1) % len;
+        let r = self.buf[wrap_index(self.pos + len / 2, len)];
+        self.pos = wrap_index(self.pos + 1, len);
         [l * self.gain, r * self.gain]
     }
 }
@@ -2225,6 +2241,17 @@ impl Ambience {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `wrap_index` is `%` for any index and length.
+    #[test]
+    fn wrap_index_is_the_remainder() {
+        for n in 1..40 {
+            for i in 0..200 {
+                assert_eq!(wrap_index(i, n), i % n, "{i} % {n}");
+            }
+            assert_eq!(wrap_index(usize::MAX, n), usize::MAX % n);
+        }
+    }
 
     /// `fract` and `floor` give the bits the library would, for any input.
     #[test]
