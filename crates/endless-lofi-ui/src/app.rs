@@ -842,7 +842,7 @@ pub fn App(host: HostRef) -> Element {
                         "Keys: Space play/pause · N next · 1–5 moods · R rain · H hiss · T room · S scene · C clock · F full screen · Z zen"
                     }
                     p { class: "credits dim",
-                        "Drums: Karoryfer Samples, Versilian Studios (CC0). Wurlitzer: Greg Sullivan, SFZ by kinwie (CC BY 3.0). Rhodes: Studio Rhodes LA by Chen Junhao (CC Sampling+ 1.0). Upright piano: VCSL, Simon Dalzell (CC0). Upright bass: Karoryfer Samples (CC0). Vibraphone: VCSL (CC0). Nylon guitar: FreePats (CC0). Jazz guitar: FreePats (CC0). Tenor sax: VCSL (CC0). "
+                        "Drums: Karoryfer Samples, Versilian Studios (CC0). Wurlitzer: Greg Sullivan, SFZ by kinwie (CC BY 3.0). Upright piano: VCSL, Simon Dalzell (CC0). Upright bass: Karoryfer Samples (CC0). Vibraphone: VCSL (CC0). Nylon guitar: FreePats (CC0). Jazz guitar: FreePats (CC0). Tenor sax: VCSL (CC0). "
                         a {
                             href: "https://github.com/ImanolGo/endless-lofi/blob/main/CREDITS.md",
                             target: "_blank",

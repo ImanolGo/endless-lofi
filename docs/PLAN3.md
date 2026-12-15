@@ -38,7 +38,7 @@ Round 1 made the music correct. Round 2 made it sound played, recorded and diffe
 1. **Not good enough next to free human lo-fi.** If it sounds like MIDI, people go back to YouTube.
 2. **Sample creep:** more download, more load time on the web, more memory on phones, more licence bookkeeping, and timbres that cannot drift per track.
 3. **Too much change.** Constant changes of key, tempo, instruments and drummer can feel restless for focus and sleep. Too little change and too much both tire listeners.
-4. **Attribution in every build.** CC BY needs credit in every app, and the Studio Rhodes LA's CC Sampling+ licence is not a free licence for app stores that check (F-Droid marks non-free assets).
+4. **Attribution in every build.** CC BY needs credit in every app, and the Studio Rhodes LA's CC Sampling+ licence was not a free licence for app stores that check (F-Droid marks non-free assets); it was dropped on 15 December 2026.
 5. **Scope.** Three platforms plus synthesis research is a lot for one owner.
 
 **Two of the review's recommendations are out of date** [S, M]. Its first two, "raise the drum bus by 10–20 dB" and "make it more loop-like", came from early round-1 numbers.
@@ -228,7 +228,7 @@ These steps change no composition: every seed plays the same notes. They do chan
 - Write the results to `docs/PANEL.md`: per mood, the numbers against section 4 and the three most common complaints. Every later sound step names the complaint it addresses.
 - Run it once now, and again before the release (X1).
 
-**E2. Instrument tournament.** For every role that has both a recording and a synthesized voice (e-piano: Wurlitzer, Rhodes LA, piano, pickup e-piano, FM; vibraphone: VCSL, modal, FM; nylon guitar: FreePats, plucked string; jazz guitar: FSBS, muted pluck; upright bass: Meatbass, plucked model; electric bass: Swagbass, plucked model with pickup; lead: tenor sax, flute):
+**E2. Instrument tournament.** For every role that has both a recording and a synthesized voice (e-piano: Wurlitzer, piano, pickup e-piano, FM; vibraphone: VCSL, modal, FM; nylon guitar: FreePats, plucked string; jazz guitar: FSBS, muted pluck; upright bass: Meatbass, plucked model; electric bass: Swagbass, plucked model with pickup; lead: tenor sax, flute):
 - Render 30 s excerpts through the full chain, same seed, levels matched. Have the owner and three panel members choose blind, in random order.
 - Record the winner and the margin per role and mood in `docs/SOUND.md`.
 - Result: a table that decides S1.
@@ -287,7 +287,7 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 **D1. Credits everywhere.**
 - An About screen in the shared UI, generated from `CREDITS.md` at build time, reachable in every app.
 - The same text in the Android store listing and the desktop packages' metadata.
-- The terminal player (`apps/endless-lofi-desktop`): a `--credits` flag that prints `CREDITS.md`'s table, and one line at start-up naming the CC BY and Sampling+ instruments in use.
+- The terminal player (`apps/endless-lofi-desktop`): a `--credits` flag that prints `CREDITS.md`'s table, and one line at start-up naming the CC BY instruments in use.
 - A test that fails if an asset in the kit files has no credit line, in the About screen or in the terminal player.
 
 **D2. Seeds that travel.**
@@ -318,7 +318,7 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 | 0 | Update `docs/AGENT_PROMPT.md` for round 3 | no | | Hands over this plan | done (this PR, with the ROADMAP's Round 3 section) |
 | 1 | R0 benchmark, R4 golden renders | no | | Round 2's DSP has never been measured on a device | R0 desktop bench and per-stage profile (#107); bit-identical fixes, denormals and cached coefficients, 1.3–1.7× faster (#108), `fract` and `floor` without library calls (#109), ring-buffer indices without division (#110), envelopes and tremolo as running products in the FM, Rhodes, pickup and modal voices (#111), `cargo xtask bench --web` in Node (#112), the worklet warmed up before the music (#113: every mood within the web budget from a cold start; an occasional V8 tier-up block is over), samples kept as 16-bit (#114: 124 → 72 MiB on the web, bit-identical); collection pauses told apart in the web bench (#115: worst 27–40% once they are); the other voices' envelopes tried and dropped (no gain); Android measured on a Pixel 9 Pro over adb: 2.9–31× real time by core, no underruns with the screen off (AAudio's normal path, 160 ms buffer); on battery, work with the screen off: 3.7% an hour (target 4%; the app's own share about 0.5%), no underruns. R0 done. R4: golden renders of 15 effects and the vinyl surface on four fixed inputs, compared on x86-64 Linux (the hashes depend on the maths library: R2 decides what may differ between targets), and each effect at zero amount passes its input through (#120). R2 next |
 | 2 | R2 determinism across targets | no | | Share links must work on every platform before they are promoted | Note hashes (`Engine::note_hash`, `tests/determinism.rs`) the same on x86-64, WebAssembly and ARM64 (`cargo xtask determinism`); audio web against native 82–91 dB apart except sleep, where modal voices ended notes at a zero crossing (a bug: cut while still ringing), fixed in #122 by an amplitude test that ignores phase; now 82–91 dB in every mood, and over −60 dB fails. R2 done |
-| 3 | R1 long runs, R3 budgets in CI | no | 1 | Cheap, and they guard everything after | `cargo xtask soak`: 8 hours of every mood: finite, peaks ≤ −1.5 dBFS, windows within 3 LU, drift ≤ 0.07 LU an hour, the heap flat; work reaches 96 voices in a dense track (pad tails, modal and sampled keys), fine while no stolen voice is above −60 dBFS. No slowdown: the last hour renders within 0.92–1.05× of the first (against a reference render, the owner's rule: only a slowdown that grows counts). `cargo xtask budgets`: first sound 2.26 MB, a listener 12.0 MB (10.6 without the Rhodes, #129; budget 11), the desktop window 25.7 MB stripped (24.0 without it), all crates free |
+| 3 | R1 long runs, R3 budgets in CI | no | 1 | Cheap, and they guard everything after | `cargo xtask soak`: 8 hours of every mood: finite, peaks ≤ −1.5 dBFS, windows within 3 LU, drift ≤ 0.07 LU an hour, the heap flat; work reaches 96 voices in a dense track (pad tails, modal and sampled keys), fine while no stolen voice is above −60 dBFS. No slowdown: the last hour renders within 0.92–1.05× of the first (against a reference render, the owner's rule: only a slowdown that grows counts). `cargo xtask budgets`: without the Rhodes (#129), first sound 2.26 MB, a listener 10.58 MB (budget 11), the desktop window 24.0 MB stripped, all crates free; the Android APK 26.8 MB (debug) is still over |
 | 3a | K1 loop-likeness per track | no | | Round 2 made the music less loop-like (section 2); measure it without the track changes first | |
 | 3b | K2 what costs loop-likeness | no | 3a | Says what K3 cuts | |
 | 3c | K3 variation by subtraction | yes | 3b | The panel should hear the loop back | |
@@ -356,7 +356,7 @@ Assumed below unless you say otherwise:
 
 1. **The goal of this round is a 1.0 release,** not more features. Anything that doesn't serve section 4 waits for round 4.
 2. **Recordings that lose their tournament are retired** from the default build. They stay downloadable through `cargo xtask assets` for anyone who wants them.
-3. **The Studio Rhodes LA (CC Sampling+) moves out of the default build** once a synthesized or CC0/CC BY e-piano wins its A/B or comes within a clear margin. Until then it stays, and the F-Droid release waits or ships without it. F-Droid flags non-free assets; Sampling+ is not a free licence.
+3. **The Studio Rhodes LA (CC Sampling+) is out of the default build** (the owner's decision, 15 December 2026): Sampling+ is not a free licence, F-Droid flags non-free assets, and it was the web download's largest instrument. A Rhodes comes back only as a synthesized voice (S-steps) or a CC0/CC BY recording that wins its A/B.
 4. **The project stays non-commercial** (docs/ASSETS.md). If that ever changes, remove the NC and Sampling+ assets first.
 5. **The panel's clips are rendered files,** stored outside the repository, and the panel collects no personal data beyond the answers.
 6. **F1 ships off by default and labelled experimental,** with no health claims anywhere.
