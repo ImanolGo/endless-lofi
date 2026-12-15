@@ -47,7 +47,9 @@ pub const FORMS: [FormKind; 7] = [
     },
     FormKind {
         name: "two breakdowns",
-        moods: FOCUS | WORK | ENERGIZE,
+        // Not work or energize: at their tempos its eight sections change
+        // every 10 to 20 s, too often for the loop to come round (K3).
+        moods: FOCUS,
     },
     FormKind {
         name: "build",
@@ -221,7 +223,9 @@ impl Song {
         let form = only.unwrap_or(form);
         // Intro: the keys alone, or the hook alone, over the noise bed.
         let intro = if rng.chance(0.4) { L } else { K };
-        let mut with_b = rng.chance(0.3);
+        // Not in work or energize: the classic form with a B section changes
+        // too often for them (K3). Drawn either way.
+        let mut with_b = rng.chance(0.3) && bit & (WORK | ENERGIZE) == 0;
         // Breakdown: keys with the hook (an octave away), or with the
         // counter's answers, over the pad.
         let brk_hook = rng.chance(0.5);
