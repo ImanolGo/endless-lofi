@@ -6,7 +6,7 @@
 
 **Now: round 3, from captivating to released** ([PLAN3.md](PLAN3.md)). The goal is a 1.0 that people other than the owner install, leave on for hours and share. Every sound PR still waits for the owner to listen (AGENTS.md, Workflow).
 
-**In progress: Q6, the parallel drum crush** (15 December 2026; a sound PR, waiting for the owner to listen). After the drums' parallel crush (an 8:1 compressor, 10 dB off the hits, blended under the dry drums in focus, work and relax), `fx::Restore` follows the dry drums' envelope and the crushed signal's (1 ms in, 20 ms out) and turns the crushed one by half their difference in dB, so it keeps about half the hits' level changes: the crush still thickens the tails, and flattens the groove less. No drive, no clip. Test `restore_gives_back_part_of_the_groove`. Audit: the envelope's p95/p50 up 0.1–0.3 dB in the three moods, the lows up 0.2 dB, the rest within 0.1; energize and sleep (no crush) unchanged. **Next:** the glue's check against Giannoulis, Massberg and Reiss (2012).
+**Q6's parallel drum crush is done** (15 December 2026; #150, listened to and merged). After the drums' parallel crush (an 8:1 compressor, 10 dB off the hits, blended under the dry drums in focus, work and relax), `fx::Restore` follows the dry drums' envelope and the crushed signal's (1 ms in, 20 ms out) and turns the crushed one by half their difference in dB, so it keeps about half the hits' level changes: the crush still thickens the tails, and flattens the groove less. No drive, no clip. Test `restore_gives_back_part_of_the_groove`. Audit: the envelope's p95/p50 up 0.1–0.3 dB in the three moods, the lows up 0.2 dB, the rest within 0.1; energize and sleep (no crush) unchanged. **Next:** the glue's check against Giannoulis, Massberg and Reiss (2012).
 
 **Q6's echo is done** (15 December 2026; #148, listened to and merged). `TapeEcho` now: a slow wobble (0.3–1 Hz, 0.4–1.2 ms, rolled per track from its own stream) moves the delay time and the feedback band together; a new time glides with a 0.3 s time constant, so the repeats on the tape bend in pitch when the tempo changes between tracks; it reads its line on the Hermite curve (Q3); `hold` freezes the loop (no input, unity, no filter), used on a quarter of tracks for the breakdown's first bar after the first throw, then let go to fade. The feedback band's filters are `Svf`s (Q2), since they move. Tests `the_echo_holds_and_lets_go`, `the_echo_bends_to_a_new_time`. Audit within 0.1 dB; benchmark within its noise. **Next:** the parallel drum crush, then the glue's check, one PR each.
 
@@ -61,7 +61,7 @@ Loop-likeness regressed in round 2: 16 of 20 renders are below target ([PLAN3.md
 - [x] Q3 cubic reads from modulated delays: wow, chorus and azimuth read with a 4-point Hermite (#146)
 - [x] Q4 modulation from the position: the bus LFOs and the wow's drift from the sample position in the track, the azimuth's read fixed (#140)
 - [x] Q5 integer phase: the voices' long-running oscillators on whole-number phase steps, one polynomial sine for every per-sample sine (`sine.rs`, #141)
-- [ ] Q6 echo, crush and glue details (in progress: the echo's wobble, repitch and hold done, #148; the crush's restore waiting to be listened to; the glue next)
+- [ ] Q6 echo, crush and glue details (in progress: the echo's wobble, repitch and hold done, #148; the crush's restore done, #150; the glue next)
 - [ ] Q7 grains and slices (optional, only if they win their A/B)
 
 **Sound policy and synthesis:**
