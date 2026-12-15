@@ -59,16 +59,11 @@ pub(crate) fn flush(x: f32) -> f32 {
     }
 }
 
-/// `i % n`, the same for every input, without the division a remainder
-/// by a length known only at run time costs (25 to 40 cycles): a ring
-/// buffer's index is below `n`, or below `2n` once an offset is added, so
-/// at most a subtraction is needed; anything else takes the remainder
-/// (docs/PLAN3.md R0).
-#[inline]
 /// A read `d` samples (0 ≤ d < n − 1) behind the newest sample, at `w`,
 /// of a ring of `n`: the newer and the older index and the older one's
 /// weight. Split into whole samples and a fraction first, so the weight
 /// depends on the delay alone and not on where `w` is (Q4).
+#[cfg(test)]
 fn behind(w: usize, n: usize, d: f32) -> (usize, usize, f32) {
     let whole = floor(d);
     let newer = wrap_index(w + n - whole as usize, n);
@@ -156,6 +151,46 @@ impl Oversample {
     }
 }
 
+/// Four points around a read `d` samples behind the newest (at `w`) in a
+/// ring of `n` (d < n − 2), for a cubic read (Q3): the one after the
+/// newer of the two around `d` (the newer itself when `d` < 1, there being
+/// none), the newer, the older and the one before it; and how far from
+/// the newer towards the older.
+#[inline]
+fn behind4(w: usize, n: usize, d: f32) -> ([usize; 4], f32) {
+    let whole = floor(d);
+    let back = whole as usize;
+    let newer = wrap_index(w + n - back, n);
+    let after = if back == 0 {
+        newer
+    } else {
+        wrap_index(newer + 1, n)
+    };
+    let older = wrap_index(newer + n - 1, n);
+    (
+        [after, newer, older, wrap_index(older + n - 1, n)],
+        d - whole,
+    )
+}
+
+/// The 4-point, third-order Hermite (Catmull-Rom) curve through `p` at
+/// `t` (0..1) between `p[1]` and `p[2]`: flat to much higher frequencies
+/// than a straight line, which dulls a delay's highs by an amount that
+/// moves with the fraction.
+#[inline]
+fn hermite(p: [f32; 4], t: f32) -> f32 {
+    let c1 = 0.5 * (p[2] - p[0]);
+    let c2 = p[0] - 2.5 * p[1] + 2.0 * p[2] - 0.5 * p[3];
+    let c3 = 0.5 * (p[3] - p[0]) + 1.5 * (p[1] - p[2]);
+    ((c3 * t + c2) * t + c1) * t + p[1]
+}
+
+/// `i % n`, the same for every input, without the division a remainder
+/// by a length known only at run time costs (25 to 40 cycles): a ring
+/// buffer's index is below `n`, or below `2n` once an offset is added, so
+/// at most a subtraction is needed; anything else takes the remainder
+/// (docs/PLAN3.md R0).
+#[inline]
 pub(crate) fn wrap_index(i: usize, n: usize) -> usize {
     if i < n {
         i
@@ -826,6 +861,9 @@ pub struct WowFlutter {
     /// and the position (Q4).
     pub drift_seed: u64,
     pub drift_depth_ms: f32,
+    /// The straight-line read it had before Q3, for the test to compare.
+    #[cfg(test)]
+    linear: bool,
 }
 
 impl WowFlutter {
@@ -843,6 +881,8 @@ impl WowFlutter {
             flutter_depth_ms: 0.08,
             drift_seed: 0x000D_21F7,
             drift_depth_ms: 0.0,
+            #[cfg(test)]
+            linear: false,
         }
     }
 
@@ -869,10 +909,20 @@ impl WowFlutter {
             + drift
             + self.flutter_depth_ms * sin_turns(flutter);
         let d = delay_ms * 0.001 * sr;
-        let (i, j, frac) = behind(self.w, n, d);
-        let (a, b) = (self.buf[i], self.buf[j]);
+        #[cfg(test)]
+        if self.linear {
+            let (i, j, frac) = behind(self.w, n, d);
+            let (a, b) = (self.buf[i], self.buf[j]);
+            self.w = wrap_index(self.w + 1, n);
+            return [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac];
+        }
+        // A cubic read (Q3): the pitch bends without the highs dulling
+        // and brightening as the fraction moves.
+        let (k, t) = behind4(self.w, n, d);
+        let b = &self.buf;
+        let out = [0, 1].map(|ch| hermite(k.map(|i| b[i][ch]), t));
         self.w = wrap_index(self.w + 1, n);
-        [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
+        out
     }
 }
 
@@ -911,10 +961,10 @@ impl Chorus {
         }
     }
 
+    /// A cubic read (Q3).
     fn read(&self, delay: f32) -> f32 {
-        let (i, j, frac) = behind(self.w, self.buf.len(), delay);
-        let (a, b) = (self.buf[i], self.buf[j]);
-        a + (b - a) * frac
+        let (k, t) = behind4(self.w, self.buf.len(), delay);
+        hermite(k.map(|i| self.buf[i]), t)
     }
 
     /// The chorus on `x`, `pos` samples into the track.
@@ -991,7 +1041,7 @@ impl Default for AutoPan {
 /// left, the gap drifting slowly, as when a tape head's alignment wanders.
 /// Felt as width in the highs, inaudible as delay.
 pub struct Azimuth {
-    buf: [f32; 8],
+    buf: [f32; 16],
     w: usize,
     pub rate_hz: f32,
     /// Largest gap (µs).
@@ -1001,7 +1051,7 @@ pub struct Azimuth {
 impl Azimuth {
     pub fn new() -> Self {
         Self {
-            buf: [0.0; 8],
+            buf: [0.0; 16],
             w: 0,
             rate_hz: 0.07,
             max_us: 0.0,
@@ -1017,12 +1067,11 @@ impl Azimuth {
         let phase = phase_at(self.rate_hz, sr, pos);
         let gap = self.max_us * 1e-6 * sr * 0.5 * (1.0 - cos_turns(phase));
         let gap = gap.min(6.0);
-        // (It used to weigh the two the wrong way round, a sample or two
-        // late between whole samples.)
-        let (i, j, frac) = behind(self.w, 8, gap);
-        let (a, b) = (self.buf[i], self.buf[j]);
-        self.w = (self.w + 1) % 8;
-        [x[0], a + (b - a) * frac]
+        // A cubic read (Q3), from a ring long enough for its four points.
+        let (k, t) = behind4(self.w, 16, gap);
+        let y = hermite(k.map(|i| self.buf[i]), t);
+        self.w = (self.w + 1) % 16;
+        [x[0], y]
     }
 }
 
@@ -3198,6 +3247,55 @@ mod tests {
         d.drive = 1.5;
         let mut plain = Multimode::new(sr, 1_000.0, 0.707, Pass::Low, 2);
         assert!((level(&mut d, 200.0) - level(&mut plain, 200.0)).abs() < 0.05);
+    }
+
+    /// Q3: a 6 kHz sine through the wow at its deepest (the oldest tape:
+    /// 2 ms of wow, 1.2 of drift, 0.1 of flutter). A straight-line read
+    /// dulls it by an amount that moves with the fraction, so its level
+    /// wobbles; the cubic read's wobbles much less. Both are printed with
+    /// `--nocapture` (docs/SOUND.md records them).
+    #[test]
+    fn the_cubic_read_keeps_the_level() {
+        let sr = 48_000.0;
+        let swing = |linear: bool| -> (f32, f32) {
+            let mut w = WowFlutter::new(sr);
+            w.linear = linear;
+            w.wow_depth_ms = 2.0;
+            w.drift_depth_ms = 1.2;
+            w.flutter_depth_ms = 0.1;
+            w.wow_hz = 0.5;
+            w.flutter_hz = 7.3;
+            let n = 10 * 48_000;
+            let y: Vec<f32> = (0..n as u64)
+                .map(|i| {
+                    let x = (std::f64::consts::TAU * 6_000.0 * i as f64 / 48_000.0).sin() as f32;
+                    w.process(sr, i, [x, x])[0]
+                })
+                .collect();
+            // 4 ms windows (24 cycles), after the line has filled.
+            let levels: Vec<f32> = y[4_800..]
+                .chunks_exact(192)
+                .map(|c| 10.0 * (c.iter().map(|v| v * v).sum::<f32>() / 192.0 * 2.0).log10())
+                .collect();
+            let lo = levels.iter().cloned().fold(f32::MAX, f32::min);
+            let hi = levels.iter().cloned().fold(f32::MIN, f32::max);
+            (lo, hi)
+        };
+        let (l0, l1) = swing(true);
+        let (c0, c1) = swing(false);
+        println!(
+            "6 kHz through the deepest wow: linear {l0:.2} to {l1:.2} dB (swing {:.2}), cubic {c0:.2} to {c1:.2} dB (swing {:.2})",
+            l1 - l0,
+            c1 - c0
+        );
+        assert!(
+            c1 - c0 < 0.5 * (l1 - l0),
+            "cubic swings {:.2} dB, linear {:.2}",
+            c1 - c0,
+            l1 - l0
+        );
+        // And the cubic read keeps the level: within 0.1 dB of the input.
+        assert!(c0 > -0.1 && c1 < 0.1, "{c0} {c1}");
     }
 
     #[test]

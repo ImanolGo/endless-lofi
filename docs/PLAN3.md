@@ -327,7 +327,7 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 | 6 | S0 sound policy | no | 5 | Written before anything is removed | |
 | 6a | Q4 modulation from the position, Q5 integer phase | yes (subtle) | 1, 2 | Makes R2 and D2 exact; do it before the sound work moves on | done: the bus LFOs and the wow's drift from the position, integer phase (`fx::phase_at`, `fx::drift_at`); the azimuth's read fixed (#140); the voices' oscillators on integer phases and one polynomial sine for every per-sample sine (`sine.rs`, #141) |
 | 6b | Q1 oversampling | yes | 1 | The cleanest gain for every distortion; R0 says what it costs | done, no sound change: `fx::Oversample` (−37 dB of aliases on a driven sine), but no curve aliases measurably on the music, and 2× everywhere cost 20–27% of the real-time factor: every stage at 1× (SOUND.md) |
-| 6c | Q2 moving filter, Q3 cubic reads | yes | | Small, one PR each | Q2 done (#144): `fx::Svf` and `Multimode`; the master and noise-bed low-passes on it (76–82 dB from before, audit unchanged); Q3 next |
+| 6c | Q2 moving filter, Q3 cubic reads | yes | | Small, one PR each | Q2 done (#144): `fx::Svf` and `Multimode`; the master and noise-bed low-passes on it (76–82 dB from before, audit unchanged); Q3 in progress: Hermite reads in wow, chorus and azimuth (a 6 kHz sine's level swing 0.65 → 0.08 dB) |
 | 6d | Q6 echo, crush and glue | yes | 6c | Detail after the basics | |
 | 7 | S1 prune, load per mood | yes | 5, 6 | Smaller download, less memory | |
 | 8 | S2 models, one per PR | yes | 5 | Start with the closest loss; the Rhodes first if it's close | |

@@ -152,6 +152,10 @@ What does alias: the pickup's "tink" partial is a sine at 13 times the note, abo
 
 The master low-pass (the intro's opening, the outro's closing, the filtered bridge, the inner groove's slow fall) and the noise bed's are state-variable filters (`fx::Svf`, `MovingLowpass`; Simper, 2013), not direct-form biquads: standing still they are the same filter, within 0.1 dB, but a biquad's state means nothing once its coefficients change, and moved fast and resonant it overshoots (Q 8 swept from 200 Hz to 8 kHz in 2 ms: about 11 dB over its static level, where the SVF stays under it). At the master's settings (Q 0.8, cutoff smoothed over 0.3 s) the two sound the same. `fx::Multimode` (12 or 24 dB/octave, low-, band- or high-pass, a drive in front) is there for what moves fast. Filters set once a track stay biquads.
 
+## Reads from delays that move (Q3)
+
+`WowFlutter`, `Chorus` and `Azimuth` read their delay lines between samples with a 4-point Hermite (Catmull-Rom) curve. A straight line between two samples is a low-pass whose depth moves with the fraction: through the deepest wow (2 ms of wow, 1.2 of drift, 0.1 of flutter) a 6 kHz sine's level swung 0.65 dB (−0.69 to −0.04); with the cubic read it swings 0.08 dB (`the_cubic_read_keeps_the_level`). So the wow bends the pitch of a long note without also darkening and brightening it. Fixed delays (the echo, the reverbs' taps) keep whole-sample reads.
+
 ## Mixing and loudness
 
 - Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).
