@@ -120,7 +120,7 @@ fn soak(hours: f64, seed: u64, check: bool) {
         );
         for w in &run.windows {
             println!(
-                "  {}  {:6.1}  {:6.1}  {:3}  {}  {}  {}{}{}",
+                "  {}  {:6.1}  {:6.1}  {:3}  {}  {}  {}{}{}{}",
                 clock(w.start_s),
                 w.lufs,
                 20.0 * w.peak.max(1e-9).log10(),
@@ -129,6 +129,15 @@ fn soak(hours: f64, seed: u64, check: bool) {
                 w.heap_mb.map_or("-".to_string(), |m| format!("{m:6.1}")),
                 w.rss_mb.map_or("-".to_string(), |m| format!("{m:6.1}")),
                 if w.non_finite > 0 { "  NOT FINITE" } else { "" },
+                if w.stolen > 0 {
+                    format!(
+                        "  ({} stolen at the limit, the loudest {:.0} dBFS)",
+                        w.stolen,
+                        20.0 * w.loudest_stolen.max(1e-9).log10()
+                    )
+                } else {
+                    String::new()
+                },
                 if w.len_s < xtask::soak::MIN_LOUDNESS_S {
                     format!("  ({} s: loudness not held to the target)", w.len_s)
                 } else {
@@ -145,7 +154,7 @@ fn soak(hours: f64, seed: u64, check: bool) {
         problems.extend(run.problems());
     }
     if problems.is_empty() {
-        println!("\nno problems: every sample finite and under full scale, every window within {} LU of its target, under the voice limit, and no slowdown (over 2 hours or more, also: loudness drift within {} LU an hour, each mood's heap not growing after the first hour)", xtask::soak::WINDOW_LU, xtask::soak::MAX_DRIFT_LU);
+        println!("\nno problems: every sample finite and under full scale, every window within {} LU of its target, no voice stolen above -60 dBFS, and no slowdown (over 2 hours or more, also: loudness drift within {} LU an hour, each mood's heap not growing after the first hour)", xtask::soak::WINDOW_LU, xtask::soak::MAX_DRIFT_LU);
     } else {
         println!("\nproblems:");
         for p in &problems {

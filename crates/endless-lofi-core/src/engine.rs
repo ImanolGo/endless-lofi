@@ -447,6 +447,14 @@ impl Role {
     const ALL: [Role; ROLES] = [Role::Keys, Role::Lead, Role::Counter, Role::Pad, Role::Bass];
 }
 
+/// Voices stolen at the voice limit (`Engine::take_stolen`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Stolen {
+    pub count: u64,
+    /// The loudest stolen voice's recent peak (linear, full scale 1).
+    pub loudest: f32,
+}
+
 /// Snapshot of what the engine is playing, for UIs.
 #[derive(Clone, Debug)]
 pub struct Status {
@@ -969,6 +977,9 @@ pub struct Engine {
 
     voices: Vec<Voice>,
     voice_seed: u64,
+    /// Voices stolen at the limit so far, and the loudest of them (its
+    /// recent peak), for `cargo xtask soak`.
+    stolen: Stolen,
     /// Sampled drum kits, handed over by `load_samples`.
     bank: SampleBank,
     /// Overrides the mood's `sampled_keys` share (`force_sampled`).
@@ -1184,6 +1195,7 @@ impl Engine {
             resample_force: None,
             groove_force: None,
             voice_seed: seed.wrapping_mul(31),
+            stolen: Stolen::default(),
             duck: Ducker::new(),
             lpf: Lowpass::new(sample_rate, 8000.0),
             dry_delay: [(); 2]
@@ -1705,6 +1717,13 @@ impl Engine {
 
     /// The most voices that may sound at once.
     pub const MAX_VOICES: usize = MAX_VOICES;
+
+    /// The voices stolen at the limit since the last call, and how loud
+    /// the loudest was; then starts counting afresh. For `cargo xtask soak`:
+    /// the oldest voice goes first, usually a tail far below hearing.
+    pub fn take_stolen(&mut self) -> Stolen {
+        std::mem::take(&mut self.stolen)
+    }
 
     /// A hash of every note started so far: when, on which bus, its pitch,
     /// velocity, gain, pan, delay and length. Two engines with the same
@@ -3260,6 +3279,7 @@ impl Engine {
                 Kind::Sample { buf, .. } => v.tick_sample(self.sr, &self.bank.buffers[buf].data),
                 _ => v.tick(self.sr),
             };
+            v.note_level(s);
             #[cfg(feature = "profile")]
             if timing {
                 t = self.prof.voice(v, t);
@@ -3284,6 +3304,9 @@ impl Engine {
         self.frame += 1;
         if self.frame % 256 == 0 {
             self.voices.retain(|v| !v.is_done());
+            for v in &mut self.voices {
+                v.roll_level();
+            }
             if self.freeze_on {
                 self.freeze.work(1);
             }
@@ -3896,6 +3919,9 @@ impl Engine {
     ) {
         if self.voices.len() >= MAX_VOICES {
             // Steal the oldest voice rather than allocate on the audio thread.
+            let level = self.voices[0].level();
+            self.stolen.count += 1;
+            self.stolen.loudest = self.stolen.loudest.max(level);
             self.voices.remove(0);
         }
         self.voice_seed = self.voice_seed.wrapping_add(0x9E37_79B9);
