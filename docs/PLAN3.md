@@ -319,19 +319,19 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 | 1 | R0 benchmark, R4 golden renders | no | | Round 2's DSP has never been measured on a device | R0 desktop bench and per-stage profile (#107); bit-identical fixes, denormals and cached coefficients, 1.3–1.7× faster (#108), `fract` and `floor` without library calls (#109), ring-buffer indices without division (#110), envelopes and tremolo as running products in the FM, Rhodes, pickup and modal voices (#111), `cargo xtask bench --web` in Node (#112), the worklet warmed up before the music (#113: every mood within the web budget from a cold start; an occasional V8 tier-up block is over), samples kept as 16-bit (#114: 124 → 72 MiB on the web, bit-identical); collection pauses told apart in the web bench (#115: worst 27–40% once they are); the other voices' envelopes tried and dropped (no gain); Android measured on a Pixel 9 Pro over adb: 2.9–31× real time by core, no underruns with the screen off (AAudio's normal path, 160 ms buffer); on battery, work with the screen off: 3.7% an hour (target 4%; the app's own share about 0.5%), no underruns. R0 done. R4: golden renders of 15 effects and the vinyl surface on four fixed inputs, compared on x86-64 Linux (the hashes depend on the maths library: R2 decides what may differ between targets), and each effect at zero amount passes its input through (#120). R2 next |
 | 2 | R2 determinism across targets | no | | Share links must work on every platform before they are promoted | Note hashes (`Engine::note_hash`, `tests/determinism.rs`) the same on x86-64, WebAssembly and ARM64 (`cargo xtask determinism`); audio web against native 82–91 dB apart except sleep, where modal voices ended notes at a zero crossing (a bug: cut while still ringing), fixed in #122 by an amplitude test that ignores phase; now 82–91 dB in every mood, and over −60 dB fails. R2 done |
 | 3 | R1 long runs, R3 budgets in CI | no | 1 | Cheap, and they guard everything after | `cargo xtask soak`: 8 hours of every mood: finite, peaks ≤ −1.5 dBFS, windows within 3 LU, drift ≤ 0.07 LU an hour, the heap flat; work reaches 96 voices in a dense track (pad tails, modal and sampled keys), fine while no stolen voice is above −60 dBFS. No slowdown: the last hour renders within 0.92–1.05× of the first (against a reference render, the owner's rule: only a slowdown that grows counts). `cargo xtask budgets`: without the Rhodes (#129), first sound 2.26 MB, a listener 10.58 MB (budget 11), the desktop window 24.0 MB stripped, all crates free; the Android APK 19.9 MB for arm64 (its entries: a debug APK rebuilt in place holds free space); `--check`: every budget met |
-| 3a | K1 loop-likeness per track | no | | Round 2 made the music less loop-like (section 2); measure it without the track changes first | |
+| 3a | K1 loop-likeness per track | no | | Round 2 made the music less loop-like (section 2); measure it without the track changes first || `audit::loop_corr_tracks`, target ≥ 0.56: seeds 1–4 at 600 s read 0.27–0.55 per track, every mood under it (sleep lowest, 0.27–0.34) |
 | 3b | K2 what costs loop-likeness | no | 3a | Says what K3 cuts | |
 | 3c | K3 variation by subtraction | yes | 3b | The panel should hear the loop back | |
-| 4 | E1 first listening panel | no | 3c | Tells which complaints matter most | |
+| 4 | E1 first listening panel | no | 3c, 15 | Tells which complaints matter most | after the composition and sound work (section 7, decision 9) |
 | 5 | E2 instrument tournament | no | | Decides S1 and S2 | |
 | 6 | S0 sound policy | no | 5 | Written before anything is removed | |
 | 6a | Q4 modulation from the position, Q5 integer phase | yes (subtle) | 1, 2 | Makes R2 and D2 exact; do it before the sound work moves on | |
-| 6b | Q1 oversampling | yes | 1, 4 | The cleanest gain for every distortion; R0 says what it costs | |
-| 6c | Q2 moving filter, Q3 cubic reads | yes | 4 | Small, one PR each | |
+| 6b | Q1 oversampling | yes | 1 | The cleanest gain for every distortion; R0 says what it costs | |
+| 6c | Q2 moving filter, Q3 cubic reads | yes | | Small, one PR each | |
 | 6d | Q6 echo, crush and glue | yes | 6c | Detail after the basics | |
 | 7 | S1 prune, load per mood | yes | 5, 6 | Smaller download, less memory | |
 | 8 | S2 models, one per PR | yes | 5 | Start with the closest loss; the Rhodes first if it's close | |
-| 9 | S3 vinyl stylus distortion | yes | 4 | Character, after balance | |
+| 9 | S3 vinyl stylus distortion | yes | | Character, after balance | |
 | 10 | S4 brushes | yes | | The last gap recordings fill | |
 | 10a | V2 session shape (from PLAN2) | yes | | E3 and F2 build on it | |
 | 11 | E3 fatigue check, then retune V1 and V2 | yes | 3c, 4, 10a | Uses the panel's marks | |
@@ -362,6 +362,7 @@ Assumed below unless you say otherwise:
 6. **F1 ships off by default and labelled experimental,** with no health claims anywhere.
 7. **Suhina and other GPL projects are read for ideas only.** No code is copied or translated from them. For FM, the source is Dexed's MSFA (Apache-2.0), credited.
 8. **Version 1 seeds are frozen at release.** After 1.0, a sound change that changes what a seed plays bumps the link version, and old links keep working by naming theirs, if that can be kept cheap. If not, they land on new music, as before.
+9. **The listening panel waits until the composition and the sound are finished** (the owner's decision, 15 December 2026). E1, the panel members' part of E2 and E3, and D5, which uses the panel's results, come after the K, Q, S and V work; the steps below that waited for E1 (Q1, Q2, Q3, S3) go ahead on the audit and the owner's listening, as every sound PR already does.
 
 ## 8. Sources
 
