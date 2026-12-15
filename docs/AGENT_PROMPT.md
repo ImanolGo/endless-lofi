@@ -22,12 +22,12 @@ Read these first, in this order, before touching anything:
    still hold, and its V2 step (the session shape) is now PLAN3's V2.
 
 Start with the next open step in the order-of-work table of PLAN3.md
-section 6 (its Status column): R0 (benchmark) and R4 (golden renders), then
-R2 (determinism across targets), R1 and R3 (long runs, budgets), E1 (the
-first listening panel), E2 (instrument tournament) and S0 (the sound
-policy). These decide what the sound work does: if R0 shows a phone can't
-keep up, performance comes first; if E1 says the music already passes,
-skip ahead to D and X.
+section 6 (its Status column); the top of ROADMAP.md says which steps are
+open and which wait for the owner or the listening panel (E1, E2). R, K and
+Q1 to Q6 are done. What each finished step built and measured, and the
+owner's decisions, are in docs/LOG3.md: read the notes of the steps your
+work touches. Ask the owner which open step comes first when more than one
+is free.
 
 Rules that matter most:
 - One PR per step, on its own branch, Conventional Commit title. Update the
