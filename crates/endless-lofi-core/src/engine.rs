@@ -11,8 +11,8 @@ use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS, PERCUSSION};
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
-    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, Oversample, Place, Plate, Tape, TapeEcho,
-    TapeStop, Texture, Vinyl, Wear, WowFlutter,
+    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, Place, Plate, Tape, TapeEcho, TapeStop, Texture,
+    Vinyl, Wear, WowFlutter,
 };
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
@@ -1058,9 +1058,6 @@ pub struct Engine {
     /// Two high-passes on the side channel: lows are mono.
     side_hp: [Biquad; 2],
     glue: Glue,
-    /// The bus curves at twice the rate (Q1): the bass's drive, the
-    /// drums' one-sided clip and their drive, per channel.
-    bus_os: [[Oversample; 2]; 3],
     crush: Glue,
     glue_rng: Rng,
     /// The hook's development (C1): variants, the plan of passes, reveal
@@ -1321,7 +1318,6 @@ impl Engine {
                 .map(|_| Delay::new((WowFlutter::CENTRE_MS * 0.001 * sample_rate) as usize)),
             side_hp: [Biquad::highpass(sample_rate, MONO_BELOW_HZ, 0.707); 2],
             glue: Glue::new(sample_rate),
-            bus_os: [[Oversample::default(); 2]; 3],
             crush: Glue::new(sample_rate),
             glue_rng: Rng::new(seed ^ GLUE_SEED),
             hook_rng: Rng::new(seed ^ HOOK_SEED),
@@ -3588,10 +3584,7 @@ impl Engine {
         // driven hardest. Both wait for the wow line's delay.
         #[cfg(test)]
         let tap_bass = bass[0] * duck * BASS_GAIN;
-        let os = &mut self.bus_os;
-        let bass = [0, 1].map(|ch| {
-            BASS_MAKEUP * os[0][ch].run(bass[ch] * duck * BASS_GAIN, |x| drive(x, BASS_DRIVE))
-        });
+        let bass = bass.map(|x| BASS_MAKEUP * drive(x * duck * BASS_GAIN, BASS_DRIVE));
         // Overtones of the bass for small speakers.
         let h = self.bass_harm.process(0.5 * (bass[0] + bass[1]));
         let bass = [bass[0] + h, bass[1] + h];
@@ -3600,9 +3593,7 @@ impl Engine {
         let sampled_kit = self.sample_kit().is_some();
         #[cfg(test)]
         let tap_clip = drums[0] * DRUM_TRIM;
-        let os = &mut self.bus_os;
-        let drums =
-            [0, 1].map(|ch| os[1][ch].run(drums[ch] * DRUM_TRIM, |x| one_sided(x, DRUM_CLIP)));
+        let drums = drums.map(|x| one_sided(x * DRUM_TRIM, DRUM_CLIP));
         let drums = if sampled_kit {
             drums
         } else {
@@ -3612,9 +3603,7 @@ impl Engine {
         if let Some(t) = &mut self.curve_taps {
             t.push([tap_bass, tap_clip, drums[0] * DRUM_GAIN]);
         }
-        let os = &mut self.bus_os;
-        let drums = [0, 1]
-            .map(|ch| DRUM_MAKEUP * os[2][ch].run(drums[ch] * DRUM_GAIN, |x| drive(x, DRUM_DRIVE)));
+        let drums = drums.map(|x| DRUM_MAKEUP * drive(x * DRUM_GAIN, DRUM_DRIVE));
         let drums = self.drum_lpf.process(drums);
         // The snare's short room (M5).
         let x = self.room_bp[0].process(snare);
@@ -5707,7 +5696,7 @@ mod tests {
         }
     }
 
-    /// Q1: what oversampling buys each bus curve on real music. Each
+    /// Q1: what oversampling would buy each bus curve on real music. Each
     /// stage's input is recorded during a render, then run through the
     /// curve at 1x, 2x and 8x (the reference); aliases fold into the top
     /// of the band, where this music has little of its own, so the report
@@ -5716,6 +5705,7 @@ mod tests {
     #[test]
     #[ignore]
     fn oversampling_report() {
+        use crate::fx::Oversample;
         let sr = 48_000.0;
         let n = 4_096;
         let fft = crate::fft::Fft::new(n);

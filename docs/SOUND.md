@@ -140,6 +140,14 @@ Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 
 - 4–5 s per note with natural release. Record DI plus a mic if possible.
 - About an afternoon of work. The result is released as CC0 by the project, and the NC jRhodes3 becomes optional.
 
+## Oversampling (Q1): measured, not used
+
+`fx::Oversample` runs a curve at twice the rate: a polyphase IIR half-band each way (eight all-pass coefficients designed as HIIR does, flat to 22 kHz at 48 kHz, about 100 dB down above 26 kHz, about 3.6 samples of delay). On a 5 kHz sine at full scale it lowers the strongest alias by 37 dB on every curve the engine has (`oversampling_cuts_the_aliases`; the bell pickup's from −21.7 to −58.6 dB, tape's from −27.5 to −64.4).
+
+The music is another matter. `oversampling_report` records what each bus curve gets during a minute of every mood and runs it at 1×, 2× and 8×. Aliases fold into the top of the band, where this music has little of its own, and the energy at 16–22 kHz is the same at 1× as at 8× for every curve, within 0.1 dB (sleep's quiet bass 0.8): the tape's input peaks at 1.2–1.5 but its curve's output has nothing above 16 kHz (−86 to −123 dB under the signal), the glue's clip −67 to −82 dB, the bass drive and the drums' clip and drive barely bend (inputs peak at 0.3–0.7). In the voices (a one-off measurement, notes across their range at full velocity, in #143's first commit) the pickup e-pianos and the ladder bass read the same at 1× and 2× too: the pickup's low-pass (4–5 kHz) and the ladder's own filter bury whatever folds. Running all of them at 2× cost 20–27% of the real-time factor (focus 11.6 → 9.0, energize 13.1 → 9.5). So every stage stays at 1×, and the oversampler waits, tested, for a curve that needs it (S3's stylus distortion, Q6's echo).
+
+What does alias: the pickup's "tink" partial is a sine at 13 times the note, above Nyquist from C7 (27 kHz at 48 kHz), and folds down. Oversampling the curve can't help a partial that is born above Nyquist; it wants dropping where it would. The keys rarely play that high.
+
 ## Mixing and loudness
 
 - Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).

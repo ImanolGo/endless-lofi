@@ -136,6 +136,11 @@ impl Down2 {
 /// A curve run at twice the rate (Q1), so the harmonics it adds above the
 /// base rate's Nyquist are filtered out instead of folding back down as
 /// aliases. `f` may keep state (it is called twice a sample, in order).
+///
+/// No stage uses it yet: on the music, none of the engine's curves
+/// aliases measurably at the base rate, and running them all at twice
+/// the rate cost a fifth of the real-time factor (docs/SOUND.md, Q1). It
+/// is here, tested, for a curve that needs it.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Oversample {
     up: Up2,
@@ -448,10 +453,6 @@ pub struct Glue {
     bump: [Biquad; 2],
     bumped: bool,
     clip: f32,
-    /// The clip at twice the rate (Q1): the dry and the wet path go up,
-    /// blend there and come down together, so the blend stays in phase.
-    up: [[Up2; 2]; 2],
-    down: [Down2; 2],
     /// What the clip gets, left channel, and its drive, when a test asks.
     #[cfg(test)]
     pub tap: Option<Vec<[f32; 2]>>,
@@ -477,8 +478,6 @@ impl Glue {
             bump: [Biquad::peaking(sr, 1400.0, 0.8, 0.0); 2],
             bumped: false,
             clip: 0.0,
-            up: [[Up2::default(); 2]; 2],
-            down: [Down2::default(); 2],
             #[cfg(test)]
             tap: None,
         };
@@ -543,12 +542,7 @@ impl Glue {
                 if let (0, Some(t)) = (ch, &mut self.tap) {
                     t.push([y, self.clip]);
                 }
-                let dry = self.up[0][ch].process(x[ch]);
-                let wet = self.up[1][ch].process(y);
-                let (w, c) = (self.wet, self.clip);
-                let mix = |k: usize| dry[k] + w * (drive(wet[k], c) - dry[k]);
-                out[ch] = self.down[ch].process([mix(0), mix(1)]);
-                continue;
+                y = drive(y, self.clip);
             }
             out[ch] = x[ch] + self.wet * (y - x[ch]);
         }
@@ -907,8 +901,6 @@ pub struct Tape {
     pub bias: f32,
     /// The clip's offset at rest, from the drive and the bias.
     offset: Memo1,
-    /// The clip runs at twice the rate (Q1).
-    os: [Oversample; 2],
     /// What the clip gets, left channel, with the drive and the bias,
     /// when a test asks (the engine's `oversampling_report`).
     #[cfg(test)]
@@ -927,7 +919,6 @@ impl Tape {
             drive: 1.0,
             bias: 0.1,
             offset: Memo1::new(),
-            os: [Oversample::default(); 2],
             #[cfg(test)]
             tap: None,
         };
@@ -954,7 +945,7 @@ impl Tape {
             if let (0, Some(t)) = (ch, &mut self.tap) {
                 t.push([y, d, bias]);
             }
-            let y = self.os[ch].run(y, |y| (d * (y + bias)).tanh() / d - offset);
+            let y = (d * (y + bias)).tanh() / d - offset;
             // DC blocker: the bias leaves an offset that moves with level.
             self.dc[ch][0] += self.dc_k * (y - self.dc[ch][0]);
             let y = y - self.dc[ch][0];

@@ -1,7 +1,7 @@
-tape/impulse         2e2fcc3dceced92a  rms  -62.04  peak  -15.47
-tape/sweep           9cc80642ff18d9af  rms  -14.10  peak   -6.00
-tape/noise           6348ab4e06911173  rms  -21.07  peak  -10.87
-tape/drums           8358ded216225ccf  rms  -15.87  peak   -5.51
+tape/impulse         5c9e3f6548c76618  rms  -65.08  peak  -17.88
+tape/sweep           cdee014878dd2367  rms  -14.08  peak   -6.00
+tape/noise           65887d323591461b  rms  -20.74  peak  -11.27
+tape/drums           1f0515ef17e397fb  rms  -15.87  peak   -5.53
 crunch/impulse       0849810b9b818ee2  rms  -55.67  peak   -6.02
 crunch/sweep         98028156bcfa5935  rms  -11.12  peak   -6.02
 crunch/noise         165304fdc978fe07  rms  -17.93  peak  -12.04
@@ -10,10 +10,10 @@ chorus/impulse       7dbb05d64e675a26  rms  -56.30  peak   -6.02
 chorus/sweep         2856bbbdb1f2d6fa  rms   -9.92  peak   -3.07
 chorus/noise         aa77e97c9523b518  rms  -16.65  peak   -9.24
 chorus/drums         4cd79f689bf3d780  rms  -14.77  peak   -2.59
-glue/impulse         23449fd4b5df04b8  rms  -56.73  peak  -10.51
-glue/sweep           2b9d2db67329bc77  rms  -12.48  peak   -7.51
-glue/noise           6ef8b7495047933d  rms  -18.66  peak   -6.33
-glue/drums           e8b67c262e245246  rms  -16.31  peak   -3.57
+glue/impulse         c0cf47cf3c781b5d  rms  -57.07  peak   -6.54
+glue/sweep           fb6ea3661b74d639  rms  -12.48  peak   -7.51
+glue/noise           28d3a7a57fed07be  rms  -18.64  peak  -12.19
+glue/drums           7b57cd50ce155c7b  rms  -16.31  peak   -4.00
 plate/impulse        3ba802fd36c0e601  rms  -57.68  peak  -33.66
 plate/sweep          edebfdcb830a5edf  rms   -9.39  peak    7.14
 plate/noise          fa34085e613bf558  rms  -21.09  peak   -7.63
