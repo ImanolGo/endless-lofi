@@ -928,6 +928,24 @@ enum Mark {
 #[cfg(test)]
 type LoggedHit = (Lane, u32, u32, i64, f32);
 
+/// Round-2 variations `Engine::new_without` can switch off, for measuring
+/// what each costs (PLAN3 K2), by the names `cargo xtask audit` takes.
+pub const VARIATIONS: [&str; 11] = [
+    "detune", "drift", "phrase", "form", "fills", "chops", "perc-b", "counter", "textures", "tape",
+    "tempo",
+];
+const OFF_DETUNE: u16 = 1 << 0;
+const OFF_DRIFT: u16 = 1 << 1;
+const OFF_PHRASE: u16 = 1 << 2;
+const OFF_FORM: u16 = 1 << 3;
+const OFF_FILLS: u16 = 1 << 4;
+const OFF_CHOPS: u16 = 1 << 5;
+const OFF_PERC_B: u16 = 1 << 6;
+const OFF_COUNTER: u16 = 1 << 7;
+const OFF_TEXTURES: u16 = 1 << 8;
+const OFF_TAPE: u16 = 1 << 9;
+const OFF_TEMPO: u16 = 1 << 10;
+
 pub struct Engine {
     sr: f32,
     rng: Rng,
@@ -992,6 +1010,8 @@ pub struct Engine {
     resample_force: Option<u8>,
     /// `Some(false)`: no drummer's template (`force_groove`).
     groove_force: Option<bool>,
+    /// Variations switched off (`new_without`, `OFF_*`): none in the apps.
+    off: u16,
 
     duck: Ducker,
     lpf: Lowpass,
@@ -1106,6 +1126,46 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(sample_rate: f32, seed: u64, mood: Mood) -> Self {
+        Self::with_off(sample_rate, seed, mood, 0)
+    }
+
+    /// `new` with round-2 variations switched off from the first track,
+    /// to measure what each costs (PLAN3 K2): `off` names some of
+    /// `VARIATIONS`. Each still draws its random numbers, so only what
+    /// depends on it moves:
+    ///
+    /// - `detune`: every note in tune and at its patch's brightness;
+    /// - `drift`: the band's 1/f timing and velocity drift;
+    /// - `phrase`: the hook's phrase arches and its laid-back beat notes;
+    /// - `form`: every track on the classic template;
+    /// - `fills`: the drums' and the bass's phrase-end fills;
+    /// - `chops`: the hook's stutter, swell and slices;
+    /// - `perc-b`: percussion that waits for the B sections never plays;
+    /// - `counter`: the counter-melody, and the doubled keys and hook;
+    /// - `textures`: the textures stay at the first track's levels;
+    /// - `tape`: wow, drift and flutter off, the tape new;
+    /// - `tempo`: the tempo's 1/f drift over the track (the outro still
+    ///   slows).
+    ///
+    /// An unknown name is an error.
+    pub fn new_without(
+        sample_rate: f32,
+        seed: u64,
+        mood: Mood,
+        off: &[&str],
+    ) -> Result<Self, String> {
+        let mut bits = 0u16;
+        for name in off {
+            let i = VARIATIONS
+                .iter()
+                .position(|v| v == name)
+                .ok_or_else(|| format!("no variation {name}: {}", VARIATIONS.join(", ")))?;
+            bits |= 1 << i;
+        }
+        Ok(Self::with_off(sample_rate, seed, mood, bits))
+    }
+
+    fn with_off(sample_rate: f32, seed: u64, mood: Mood, off: u16) -> Self {
         let params = mood.params();
         let mut e = Self {
             sr: sample_rate,
@@ -1194,6 +1254,7 @@ impl Engine {
             perc_force: None,
             resample_force: None,
             groove_force: None,
+            off,
             voice_seed: seed.wrapping_mul(31),
             stolen: Stolen::default(),
             duck: Ducker::new(),
@@ -1533,6 +1594,10 @@ impl Engine {
     /// (`Some(false)`). For A/B listening: the notes are the same.
     pub fn force_groove(&mut self, force: Option<bool>) {
         self.groove_force = force;
+    }
+
+    fn is_off(&self, flag: u16) -> bool {
+        self.off & flag != 0
     }
 
     /// The id of the drummer's template this track plays with, if any.
@@ -2202,25 +2267,28 @@ impl Engine {
         let target = (seconds * bpm / 240.0) as u32;
         // The form: a template not among the last three (V1, C3).
         let forms = form::forms_for(bit);
-        let mut song = Song::plan(
+        let only = self.is_off(OFF_FORM).then_some(0);
+        let mut song = Song::plan_form(
             &mut self.rng,
             &p,
             bit,
             harmony[0].bars(),
             target,
             hook.has_answers(),
+            only,
         );
         for _ in 0..RETRIES {
             if !self.memory.forms.holds(song.form, forms) {
                 break;
             }
-            song = Song::plan(
+            song = Song::plan_form(
                 &mut self.rng,
                 &p,
                 bit,
                 harmony[0].bars(),
                 target,
                 hook.has_answers(),
+                only,
             );
         }
         self.memory.forms.push(song.form);
@@ -2369,7 +2437,11 @@ impl Engine {
         self.vinyl.level = p.crackle * self.rng.range(0.6, 1.2);
         self.ambience
             .set_place(self.place.unwrap_or(Place::for_mood(self.mood, self.seed)));
+        let levels = self.ambience.auto_levels();
         self.ambience.new_track(p.textures);
+        if self.is_off(OFF_TEXTURES) && self.track_count > 0 {
+            self.ambience.set_auto_levels(levels);
+        }
         self.track_count += 1;
         self.bar = 0;
     }
@@ -2407,7 +2479,8 @@ impl Engine {
                 | Inst::Celesta
                 | Inst::Kalimba
         );
-        self.track.double_ms = (double && suits && !mono).then_some(double_ms);
+        self.track.double_ms =
+            (double && suits && !mono && !self.is_off(OFF_COUNTER)).then_some(double_ms);
 
         self.track.side = if mono { MONO_SIDE } else { 1.0 };
         self.track.lead_pan = if mono { lead_pan * 0.3 } else { lead_pan };
@@ -2696,6 +2769,7 @@ impl Engine {
         let chop_on = r.chance(p.chops);
         let kind = r.below(3);
         let pair = r.below(4) as u32;
+        let chop_on = chop_on && self.off & OFF_CHOPS == 0;
         self.track.chop = match kind {
             _ if !chop_on => Chop::None,
             0 => Chop::Stutter,
@@ -2822,7 +2896,7 @@ impl Engine {
         let kick = |s: u32| drums::hit(kick_lane, into, s).is_some_and(|h| h.vel >= 0.5);
         let r = &mut self.bass_rng;
         // Draw the same numbers every bar, so the stream stays in step.
-        let fill = r.chance(BASS_FILL);
+        let fill = r.chance(BASS_FILL) && self.off & OFF_FILLS == 0;
         let kind = r.below(3);
         let walk_kind = *r.pick(&WalkUp::ALL);
         let next_walk =
@@ -2922,12 +2996,19 @@ impl Engine {
         let wobble_db = r.range(0.5, 1.5);
         let pops_hz = r.range(3.0, 8.0);
 
+        let tape_off = self.off & OFF_TAPE != 0;
+        let age = if tape_off { 0.0 } else { age };
         let lerp = |(a, b): (f32, f32)| a + (b - a) * age;
         self.wow.wow_hz = wow_hz;
         self.wow.wow_depth_ms = lerp(WOW_MS);
         self.wow.drift_depth_ms = lerp(WOW_DRIFT_MS);
         self.wow.flutter_hz = flutter_hz;
         self.wow.flutter_depth_ms = lerp(FLUTTER_MS);
+        if tape_off {
+            self.wow.wow_depth_ms = 0.0;
+            self.wow.drift_depth_ms = 0.0;
+            self.wow.flutter_depth_ms = 0.0;
+        }
         self.track.tape_drive = lerp(TAPE_DRIVE);
         self.tape.drive = self.track.tape_drive;
         self.tape.set(sr, emphasis, bump_db, bump_hz, lp_hz);
@@ -3549,7 +3630,12 @@ impl Engine {
         } else {
             1.0
         };
-        self.perf.tempo = self.perf.tempo_drift * ritard;
+        let drift = if self.is_off(OFF_TEMPO) {
+            1.0
+        } else {
+            self.perf.tempo_drift
+        };
+        self.perf.tempo = drift * ritard;
         let step_len = self.step_samples();
         // Swing: delay odd 16ths.
         let swing_delay = if s % 2 == 1 {
@@ -3586,7 +3672,7 @@ impl Engine {
             if layers.has(Layers::LEAD) || self.revealing() || self.slicing() {
                 self.melody(s, swing_delay);
             }
-            if layers.has(Layers::COUNTER) {
+            if layers.has(Layers::COUNTER) && !self.is_off(OFF_COUNTER) {
                 self.counter(s, swing_delay);
             }
             if self.track.figure.is_some() {
@@ -3633,7 +3719,12 @@ impl Engine {
         let r = self.rng.f32();
         self.mark = if self.params.drums && sec.layers.any(Layers::DRUMS) {
             if r < 0.45 {
-                Mark::Fill(self.rng.below(FILLS.len()))
+                let f = self.rng.below(FILLS.len());
+                if self.is_off(OFF_FILLS) {
+                    Mark::None
+                } else {
+                    Mark::Fill(f)
+                }
             } else if r < 0.7 {
                 Mark::Drop
             } else {
@@ -3767,8 +3858,9 @@ impl Engine {
         timing_ms: f32,
     ) -> (i64, f32) {
         let r = role as usize;
-        let ms = offset_ms + self.perf.drift_ms[r];
-        let vel = vel + self.perf.drift_vel[r];
+        let on = if self.is_off(OFF_DRIFT) { 0.0 } else { 1.0 };
+        let ms = offset_ms + on * self.perf.drift_ms[r];
+        let vel = vel + on * self.perf.drift_vel[r];
         self.perform(base_delay, ms, timing_ms * 0.5, vel, 0.06)
     }
 
@@ -3795,8 +3887,9 @@ impl Engine {
     /// track's few ms behind it.
     fn bass_time(&mut self, vel: f32) -> (i64, f32) {
         let r = Role::Bass as usize;
-        let lag = self.track.feel.bass_ms + self.perf.drift_ms[r];
-        let vel = vel + self.perf.drift_vel[r];
+        let on = if self.is_off(OFF_DRIFT) { 0.0 } else { 1.0 };
+        let lag = self.track.feel.bass_ms + on * self.perf.drift_ms[r];
+        let vel = vel + on * self.perf.drift_vel[r];
         self.perform(0.0, lag, DRUM_JITTER_MS, vel, 0.06)
     }
 
@@ -3860,8 +3953,9 @@ impl Engine {
             && gate_s > VIB_MIN_S;
         self.spawn(kind, bus, gain, note, vel, delay, gate_s, pan);
         // Every note a little off, and a little brighter or darker (P2).
-        let detune = DETUNE_CENTS * self.perf.detune.sample().clamp(-1.0, 1.0);
-        let bright = 1.0 + CUTOFF_VAR * self.perf.cutoff.sample().clamp(-1.0, 1.0);
+        let on = if self.is_off(OFF_DETUNE) { 0.0 } else { 1.0 };
+        let detune = on * DETUNE_CENTS * self.perf.detune.sample().clamp(-1.0, 1.0);
+        let bright = 1.0 + on * CUTOFF_VAR * self.perf.cutoff.sample().clamp(-1.0, 1.0);
         if let Some(v) = self.voices.last_mut() {
             v.set_detune(detune);
         }
@@ -4089,7 +4183,9 @@ impl Engine {
         let Some((part, b_only)) = self.perc_part() else {
             return;
         };
-        if !layers.has(Layers::HATS) || (b_only && !self.section().is_b()) {
+        if !layers.has(Layers::HATS)
+            || (b_only && (!self.section().is_b() || self.is_off(OFF_PERC_B)))
+        {
             return;
         }
         let mut feel = self.track.feel;
@@ -4618,6 +4714,9 @@ impl Engine {
             ms += self.perf.rng.range(BREATH_MS.0, BREATH_MS.1);
         }
         self.perf.last[slot] = note;
+        if self.is_off(OFF_PHRASE) {
+            return (0.0, 0.0);
+        }
         (vel, ms)
     }
 
@@ -4863,7 +4962,11 @@ impl Engine {
         let (vel, mut ms) = self.phrase(&line, s, note - shift, 0);
         // Leaning back: on the beat late, off the beat with the hats.
         ms += if s % 4 == 0 {
-            self.perf.lay_back_ms
+            if self.is_off(OFF_PHRASE) {
+                0.0
+            } else {
+                self.perf.lay_back_ms
+            }
         } else {
             self.track.feel.timing(Lane::Hat, s).1
         };
@@ -4930,7 +5033,7 @@ impl Engine {
         if let (Some((cents, over)), Some(voice)) = (scoop, self.voices.last_mut()) {
             voice.set_bend(-cents, over);
         }
-        if sec.part == Part::Return && self.track.hook.double != 0 {
+        if sec.part == Part::Return && self.track.hook.double != 0 && !self.is_off(OFF_COUNTER) {
             self.double_hook(note, v, d, gate, sec.layers);
         }
     }
@@ -5296,6 +5399,22 @@ mod tests {
             assert!(peak > 0.01, "{mood:?} is silent");
             assert!(peak <= 1.0);
         }
+    }
+
+    #[test]
+    fn variations_switch_off_by_name() {
+        assert!(Engine::new_without(44100.0, 7, Mood::Focus, &["nope"]).is_err());
+        let render = |e: &mut Engine| {
+            let mut buf = vec![0.0f32; 44100 * 2 * 4];
+            e.render(&mut buf);
+            buf
+        };
+        let plain = render(&mut Engine::new(44100.0, 7, Mood::Focus));
+        let none = render(&mut Engine::new_without(44100.0, 7, Mood::Focus, &[]).unwrap());
+        assert_eq!(plain, none);
+        let all = render(&mut Engine::new_without(44100.0, 7, Mood::Focus, &VARIATIONS).unwrap());
+        assert!(all.iter().all(|x| x.is_finite()));
+        assert_ne!(plain, all);
     }
 
     #[test]

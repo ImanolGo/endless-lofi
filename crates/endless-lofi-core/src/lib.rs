@@ -35,6 +35,6 @@ pub mod theory;
 pub mod voicing;
 
 pub use control::Command;
-pub use engine::{Engine, Status, Stolen};
+pub use engine::{Engine, Status, Stolen, VARIATIONS};
 pub use mood::Mood;
 pub use sampler::SampleBank;

@@ -595,7 +595,7 @@ pub fn checks(mood: Mood, a: &Audit) -> Vec<Check> {
         Check {
             name: "loop corr, per track",
             value: a.loop_track,
-            band: ge(LOOP_TRACK_MIN),
+            band: ge(loop_track_min(mood)),
             digits: 2,
         },
         Check {
@@ -743,13 +743,47 @@ pub fn loop_corr(x: &[f32], sr: f64) -> Option<(f64, f64)> {
     best_loop(&x[start.min(x.len())..start.min(x.len()) + len], sr)
 }
 
-/// The per-track loop corr target: the references' 20th percentile
-/// (PLAN3 section 4, K1).
-pub const LOOP_TRACK_MIN: f64 = 0.56;
+/// The per-track loop corr target per mood (PLAN3 section 4, K1, and the
+/// owner's decision of 15 December 2026): focus and work at the CC
+/// references' 20th percentile (0.56; the references are beat music);
+/// energize between, loop-like with more going on (0.50); relax and sleep,
+/// nearer ambient, only held where they are (0.40, 0.27).
+pub fn loop_track_min(mood: Mood) -> f64 {
+    match mood {
+        Mood::Focus | Mood::Work => 0.56,
+        Mood::Energize => 0.50,
+        Mood::Relax => 0.40,
+        Mood::Sleep => 0.27,
+    }
+}
 
 /// Tracks shorter than this (s) are left out of `loop_corr_tracks`: the
 /// lags reach 40 s, and a track needs a few loops past that.
 pub const LOOP_TRACK_MIN_S: f64 = 60.0;
+
+/// Per-track loop corr (`loop_corr_tracks`) of `seconds` of `mood` from
+/// `seed`, with the round-2 variations `off` switched off
+/// (`Engine::new_without`), for `cargo xtask loopcost` (PLAN3 K2). Only
+/// the mix's mid channel is kept, so it is much quicker than `audit`.
+pub fn loop_track(mood: Mood, seed: u64, seconds: f32, sr: u32, off: &[&str]) -> Option<f64> {
+    let mut engine =
+        endless_lofi_core::Engine::new_without(sr as f32, seed, mood, off).expect("variation");
+    engine.load_samples(endless_lofi_assets::bank());
+    let hop = pump_hop(sr as f64);
+    let frames = (seconds * sr as f32) as usize;
+    let mut mid = Vec::with_capacity(frames);
+    let mut tracks = Vec::with_capacity(frames / hop + 1);
+    let mut out = vec![0.0f32; hop * 2];
+    let mut left = frames;
+    while left > 0 {
+        let n = left.min(hop) * 2;
+        engine.render(&mut out[..n]);
+        tracks.push(engine.status().track);
+        mid.extend(out[..n].chunks_exact(2).map(|f| (f[0] + f[1]) * 0.5));
+        left -= n / 2;
+    }
+    loop_corr_tracks(&mid, &tracks, hop, sr as f64)
+}
 
 /// `loop_corr` within each track: `tracks[k]` is the track playing after
 /// `k + 1` hops of `hop` samples (`Status::track`). Each track of at
