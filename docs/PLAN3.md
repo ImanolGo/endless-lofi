@@ -325,7 +325,7 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 | 4 | E1 first listening panel | no | 3c, 15 | Tells which complaints matter most | after the composition and sound work (section 7, decision 9) |
 | 5 | E2 instrument tournament | no | | Decides S1 and S2 | |
 | 6 | S0 sound policy | no | 5 | Written before anything is removed | |
-| 6a | Q4 modulation from the position, Q5 integer phase | yes (subtle) | 1, 2 | Makes R2 and D2 exact; do it before the sound work moves on | in progress: the bus LFOs and the wow's drift from the position, integer phase (`fx::phase_at`, `fx::drift_at`); the azimuth's read fixed; the voices' oscillators next |
+| 6a | Q4 modulation from the position, Q5 integer phase | yes (subtle) | 1, 2 | Makes R2 and D2 exact; do it before the sound work moves on | in progress: the bus LFOs and the wow's drift from the position, integer phase (`fx::phase_at`, `fx::drift_at`); the azimuth's read fixed (#140); the voices' oscillators on integer phases and one polynomial sine for every per-sample sine (`sine.rs`) |
 | 6b | Q1 oversampling | yes | 1 | The cleanest gain for every distortion; R0 says what it costs | |
 | 6c | Q2 moving filter, Q3 cubic reads | yes | | Small, one PR each | |
 | 6d | Q6 echo, crush and glue | yes | 6c | Detail after the basics | |
