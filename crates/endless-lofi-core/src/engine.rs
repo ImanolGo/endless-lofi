@@ -11,8 +11,8 @@ use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS, PERCUSSION};
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
-    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, Place, Plate, Tape, TapeEcho, TapeStop, Texture,
-    Vinyl, Wear, WowFlutter,
+    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, MovingLowpass, Place, Plate, Tape, TapeEcho,
+    TapeStop, Texture, Vinyl, Wear, WowFlutter,
 };
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
@@ -1051,7 +1051,8 @@ pub struct Engine {
     off: u16,
 
     duck: Ducker,
-    lpf: Lowpass,
+    /// The master low-pass, which moves (sections, the inner groove; Q2).
+    lpf: MovingLowpass,
     /// Delays drums and bass by the wow line's centre delay, so the keys
     /// (which go through it) stay in time with them.
     dry_delay: [Delay; 2],
@@ -1115,7 +1116,7 @@ pub struct Engine {
     /// per-track choices come from (so they never change what is
     /// composed).
     tone: [Lowpass; 4],
-    tex_lpf: Lowpass,
+    tex_lpf: MovingLowpass,
     tex_lpf_current: f32,
     /// The drum bus's low-pass (`MoodParams::drum_lpf_hz`).
     drum_lpf: Lowpass,
@@ -1313,7 +1314,7 @@ impl Engine {
             voice_seed: seed.wrapping_mul(31),
             stolen: Stolen::default(),
             duck: Ducker::new(),
-            lpf: Lowpass::new(sample_rate, 8000.0),
+            lpf: MovingLowpass::new(sample_rate, 8000.0),
             dry_delay: [(); 2]
                 .map(|_| Delay::new((WowFlutter::CENTRE_MS * 0.001 * sample_rate) as usize)),
             side_hp: [Biquad::highpass(sample_rate, MONO_BELOW_HZ, 0.707); 2],
@@ -1373,7 +1374,7 @@ impl Engine {
             ambience: Ambience::new(seed ^ 0x7E87_0001),
             kit_rng: Rng::new(seed ^ 0xD8D8_0808),
             tone: [(); 4].map(|_| Lowpass::new(sample_rate, 8000.0)),
-            tex_lpf: Lowpass::new(sample_rate, 8000.0),
+            tex_lpf: MovingLowpass::new(sample_rate, 8000.0),
             tex_lpf_current: 8000.0,
             drum_lpf: Lowpass::new(sample_rate, 12_000.0),
             tone_rng: Rng::new(seed ^ TONE_SEED),

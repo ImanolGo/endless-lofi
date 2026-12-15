@@ -20,8 +20,8 @@
 //! finiteness tests run, until R2 settles what may differ between targets.
 
 use endless_lofi_core::fx::{
-    AutoPan, Azimuth, BassHarmonics, Chorus, Crunch, Fdn, Glue, Limiter, Plate, Tape, TapeEcho,
-    TapeStop, Vinyl, Wear, WowFlutter,
+    AutoPan, Azimuth, BassHarmonics, Chorus, Crunch, Fdn, Glue, Limiter, MovingLowpass, Plate,
+    Tape, TapeEcho, TapeStop, Vinyl, Wear, WowFlutter,
 };
 use endless_lofi_core::rng::Rng;
 use std::f32::consts::TAU;
@@ -88,6 +88,19 @@ type Make = fn() -> Box<dyn FnMut([f32; 2]) -> [f32; 2]>;
 
 fn effects() -> Vec<(&'static str, Make)> {
     vec![
+        ("movinglp", || {
+            // The master filter (Q 0.8) closing from 8 kHz to 700 Hz and
+            // opening again over the input, as an outro and an intro do.
+            let mut f = MovingLowpass::new(SR, 8_000.0);
+            let mut n = 0usize;
+            Box::new(move |x| {
+                let t = (n % LEN) as f32 / LEN as f32;
+                let tri = 1.0 - (2.0 * t - 1.0).abs();
+                f.set(SR, 8_000.0 * (700.0f32 / 8_000.0).powf(tri), 0.8);
+                n += 1;
+                f.process(x)
+            })
+        }),
         ("tape", || {
             let mut t = Tape::new(SR);
             t.drive = 2.0;

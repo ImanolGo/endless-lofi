@@ -241,6 +241,154 @@ impl Lowpass {
     }
 }
 
+/// A topology-preserving state-variable filter (Q2; Simper, Cytomic
+/// technical papers, 2013): low-, band- and high-pass from one structure,
+/// trapezoidal integrators with the cutoff prewarped, so standing still it
+/// is the cookbook biquad, and its state stays meaningful when the cutoff
+/// moves (a direct-form biquad's doesn't: moved fast, it rings or jumps).
+#[derive(Clone, Copy, Debug)]
+pub struct Svf {
+    ic: [f32; 2],
+    a: [f32; 3],
+    k: f32,
+}
+
+impl Default for Svf {
+    fn default() -> Self {
+        let mut f = Self {
+            ic: [0.0; 2],
+            a: [0.0; 3],
+            k: 0.0,
+        };
+        f.set(48_000.0, 1_000.0, 0.707);
+        f
+    }
+}
+
+impl Svf {
+    pub fn new(sr: f32, hz: f32, q: f32) -> Self {
+        let mut f = Self::default();
+        f.set(sr, hz, q);
+        f
+    }
+
+    /// Move the cutoff (Hz) and Q; the state carries over.
+    pub fn set(&mut self, sr: f32, hz: f32, q: f32) {
+        let g = (PI * hz.clamp(10.0, sr * 0.49) / sr).tan();
+        self.k = 1.0 / q.max(0.05);
+        let a1 = 1.0 / (1.0 + g * (g + self.k));
+        self.a = [a1, g * a1, g * g * a1];
+    }
+
+    /// One sample: low-, band- and high-pass.
+    #[inline]
+    pub fn process(&mut self, x: f32) -> [f32; 3] {
+        let [a1, a2, a3] = self.a;
+        let v3 = x - self.ic[1];
+        let v1 = a1 * self.ic[0] + a2 * v3;
+        let v2 = self.ic[1] + a2 * self.ic[0] + a3 * v3;
+        self.ic = [flush(2.0 * v1 - self.ic[0]), flush(2.0 * v2 - self.ic[1])];
+        [v2, v1, x - self.k * v1 - v2]
+    }
+
+    #[inline]
+    pub fn low(&mut self, x: f32) -> f32 {
+        self.process(x)[0]
+    }
+}
+
+/// A stereo low-pass whose cutoff moves (Q2): `Svf` per channel, with
+/// `Lowpass`'s interface, for the master filter and the noise bed's.
+#[derive(Clone, Copy, Debug)]
+pub struct MovingLowpass([Svf; 2]);
+
+impl MovingLowpass {
+    pub fn new(sr: f32, hz: f32) -> Self {
+        Self([Svf::new(sr, hz, 0.707); 2])
+    }
+
+    pub fn set(&mut self, sr: f32, hz: f32, q: f32) {
+        // Clamped as `Lowpass` clamps it.
+        let hz = hz.clamp(20.0, sr * 0.45);
+        for f in &mut self.0 {
+            f.set(sr, hz, q);
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
+        [self.0[0].low(x[0]), self.0[1].low(x[1])]
+    }
+}
+
+/// Which output a filter gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pass {
+    Low,
+    Band,
+    High,
+}
+
+/// A multimode filter on `Svf` (Q2): 12 dB/octave (one stage at `q`) or
+/// 24 (two, a Butterworth pair scaled by `q`), low-, band- or high-pass,
+/// with an optional soft drive in front.
+#[derive(Clone, Copy, Debug)]
+pub struct Multimode {
+    stages: [Svf; 2],
+    pub pass: Pass,
+    pub poles: u8,
+    /// The drive in front (0 = none; see `drive`).
+    pub drive: f32,
+}
+
+impl Multimode {
+    /// The two stages' Q of a fourth-order Butterworth.
+    const BUTTERWORTH: [f32; 2] = [0.541_196_1, 1.306_563];
+
+    pub fn new(sr: f32, hz: f32, q: f32, pass: Pass, poles: u8) -> Self {
+        let mut m = Self {
+            stages: [Svf::default(); 2],
+            pass,
+            poles,
+            drive: 0.0,
+        };
+        m.set(sr, hz, q);
+        m
+    }
+
+    /// Move the cutoff and the resonance (0.707 is flat at 12 dB; at 24
+    /// it scales the Butterworth pair, 0.707 flat).
+    pub fn set(&mut self, sr: f32, hz: f32, q: f32) {
+        if self.poles <= 2 {
+            self.stages[0].set(sr, hz, q);
+        } else {
+            let r = q / std::f32::consts::FRAC_1_SQRT_2;
+            self.stages[0].set(sr, hz, Self::BUTTERWORTH[0]);
+            self.stages[1].set(sr, hz, Self::BUTTERWORTH[1] * r);
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, x: f32) -> f32 {
+        let x = if self.drive > 0.0 {
+            drive(x, self.drive)
+        } else {
+            x
+        };
+        let i = match self.pass {
+            Pass::Low => 0,
+            Pass::Band => 1,
+            Pass::High => 2,
+        };
+        let y = self.stages[0].process(x)[i];
+        if self.poles <= 2 {
+            y
+        } else {
+            self.stages[1].process(y)[i]
+        }
+    }
+}
+
 /// Unity-gain soft clipper: transparent for small signals (slope 1 at 0),
 /// approaching ±1/`drive`. More drive means an earlier, harder bend.
 pub fn drive(x: f32, drive: f32) -> f32 {
@@ -2905,6 +3053,151 @@ mod tests {
                 .fold(0.0, f32::max)
         };
         assert!(err(3).min(err(4)) < 0.3, "{} {}", err(3), err(4));
+    }
+
+    /// Q2: standing still, the state-variable filter is the cookbook
+    /// biquad: the same level, within 0.1 dB, at frequencies across the
+    /// band, for cutoffs and Qs the engine uses.
+    #[test]
+    fn the_svf_standing_still_is_the_biquad() {
+        let sr = 48_000.0;
+        let level = |f: &mut dyn FnMut(f32) -> f32, hz: f32| -> f32 {
+            let n = 9_600;
+            let mut e = 0.0f64;
+            for i in 0..n {
+                let x = (TAU * hz * i as f32 / sr).sin();
+                let y = f(x);
+                if i >= n / 2 {
+                    e += f64::from(y * y);
+                }
+            }
+            (10.0 * (e / (n / 2) as f64 * 2.0).log10()) as f32
+        };
+        for (cutoff, q) in [
+            (300.0, 0.707),
+            (900.0, 0.8),
+            (2_500.0, 0.8),
+            (8_000.0, 0.707),
+            (14_000.0, 0.8),
+        ] {
+            for probe in [60.0, 250.0, 1_000.0, 3_000.0, 7_000.0, 12_000.0] {
+                let mut svf = MovingLowpass::new(sr, cutoff);
+                svf.set(sr, cutoff, q);
+                let mut biquad = Lowpass::new(sr, cutoff);
+                biquad.set(sr, cutoff, q);
+                let a = level(&mut |x| svf.process([x, x])[0], probe);
+                let b = level(&mut |x| biquad.process([x, x])[0], probe);
+                // Deep in the stopband both are far down; compare there
+                // to a floor of -80 dB.
+                let (a, b) = (a.max(-80.0), b.max(-80.0));
+                assert!(
+                    (a - b).abs() < 0.1,
+                    "{cutoff} Hz, Q {q}, at {probe} Hz: svf {a:.3} dB, biquad {b:.3} dB"
+                );
+            }
+        }
+    }
+
+    /// Q2: a sweep of the cutoff from 200 Hz to 8 kHz and back in 50 ms,
+    /// on white noise, a new cutoff every sample: the output stays finite
+    /// and its level (2 ms windows) never more than 1 dB above the static
+    /// filter's at the top of the sweep, where it passes the most. Also a
+    /// resonant one (Q 8) swept in 2 ms, where the old biquad (`Lowpass`)
+    /// overshoots by about 11 dB.
+    #[test]
+    fn the_svf_sweeps_without_a_spike() {
+        let sr = 48_000.0;
+        let mut rng = Rng::new(3);
+        let noise: Vec<f32> = (0..48_000).map(|_| rng.bipolar() * 0.5).collect();
+        let win = 96;
+        let rms_db = |v: &[f32]| {
+            10.0 * (v.iter().map(|s| s * s).sum::<f32>() / v.len() as f32)
+                .max(1e-20)
+                .log10()
+        };
+        let loudest = |v: &[f32]| {
+            v[4_800..]
+                .chunks_exact(win)
+                .map(rms_db)
+                .fold(f32::MIN, f32::max)
+        };
+        for (q, ms) in [(0.8f32, 50.0f32), (8.0, 2.0)] {
+            // The static level at 8 kHz, over the same noise.
+            let mut f = MovingLowpass::new(sr, 8_000.0);
+            f.set(sr, 8_000.0, q);
+            let y: Vec<f32> = noise.iter().map(|&x| f.process([x, x])[0]).collect();
+            let top = loudest(&y);
+            // Sweeps, back to back, a new cutoff each sample (log in
+            // frequency).
+            let mut f = MovingLowpass::new(sr, 200.0);
+            let sweep = (ms * 0.001 * sr) as usize;
+            let mut out = Vec::with_capacity(noise.len());
+            for (i, &x) in noise.iter().enumerate() {
+                let t = (i % sweep) as f32 / sweep as f32;
+                let tri = 1.0 - (2.0 * t - 1.0).abs();
+                f.set(sr, 200.0 * (8_000.0f32 / 200.0).powf(tri), q);
+                out.push(f.process([x, x])[0]);
+            }
+            assert!(out.iter().all(|v| v.is_finite()));
+            let worst = loudest(&out);
+            assert!(
+                worst <= top + 1.0,
+                "Q {q}, {ms} ms: sweeping peaks at {worst:.2} dB, static top {top:.2} dB"
+            );
+        }
+    }
+
+    /// Q2: the multimode's slopes, an octave and two above (or below) a
+    /// 1 kHz cutoff: 12 or 24 dB an octave far from it, band-pass falling
+    /// both ways, and the drive leaving small signals alone.
+    #[test]
+    fn the_multimode_has_its_slopes() {
+        let sr = 48_000.0;
+        let level = |m: &mut Multimode, hz: f32| -> f32 {
+            let n = 19_200;
+            let mut e = 0.0f64;
+            for i in 0..n {
+                let y = m.process(0.1 * (TAU * hz * i as f32 / sr).sin());
+                if i >= n / 2 {
+                    e += f64::from(y * y);
+                }
+            }
+            (10.0 * (e / (n / 2) as f64 / 0.005).log10()) as f32
+        };
+        for (pass, far, poles, slope) in [
+            (Pass::Low, 4_000.0, 2, 12.0),
+            (Pass::Low, 4_000.0, 4, 24.0),
+            (Pass::High, 250.0, 2, 12.0),
+            (Pass::High, 250.0, 4, 24.0),
+        ] {
+            let mut m = Multimode::new(sr, 1_000.0, 0.707, pass, poles);
+            let at = level(&mut m, far);
+            // Two octaves away: about twice the slope down (within 2 dB).
+            assert!(
+                (at + 2.0 * slope).abs() < 2.0,
+                "{pass:?} {poles}-pole: {at:.1} dB two octaves out"
+            );
+            let mut m = Multimode::new(sr, 1_000.0, 0.707, pass, poles);
+            let near = level(&mut m, 1_000.0);
+            assert!(
+                (near + 3.0).abs() < 0.5,
+                "{pass:?} {poles}-pole: {near:.1} dB at the cutoff"
+            );
+        }
+        let mut bp = Multimode::new(sr, 1_000.0, 2.0, Pass::Band, 2);
+        let (lo, mid, hi) = (
+            level(&mut bp, 250.0),
+            level(&mut bp, 1_000.0),
+            level(&mut bp, 4_000.0),
+        );
+        assert!(
+            mid > lo + 10.0 && mid > hi + 10.0,
+            "{lo:.1} {mid:.1} {hi:.1}"
+        );
+        let mut d = Multimode::new(sr, 1_000.0, 0.707, Pass::Low, 2);
+        d.drive = 1.5;
+        let mut plain = Multimode::new(sr, 1_000.0, 0.707, Pass::Low, 2);
+        assert!((level(&mut d, 200.0) - level(&mut plain, 200.0)).abs() < 0.05);
     }
 
     #[test]

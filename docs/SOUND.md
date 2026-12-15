@@ -148,6 +148,10 @@ The music is another matter. `oversampling_report` records what each bus curve g
 
 What does alias: the pickup's "tink" partial is a sine at 13 times the note, above Nyquist from C7 (27 kHz at 48 kHz), and folds down. Oversampling the curve can't help a partial that is born above Nyquist; it wants dropping where it would. The keys rarely play that high.
 
+## Filters that move (Q2)
+
+The master low-pass (the intro's opening, the outro's closing, the filtered bridge, the inner groove's slow fall) and the noise bed's are state-variable filters (`fx::Svf`, `MovingLowpass`; Simper, 2013), not direct-form biquads: standing still they are the same filter, within 0.1 dB, but a biquad's state means nothing once its coefficients change, and moved fast and resonant it overshoots (Q 8 swept from 200 Hz to 8 kHz in 2 ms: about 11 dB over its static level, where the SVF stays under it). At the master's settings (Q 0.8, cutoff smoothed over 0.3 s) the two sound the same. `fx::Multimode` (12 or 24 dB/octave, low-, band- or high-pass, a drive in front) is there for what moves fast. Filters set once a track stay biquads.
+
 ## Mixing and loudness
 
 - Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).
