@@ -75,6 +75,87 @@ fn behind(w: usize, n: usize, d: f32) -> (usize, usize, f32) {
     (newer, wrap_index(newer + n - 1, n), d - whole)
 }
 
+/// The half-band's all-pass coefficients (Q1): a polyphase IIR half-band
+/// (two chains of first-order all-passes, after Valenzuela and
+/// Constantinides, 1983), eight coefficients for a transition band of
+/// 0.04 of the oversampled rate, designed as Laurent de Soras's HIIR does:
+/// flat to 0.46 of the base rate (22 kHz at 48 kHz), about 100 dB down
+/// from 0.54 of it, and about 3.6 base-rate samples of delay at low
+/// frequencies, up and down together.
+const HALF_BAND: [[f32; 4]; 2] = [
+    [0.040_633_462, 0.300_757_05, 0.609_524_3, 0.849_223_8],
+    [0.150_505_13, 0.460_774_5, 0.738_503_8, 0.949_742_8],
+];
+
+/// One chain of the half-band: four first-order all-passes.
+#[derive(Clone, Copy, Debug, Default)]
+struct HalfBandPath {
+    /// Each stage's last input and output.
+    s: [[f32; 2]; 4],
+}
+
+impl HalfBandPath {
+    #[inline]
+    fn run(&mut self, x: f32, c: &[f32; 4]) -> f32 {
+        let mut x = x;
+        for (st, &c) in self.s.iter_mut().zip(c) {
+            let y = flush(c * (x - st[1]) + st[0]);
+            st[0] = x;
+            st[1] = y;
+            x = y;
+        }
+        x
+    }
+}
+
+/// Up to twice the rate: two samples for each one.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Up2([HalfBandPath; 2]);
+
+impl Up2 {
+    #[inline]
+    pub fn process(&mut self, x: f32) -> [f32; 2] {
+        [
+            self.0[0].run(x, &HALF_BAND[0]),
+            self.0[1].run(x, &HALF_BAND[1]),
+        ]
+    }
+}
+
+/// Down from twice the rate: one sample for each two.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Down2([HalfBandPath; 2]);
+
+impl Down2 {
+    #[inline]
+    pub fn process(&mut self, x: [f32; 2]) -> f32 {
+        0.5 * (self.0[0].run(x[1], &HALF_BAND[0]) + self.0[1].run(x[0], &HALF_BAND[1]))
+    }
+}
+
+/// A curve run at twice the rate (Q1), so the harmonics it adds above the
+/// base rate's Nyquist are filtered out instead of folding back down as
+/// aliases. `f` may keep state (it is called twice a sample, in order).
+///
+/// No stage uses it yet: on the music, none of the engine's curves
+/// aliases measurably at the base rate, and running them all at twice
+/// the rate cost a fifth of the real-time factor (docs/SOUND.md, Q1). It
+/// is here, tested, for a curve that needs it.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Oversample {
+    up: Up2,
+    down: Down2,
+}
+
+impl Oversample {
+    #[inline]
+    pub fn run(&mut self, x: f32, mut f: impl FnMut(f32) -> f32) -> f32 {
+        let [a, b] = self.up.process(x);
+        let y = [f(a), f(b)];
+        self.down.process(y)
+    }
+}
+
 pub(crate) fn wrap_index(i: usize, n: usize) -> usize {
     if i < n {
         i
@@ -372,6 +453,9 @@ pub struct Glue {
     bump: [Biquad; 2],
     bumped: bool,
     clip: f32,
+    /// What the clip gets, left channel, and its drive, when a test asks.
+    #[cfg(test)]
+    pub tap: Option<Vec<[f32; 2]>>,
 }
 
 impl Glue {
@@ -394,6 +478,8 @@ impl Glue {
             bump: [Biquad::peaking(sr, 1400.0, 0.8, 0.0); 2],
             bumped: false,
             clip: 0.0,
+            #[cfg(test)]
+            tap: None,
         };
         g.set_times(sr, 0.01, 0.2);
         g
@@ -452,6 +538,10 @@ impl Glue {
                 y = self.bump[ch].process(y);
             }
             if self.clip > 0.0 {
+                #[cfg(test)]
+                if let (0, Some(t)) = (ch, &mut self.tap) {
+                    t.push([y, self.clip]);
+                }
                 y = drive(y, self.clip);
             }
             out[ch] = x[ch] + self.wet * (y - x[ch]);
@@ -811,6 +901,10 @@ pub struct Tape {
     pub bias: f32,
     /// The clip's offset at rest, from the drive and the bias.
     offset: Memo1,
+    /// What the clip gets, left channel, with the drive and the bias,
+    /// when a test asks (the engine's `oversampling_report`).
+    #[cfg(test)]
+    pub tap: Option<Vec<[f32; 3]>>,
 }
 
 impl Tape {
@@ -825,6 +919,8 @@ impl Tape {
             drive: 1.0,
             bias: 0.1,
             offset: Memo1::new(),
+            #[cfg(test)]
+            tap: None,
         };
         t.set(sr, 5.0, 2.0, 80.0, 13_000.0);
         t
@@ -841,10 +937,15 @@ impl Tape {
     pub fn process(&mut self, x: [f32; 2]) -> [f32; 2] {
         let d = self.drive.max(0.1);
         let [offset] = self.offset.get2(d, self.bias, |d, b| [(d * b).tanh() / d]);
+        let bias = self.bias;
         let mut out = [0.0; 2];
         for ch in 0..2 {
             let y = self.pre[ch].process(x[ch]);
-            let y = (d * (y + self.bias)).tanh() / d - offset;
+            #[cfg(test)]
+            if let (0, Some(t)) = (ch, &mut self.tap) {
+                t.push([y, d, bias]);
+            }
+            let y = (d * (y + bias)).tanh() / d - offset;
             // DC blocker: the bias leaves an offset that moves with level.
             self.dc[ch][0] += self.dc_k * (y - self.dc[ch][0]);
             let y = y - self.dc[ch][0];
@@ -2707,6 +2808,103 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The strongest component of `x` (dB under its peak) that is not a
+    /// harmonic of `f0`: the aliases, folded back below Nyquist.
+    fn strongest_alias_db(x: &[f32], f0: f32, sr: f32) -> f32 {
+        let n = 16_384;
+        let fft = crate::fft::Fft::new(n);
+        let start = 4_096;
+        let mut re: Vec<f32> = (0..n)
+            .map(|i| x[start + i] * (0.5 - 0.5 * (TAU * i as f32 / n as f32).cos()))
+            .collect();
+        let mut im = vec![0.0; n];
+        fft.run(&mut re, &mut im, false);
+        let mag: Vec<f32> = (0..n / 2)
+            .map(|k| (re[k] * re[k] + im[k] * im[k]).sqrt())
+            .collect();
+        let peak = mag.iter().cloned().fold(0.0, f32::max);
+        let bin = sr / n as f32;
+        let mut worst = 0.0f32;
+        for (k, &m) in mag.iter().enumerate() {
+            let f = k as f32 * bin;
+            // Away from DC and from every harmonic (the window's skirt).
+            let h = (f / f0).round() * f0;
+            if f < 100.0 || (f - h).abs() < 6.0 * bin {
+                continue;
+            }
+            worst = worst.max(m);
+        }
+        20.0 * (worst / peak).log10()
+    }
+
+    /// Q1: a 5 kHz sine at full scale through each curve the engine
+    /// oversamples, at the drive it uses (the most, where it varies): at
+    /// twice the rate, the strongest alias is at least 30 dB lower.
+    #[test]
+    fn oversampling_cuts_the_aliases() {
+        let sr = 48_000.0;
+        // 5 kHz, on a bin of the 16 384-point FFT, so the harmonics are
+        // too and the window leaks nothing beside them.
+        let bin = sr / 16_384.0;
+        let f0 = (5_000.0f32 / bin).round() * bin;
+        let x: Vec<f32> = (0..24_000)
+            .map(|i| {
+                (std::f64::consts::TAU * f64::from(f0) * i as f64 / f64::from(sr)).sin() as f32
+            })
+            .collect();
+        type Curve = fn(f32) -> f32;
+        let curves: [(&str, Curve); 7] = [
+            ("tape", |y| (2.2 * (y + 0.1)).tanh() / 2.2),
+            ("bass drive", |y| drive(y, 1.4)),
+            ("drums' one-sided clip", |y| one_sided(y, 1.4)),
+            ("drums' drive", |y| drive(y, 1.5)),
+            ("glue clip", |y| drive(y, 1.2)),
+            ("reed pickup", |u| (2.0 * u).tanh()),
+            ("bell pickup", |u| {
+                let u = 1.5 * u;
+                u / (1.0 + u * u)
+            }),
+        ];
+        for (name, f) in curves {
+            let plain: Vec<f32> = x.iter().map(|&v| f(v)).collect();
+            let mut os = Oversample::default();
+            let over: Vec<f32> = x.iter().map(|&v| os.run(v, f)).collect();
+            let (a, b) = (
+                strongest_alias_db(&plain, f0, sr),
+                strongest_alias_db(&over, f0, sr),
+            );
+            if std::env::var("ALIASES").is_ok() {
+                println!("{name}: {a:.1} dB at 1x, {b:.1} dB at 2x");
+            }
+            assert!(
+                b <= a - 30.0,
+                "{name}: aliases {a:.1} dB at 1x, {b:.1} dB at 2x"
+            );
+        }
+    }
+
+    /// Q1: up and down again, with nothing between, is the input back,
+    /// at unity gain and a few samples late.
+    #[test]
+    fn up_and_down_is_the_input() {
+        let sr = 48_000.0;
+        let mut os = Oversample::default();
+        let x: Vec<f32> = (0..4_800)
+            .map(|i| (TAU * 1_000.0 * i as f32 / sr).sin())
+            .collect();
+        let y: Vec<f32> = x.iter().map(|&v| os.run(v, |u| u)).collect();
+        let rms = |v: &[f32]| (v.iter().map(|s| s * s).sum::<f32>() / v.len() as f32).sqrt();
+        let g = rms(&y[1000..]) / rms(&x[1000..]);
+        assert!((g - 1.0).abs() < 1e-3, "gain {g}");
+        // About 3.6 samples late at 1 kHz: closest to x three or four back.
+        let err = |lag: usize| -> f32 {
+            (1000..4_800)
+                .map(|i| (y[i] - x[i - lag]).abs())
+                .fold(0.0, f32::max)
+        };
+        assert!(err(3).min(err(4)) < 0.3, "{} {}", err(3), err(4));
     }
 
     #[test]
