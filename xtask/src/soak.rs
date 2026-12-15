@@ -7,14 +7,16 @@
 //! - integrated loudness, against the mood's target;
 //! - the most voices sounding at once, and the voices stolen at the
 //!   engine's limit: a problem only if one was louder than `AUDIBLE_STEAL`;
-//! - the render's CPU time, as a real-time factor, so a slowdown that
-//!   grows with the session shows;
+//! - the render's CPU time, as a real-time factor;
 //! - the heap the mood's thread holds (`Counting`, the xtask's allocator),
 //!   and, for the record, the whole process's resident memory.
 //!
 //! Over the run (two hours or more): the loudness trend (a line through
-//! the windows) within `MAX_DRIFT_LU` an hour, and no heap growth after
-//! the first hour (PLAN3 section 4, long runs). The heap is counted per
+//! the windows) within `MAX_DRIFT_LU` an hour, no heap growth after the
+//! first hour, and the last hour's speed (its median window) within
+//! `MAX_SLOWDOWN` of the first hour's (PLAN3 section 4, long runs). A
+//! single slow window is a dense passage, not a slowdown: only one that
+//! grows over the session counts. The heap is counted per
 //! thread because the process's memory isn't one mood's: it falls as the
 //! quicker moods finish.
 //!
@@ -31,9 +33,10 @@ pub const WINDOW_S: u32 = 600;
 /// How far a window's loudness may sit from the mood's target (LU): a
 /// window holds a few tracks, quieter and louder ones.
 pub const WINDOW_LU: f64 = 3.0;
-/// How much slower than the run's median a window may render: more is a
-/// cost that grows with the session.
-pub const MAX_SLOWDOWN: f64 = 1.5;
+/// How much slower the last hour may render than the first (their median
+/// windows' real-time factors): more is a cost that grows with the
+/// session, such as denormals or a list that keeps growing.
+pub const MAX_SLOWDOWN: f64 = 1.25;
 /// Windows shorter than this (the last, when the run isn't a whole number
 /// of windows) are too short to hold their loudness to the target.
 pub const MIN_LOUDNESS_S: u32 = 300;
@@ -66,6 +69,10 @@ pub struct Window {
     pub loudest_stolen: f32,
     /// Seconds of audio per second of CPU (`None` without a thread clock).
     pub rtf: Option<f64>,
+    /// The real-time factor of a reference render on the same thread at
+    /// the window's end (`reference_rtf`): how fast the machine is just
+    /// then, which changes as other threads finish or other work runs.
+    pub ref_rtf: Option<f64>,
     /// Tracks started by the end of the window.
     pub tracks: u64,
     /// The heap the mood's thread holds at the window's end (MB), when
@@ -176,12 +183,34 @@ impl Soak {
         first.is_finite().then_some(last - first)
     }
 
+    /// How much slower the last hour renders than the first: the first
+    /// hour's median real-time factor over the last hour's, each window's
+    /// taken against the reference render's at the time (`ref_rtf`), so
+    /// the machine's speed, which rises as other moods finish, cancels
+    /// out. `None` for a run under `TREND_S` or without a thread clock.
+    pub fn slowdown(&self) -> Option<f64> {
+        let span = self.windows.last().map_or(0, |w| w.start_s + w.len_s);
+        if span < TREND_S {
+            return None;
+        }
+        let median = |pick: &dyn Fn(&Window) -> bool| {
+            let mut v: Vec<f64> = self
+                .windows
+                .iter()
+                .filter(|w| pick(w) && w.len_s >= MIN_LOUDNESS_S)
+                .filter_map(|w| Some(w.rtf? / w.ref_rtf?))
+                .collect();
+            v.sort_by(f64::total_cmp);
+            v.get(v.len() / 2).copied()
+        };
+        let first = median(&|w| w.start_s < 3600)?;
+        let last = median(&|w| w.start_s + 3600 >= span)?;
+        Some(first / last)
+    }
+
     /// What is wrong with the run, one line each; empty if nothing.
     pub fn problems(&self) -> Vec<String> {
         let target = crate::target(self.mood);
-        let mut rtfs: Vec<f64> = self.windows.iter().filter_map(|w| w.rtf).collect();
-        rtfs.sort_by(f64::total_cmp);
-        let median = rtfs.get(rtfs.len() / 2).copied();
         let mut out = Vec::new();
         for w in &self.windows {
             let at = format!("{} at {}", self.mood.name(), clock(w.start_s));
@@ -205,18 +234,19 @@ impl Soak {
                     20.0 * AUDIBLE_STEAL.log10()
                 ));
             }
-            if let (Some(rtf), Some(median)) = (w.rtf, median) {
-                if rtf * MAX_SLOWDOWN < median {
-                    out.push(format!(
-                        "{at}: {rtf:.1}x real time, against {median:.1}x for the run"
-                    ));
-                }
-            }
         }
         if let Some(d) = self.drift() {
             if d.abs() > MAX_DRIFT_LU {
                 out.push(format!(
                     "{}: loudness drifts {d:+.2} LU an hour",
+                    self.mood.name()
+                ));
+            }
+        }
+        if let Some(x) = self.slowdown() {
+            if x > MAX_SLOWDOWN {
+                out.push(format!(
+                    "{}: the last hour renders {x:.2}x slower than the first",
                     self.mood.name()
                 ));
             }
@@ -239,6 +269,23 @@ pub fn clock(s: u32) -> String {
 }
 
 /// Play `mood` for `seconds` from `seed` and measure each window.
+/// Seconds of audio the reference render plays.
+const REFERENCE_S: u32 = 2;
+
+/// The real-time factor of a fixed render: a fresh engine of `mood`, seed
+/// 1, no instruments, its first `REFERENCE_S`, timed on this thread. The
+/// same work every time, so it measures the machine, not the music.
+pub fn reference_rtf(mood: Mood) -> Option<f64> {
+    let mut engine = endless_lofi_core::Engine::new(SR as f32, 1, mood);
+    let mut buf = [0.0f32; 2 * BLOCK];
+    let t0 = thread_cpu()?;
+    for _ in 0..(REFERENCE_S * SR) as usize / BLOCK {
+        engine.render(&mut buf);
+    }
+    let cpu = thread_cpu()? - t0;
+    (cpu > 0.0).then(|| f64::from(REFERENCE_S) / cpu)
+}
+
 pub fn soak(mood: Mood, seed: u64, seconds: u32) -> Soak {
     let mut engine = crate::engine(SR as f32, seed, mood);
     let mut buf = [0.0f32; 2 * BLOCK];
@@ -282,6 +329,7 @@ pub fn soak(mood: Mood, seed: u64, seconds: u32) -> Soak {
             stolen,
             loudest_stolen,
             rtf: (cpu > 0.0).then(|| audio_s / cpu),
+            ref_rtf: reference_rtf(mood),
             tracks: engine.status().track,
             heap_mb: heap_mb(),
             rss_mb: rss_mb(),
@@ -319,6 +367,7 @@ mod tests {
                 stolen: 0,
                 loudest_stolen: 0.0,
                 rtf: Some(10.0),
+                ref_rtf: Some(20.0),
                 tracks: u64::from(k),
                 heap_mb: Some(heap(k)),
                 rss_mb: Some(300.0),
@@ -344,6 +393,17 @@ mod tests {
         let leaking = run(|_| -16.0, |k| 20.0 + f64::from(k) / 4.0);
         assert!(leaking.problems().iter().any(|p| p.contains("grew")));
 
+        // One slow window (a dense passage) is fine; a run that slows
+        // down hour by hour is not.
+        let mut dense = run(|_| -16.0, |_| 20.0);
+        dense.windows[7].rtf = Some(4.0);
+        assert!(dense.problems().is_empty(), "{:?}", dense.problems());
+        let mut slowing = run(|_| -16.0, |_| 20.0);
+        for (k, w) in slowing.windows.iter_mut().enumerate() {
+            w.rtf = Some(10.0 / (1.0 + k as f64 / 10.0));
+        }
+        assert!(slowing.slowdown().unwrap() > 1.5);
+        assert!(slowing.problems().iter().any(|p| p.contains("slower")));
         // Voices stolen at the limit: a tail at -80 dBFS is fine, a voice
         // at -40 is not.
         let mut dense = run(|_| -16.0, |_| 20.0);
