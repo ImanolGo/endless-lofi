@@ -11,6 +11,7 @@ endless-lofi generates never-ending lo-fi music on the device, in pure Rust. It 
 | Question | Where |
 |---|---|
 | What is done, and what is next? | `docs/ROADMAP.md`: the status page. Its top lines say what is being worked on now and next |
+| What did each round-3 step find? | `docs/LOG3.md`: the note of every finished round-3 step (what was built, measured and decided), newest first |
 | Why, and in what order? | `docs/PLAN3.md`: the current plan (round 3: readiness tools, a listening panel, DSP quality, a sound policy, the session shape, distribution and a 1.0 release), with its targets and the order-of-work table. `docs/PLAN2.md` is round 2 (tone, width, performance, composition, instruments, scenes) and `docs/PLAN.md` round 1; both are closed, kept as records, and PLAN2's section 4 mix bands still hold |
 | What is the evidence? | `docs/RESEARCH2.md`: the engine measured against 40 reference tracks, and the research behind round 2. `docs/RESEARCH.md`: the round-1 baseline. `docs/REFERENCE_TRACKS.md`: the reference tracks per mood |
 | How does it work? | `docs/ARCHITECTURE.md` (pipeline, time structure, API), `docs/MOODS.md` (per-mood parameters), `docs/SOUND.md` (instruments, sampler, mix) |
