@@ -10,6 +10,7 @@ use crate::fx::{flush, fract, wrap_index};
 use crate::memo::Memo;
 use crate::rng::Rng;
 use crate::sampler::pcm;
+use crate::sine::{self, Phase};
 use std::f32::consts::{PI, TAU};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1002,9 +1003,9 @@ impl Inst {
 pub enum Kind {
     Fm {
         p: FmPatch,
-        phase_c: f32,
-        phase_m: f32,
-        phase_t: f32,
+        phase_c: Phase,
+        phase_m: Phase,
+        phase_t: Phase,
         /// The index, tine and decay envelopes, and the tremolo.
         env: [Fall; 3],
         trem: Turn,
@@ -1012,7 +1013,7 @@ pub enum Kind {
     Rhodes {
         p: RhodesPatch,
         /// Carrier and modulator phases of the three pairs.
-        phases: [f32; 6],
+        phases: [Phase; 6],
         /// The body index, tine index, tine level and decay envelopes, and
         /// the tremolo.
         env: [Fall; 4],
@@ -1025,7 +1026,7 @@ pub enum Kind {
     },
     Pad {
         p: PadPatch,
-        phases: [f32; 3],
+        phases: [Phase; 3],
         lp: f32,
     },
     /// Karplus-Strong plucked string, tuned with a fractional-delay all-pass.
@@ -1089,9 +1090,9 @@ pub enum Kind {
     },
     Juno {
         p: JunoPatch,
-        phases: [f32; 2],
+        phases: [Phase; 2],
         lp: [f32; 2],
-        pwm_phase: f32,
+        pwm_phase: Phase,
     },
     /// `wow`: this note's rate (Hz) and phase; `bp`: high-pass and low-pass
     /// states; `noise`: the hiss's generator.
@@ -1112,7 +1113,7 @@ pub enum Kind {
     },
     Pickup {
         p: PickupPatch,
-        phases: [f32; 3],
+        phases: [Phase; 3],
         prev: f32,
         lp: f32,
         /// The body (also the note's decay), tine and tink envelopes, and
@@ -1193,9 +1194,9 @@ impl Kind {
         match patch.sound {
             Sound::Fm(p) => Kind::Fm {
                 p,
-                phase_c: 0.0,
-                phase_m: 0.0,
-                phase_t: 0.0,
+                phase_c: Phase(0),
+                phase_m: Phase(0),
+                phase_t: Phase(0),
                 env: [Fall::START; 3],
                 trem: Turn::START,
             },
@@ -1206,12 +1207,16 @@ impl Kind {
             },
             Sound::Pad(p) => Kind::Pad {
                 p,
-                phases: [rng.f32(), rng.f32(), rng.f32()],
+                phases: [
+                    Phase::at(rng.f32()),
+                    Phase::at(rng.f32()),
+                    Phase::at(rng.f32()),
+                ],
                 lp: 0.0,
             },
             Sound::Rhodes(p) => Kind::Rhodes {
                 p,
-                phases: [0.0; 6],
+                phases: [Phase(0); 6],
                 env: [Fall::START; 4],
                 trem: Turn::START,
             },
@@ -1257,9 +1262,9 @@ impl Kind {
             },
             Sound::Juno(p) => Kind::Juno {
                 p,
-                phases: [rng.f32(), rng.f32()],
+                phases: [Phase::at(rng.f32()), Phase::at(rng.f32())],
                 lp: [0.0; 2],
-                pwm_phase: rng.f32(),
+                pwm_phase: Phase::at(rng.f32()),
             },
             Sound::Tron(p) => Kind::Tron {
                 p,
@@ -1285,7 +1290,7 @@ impl Kind {
             },
             Sound::Pickup(p) => Kind::Pickup {
                 p,
-                phases: [0.0; 3],
+                phases: [Phase(0); 3],
                 prev: 0.0,
                 lp: 0.0,
                 env: [Fall::START; 3],
@@ -1341,36 +1346,25 @@ impl Fall {
     }
 }
 
-/// cos(2π·hz·t) at t = 0, 1/sr, 2/sr, …: a phasor rotated each sample in
-/// place of a `cos` (docs/PLAN3.md R0), in `f64` so it neither drifts nor
-/// grows over a note. `hz` is read on the first sample.
+/// cos(2π·hz·t) at t = 0, 1/sr, 2/sr, …: an integer phase (Q5), so it
+/// neither drifts nor grows over a note. `hz` is read on the first sample.
 #[derive(Clone, Copy)]
 pub struct Turn {
-    c: f64,
-    s: f64,
-    kc: f64,
-    ks: f64,
+    phase: u32,
+    inc: Option<u32>,
 }
 
 impl Turn {
     pub const START: Turn = Turn {
-        c: 1.0,
-        s: 0.0,
-        kc: 2.0,
-        ks: 0.0,
+        phase: 0,
+        inc: None,
     };
 
     #[inline]
     pub fn next(&mut self, hz: f32, sr: f32) -> f32 {
-        if self.kc > 1.0 {
-            let w = std::f64::consts::TAU * f64::from(hz) / f64::from(sr);
-            (self.ks, self.kc) = w.sin_cos();
-        }
-        let y = self.c as f32;
-        (self.c, self.s) = (
-            self.c * self.kc - self.s * self.ks,
-            self.s * self.kc + self.c * self.ks,
-        );
+        let inc = *self.inc.get_or_insert_with(|| sine::inc(hz, sr));
+        let y = sine::cosine(self.phase);
+        self.phase = self.phase.wrapping_add(inc);
         y
     }
 }
@@ -1541,7 +1535,7 @@ impl Voice {
         if self.vib_cents > 0.0 && ts > self.vib_delay_s {
             let t = ts - self.vib_delay_s;
             let fade = (t / VIB_FADE_S).min(1.0);
-            cents += self.vib_cents * fade * (TAU * self.vib_hz * t).sin();
+            cents += self.vib_cents * fade * sine::sin_turns(self.vib_hz * t);
         }
         if cents == 0.0 {
             1.0
@@ -1695,13 +1689,12 @@ impl Voice {
             } => {
                 let index =
                     (p.index + p.index_vel * vel) * env[0].next(p.index_decay, sr) + p.index_floor;
-                let m = (*phase_m * TAU).sin();
-                let tine =
-                    (*phase_t * TAU).sin() * env[1].next(p.tine_decay, sr) * p.tine_level * vel;
-                let c = (*phase_c * TAU + index * m).sin();
-                *phase_c = fract(*phase_c + f / sr);
-                *phase_m = fract(*phase_m + f * p.mod_ratio / sr);
-                *phase_t = fract(*phase_t + f * p.tine_ratio / sr);
+                let m = phase_m.sin();
+                let tine = phase_t.sin() * env[1].next(p.tine_decay, sr) * p.tine_level * vel;
+                let c = sine::sine(phase_c.0.wrapping_add(sine::radians(index * m)));
+                phase_c.step(f, sr);
+                phase_m.step(f * p.mod_ratio, sr);
+                phase_t.step(f * p.tine_ratio, sr);
                 let attack = (ts / 0.003).min(1.0);
                 let decay = env[2].next(1.0 / p.decay_s, sr);
                 let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - trem.next(p.trem_hz, sr));
@@ -1729,12 +1722,15 @@ impl Voice {
                 let [det, _] = self
                     .by_sr
                     .get(sr, |_| [2f32.powf(p.detune_cents / 1200.0), 0.0]);
-                let s1 = (phases[0] * TAU + body_i * (phases[1] * TAU).sin()).sin();
-                let s2 = (phases[2] * TAU + tine_i * (phases[3] * TAU).sin()).sin();
-                let s3 = (phases[4] * TAU + 0.5 * body_i * (phases[5] * TAU).sin()).sin();
+                let pm = |c: Phase, i: f32, m: Phase| {
+                    sine::sine(c.0.wrapping_add(sine::radians(i * m.sin())))
+                };
+                let s1 = pm(phases[0], body_i, phases[1]);
+                let s2 = pm(phases[2], tine_i, phases[3]);
+                let s3 = pm(phases[4], 0.5 * body_i, phases[5]);
                 let ratios = [1.0, 1.0, 1.0, p.tine_ratio, det, det];
                 for (ph, r) in phases.iter_mut().zip(ratios) {
-                    *ph = fract(*ph + f * r / sr);
+                    ph.step(f * r, sr);
                 }
                 let tine_env = env[2].next(p.tine_decay * 0.4, sr);
                 let mut x = (s1 + p.tine_level * tine_env * s2 + p.detune_level * s3)
@@ -1845,7 +1841,7 @@ impl Voice {
                 let dt = f / sr;
                 let saw1 = saw(phases[0], dt);
                 let square = saw1 - saw(fract(phases[0] + 0.5), dt);
-                let sub = (phases[1] * TAU).sin();
+                let sub = sine::sin_turns(phases[1]);
                 phases[0] = fract(phases[0] + dt);
                 phases[1] = fract(phases[1] + dt * 0.5);
                 let x = (1.0 - p.square) * saw1 + p.square * 0.5 * square + p.sub * sub;
@@ -1872,15 +1868,16 @@ impl Voice {
                 pwm_phase,
             } => {
                 let dt = f / sr;
-                *pwm_phase = fract(*pwm_phase + p.pwm_hz / sr);
-                let width = 0.5 + 0.4 * p.pwm_depth * (*pwm_phase * TAU).sin();
+                pwm_phase.step(p.pwm_hz, sr);
+                let width = 0.5 + 0.4 * p.pwm_depth * pwm_phase.sin();
                 // A pulse as the difference of two saws `width` apart.
-                let saw1 = saw(phases[0], dt);
-                let pulse = saw1 - saw(fract(phases[0] + width), dt);
+                let (p0, p1) = (phases[0].turns(), phases[1].turns());
+                let saw1 = saw(p0, dt);
+                let pulse = saw1 - saw(fract(p0 + width), dt);
                 // The sub: a square an octave down, from two saws.
-                let sub = saw(phases[1], dt * 0.5) - saw(fract(phases[1] + 0.5), dt * 0.5);
-                phases[0] = fract(phases[0] + dt);
-                phases[1] = fract(phases[1] + dt * 0.5);
+                let sub = saw(p1, dt * 0.5) - saw(fract(p1 + 0.5), dt * 0.5);
+                phases[0].step(f, sr);
+                phases[1].step(f * 0.5, sr);
                 let x = (1.0 - p.pulse) * saw1 + p.pulse * pulse * 0.5 + p.sub * sub * 0.5;
                 let open = (ts / p.attack_s).min(1.0);
                 let a = one_pole(p.cutoff + p.env * open, sr);
@@ -1902,7 +1899,7 @@ impl Voice {
             } => {
                 // This note's tape: a slow wow of its own.
                 wow[1] = fract(wow[1] + wow[0] / sr);
-                let bend = 1.0 + p.wow_cents / 1731.0 * (wow[1] * TAU).sin();
+                let bend = 1.0 + p.wow_cents / 1731.0 * sine::sin_turns(wow[1]);
                 let ff = f * bend;
                 let x = if p.strings {
                     let mut x = 0.0;
@@ -1913,9 +1910,9 @@ impl Voice {
                     }
                     x / 3.0
                 } else {
-                    let x = (phases[0] * TAU).sin()
-                        + 0.3 * (phases[1] * TAU).sin()
-                        + 0.1 * (phases[2] * TAU).sin();
+                    let x = sine::sin_turns(phases[0])
+                        + 0.3 * sine::sin_turns(phases[1])
+                        + 0.1 * sine::sin_turns(phases[2]);
                     for (ph, h) in phases.iter_mut().zip([1.0, 2.0, 3.0]) {
                         *ph = fract(*ph + ff * h / sr);
                     }
@@ -1958,7 +1955,7 @@ impl Voice {
                 let n = (*noise as f32 / u32::MAX as f32) * 2.0 - 1.0;
                 let x = s + p.noise * n;
                 *morph = fract(*morph + p.morph_hz / sr);
-                let m = 0.5 - 0.5 * (*morph * TAU).cos();
+                let m = 0.5 - 0.5 * sine::cos_turns(*morph);
                 // "oo" to "ah": formant centres and levels.
                 const OO: [f32; 3] = [300.0, 870.0, 2240.0];
                 const AH: [f32; 3] = [730.0, 1090.0, 2440.0];
@@ -2011,7 +2008,7 @@ impl Voice {
                 // The stroke: a raised cosine with unit area.
                 let n = ts * sr;
                 let x = if n < *w {
-                    (1.0 - (TAU * n / *w).cos()) / *w
+                    (1.0 - sine::cos_turns(n / *w)) / *w
                 } else {
                     0.0
                 };
@@ -2044,15 +2041,15 @@ impl Voice {
             } => {
                 let [_, ks05] = self.by_f.get(self.freq, ks_powers);
                 let decay = env[0].next(1.0 / (p.decay_s * ks05.clamp(0.35, 1.6)), sr);
-                let body = (phases[0] * TAU).sin() * decay;
+                let body = phases[0].sin() * decay;
                 // Displacements: each partial's level over its ratio, so
                 // after the pickup's differentiation it sounds at its level.
                 let tine = p.tine_level / p.tine_ratio
-                    * (phases[1] * TAU).sin()
+                    * phases[1].sin()
                     * env[1].next(1.0 / p.tine_decay_s, sr);
-                let tink = p.tink_level / 13.0 * (phases[2] * TAU).sin() * env[2].next(50.0, sr);
+                let tink = p.tink_level / 13.0 * phases[2].sin() * env[2].next(50.0, sr);
                 for (ph, r) in phases.iter_mut().zip([1.0, p.tine_ratio, 13.0]) {
-                    *ph = fract(*ph + f * r / sr);
+                    ph.step(f * r, sr);
                 }
                 let u = p.drive * vel * (body + tine + tink) + p.offset;
                 // The pickup: a Rhodes's bell of flux around the tine, or
@@ -2075,7 +2072,7 @@ impl Voice {
             }
             Kind::Bass { p, phase, lp } => {
                 let dt = f / sr;
-                let body = (*phase * TAU).sin() + p.h2 * (*phase * 2.0 * TAU).sin();
+                let body = sine::sin_turns(*phase) + p.h2 * sine::sin_turns(*phase * 2.0);
                 let cutoff = p.cutoff + p.cutoff_env * (-ts / p.cutoff_decay).exp();
                 *lp += one_pole(cutoff, sr) * (saw(*phase, dt) - *lp);
                 *phase = fract(*phase + dt);
@@ -2092,12 +2089,11 @@ impl Voice {
                 let detune = [1.0 - p.detune * 0.8, 1.0, 1.0 + p.detune];
                 let mut s = 0.0;
                 for (ph, d) in phases.iter_mut().zip(detune) {
-                    let dt = f * d / sr;
-                    s += saw(*ph, dt);
-                    *ph = fract(*ph + dt);
+                    s += saw(ph.turns(), f * d / sr);
+                    ph.step(f * d, sr);
                 }
                 s /= 3.0;
-                let cutoff = p.cutoff + p.lfo_depth * (ts * p.lfo_hz * TAU).sin();
+                let cutoff = p.cutoff + p.lfo_depth * sine::sin_turns(ts * p.lfo_hz);
                 *lp += one_pole(cutoff, sr) * (s - *lp);
                 let attack = (ts / p.attack_s).min(1.0);
                 let rel = release(p.release_s);
@@ -2185,12 +2181,12 @@ impl Voice {
             Kind::Organ { p, phases } => {
                 let mut s = 0.0;
                 for ((ph, level), ratio) in phases.iter_mut().zip(p.levels).zip(p.ratios) {
-                    s += level * (*ph * TAU).sin();
+                    s += level * sine::sin_turns(*ph);
                     *ph = fract(*ph + f * ratio / sr);
                 }
                 // Percussion: the 3rd partial again, decaying in ~0.2 s.
-                s += p.perc * (phases[2] * TAU).sin() * (-ts / 0.2).exp();
-                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - (ts * p.trem_hz * TAU).cos());
+                s += p.perc * sine::sin_turns(phases[2]) * (-ts / 0.2).exp();
+                let trem = 1.0 - p.trem_depth * 0.5 * (1.0 - sine::cos_turns(ts * p.trem_hz));
                 let attack = (ts / 0.01).min(1.0);
                 let rel = release(p.release_s);
                 if released && rel < 1e-4 {
@@ -2205,9 +2201,11 @@ impl Voice {
             } => {
                 // Vibrato fades in after ~0.25 s, like a player settling the note.
                 let vib_amt = ((ts - 0.25) / 0.4).clamp(0.0, 1.0);
-                let fv = f * (1.0 + p.vib_depth * vib_amt * (ts * p.vib_hz * TAU).sin());
-                let x = *phase * TAU;
-                let tone = x.sin() + p.h2 * (2.0 * x).sin() + p.h3 * (3.0 * x).sin();
+                let fv = f * (1.0 + p.vib_depth * vib_amt * sine::sin_turns(ts * p.vib_hz));
+                let x = *phase;
+                let tone = sine::sin_turns(x)
+                    + p.h2 * sine::sin_turns(2.0 * x)
+                    + p.h3 * sine::sin_turns(3.0 * x);
                 *phase = fract(*phase + fv / sr);
                 // Breath: noise low-passed near 3 kHz, louder in the attack.
                 *breath_lp += one_pole(3000.0, sr) * (self.noise.bipolar() - *breath_lp);
@@ -2221,7 +2219,7 @@ impl Voice {
             }
             Kind::Kick { k, phase, hp, prev } => {
                 let pitch = k.kick_hz * (1.0 + k.kick_sweep * (-ts * 30.0).exp());
-                let body = (*phase * TAU).sin() * (-ts / k.kick_decay).exp();
+                let body = sine::sin_turns(*phase) * (-ts / k.kick_decay).exp();
                 *phase = fract(*phase + pitch / sr);
                 // Click: a 1.5 ms noise burst, high-passed so it ticks
                 // rather than thumps.
@@ -2237,8 +2235,8 @@ impl Voice {
             Kind::Snare { k, lp, hp, phases } => {
                 // Heads: the first drops a little in pitch as it rings.
                 let drop = 1.0 + 0.15 * (-ts * 40.0).exp();
-                let m1 = (phases[0] * TAU).sin() * (-ts / 0.1).exp();
-                let m2 = (phases[1] * TAU).sin() * (-ts / 0.06).exp();
+                let m1 = sine::sin_turns(phases[0]) * (-ts / 0.1).exp();
+                let m2 = sine::sin_turns(phases[1]) * (-ts / 0.06).exp();
                 phases[0] = fract(phases[0] + k.snare_hz[0] * drop / sr);
                 phases[1] = fract(phases[1] + k.snare_hz[1] / sr);
                 // Snappy: noise band-limited to about 1–7 kHz.
@@ -2289,7 +2287,7 @@ impl Voice {
                 } else {
                     0.0
                 };
-                let tone = (phases[0] * TAU).sin() * 0.6 + (phases[1] * TAU).sin() * 0.4;
+                let tone = sine::sin_turns(phases[0]) * 0.6 + sine::sin_turns(phases[1]) * 0.4;
                 phases[0] = fract(phases[0] + 1720.0 / sr);
                 phases[1] = fract(phases[1] + 830.0 / sr);
                 let env = (-ts / 0.022).exp();
@@ -2322,7 +2320,7 @@ impl Voice {
                 let bright = *lp - *hp;
                 let mut ring = 0.0;
                 for (p, (hz, a)) in phases.iter_mut().zip(TAMB_JINGLES) {
-                    ring += (*p * TAU).sin() * a;
+                    ring += sine::sin_turns(*p) * a;
                     *p = fract(*p + hz / sr);
                 }
                 let attack = (ts / 0.004).min(1.0);
@@ -2339,7 +2337,7 @@ impl Voice {
                 lp,
             } => {
                 let f = *hz * (1.0 + 0.3 * (-ts / 0.01).exp());
-                let tone = (*phase * TAU).sin();
+                let tone = sine::sin_turns(*phase);
                 *phase = fract(*phase + f / sr);
                 *lp += 0.3 * (self.noise.bipolar() - *lp);
                 let slap = *lp * (-ts / 0.004).exp();
@@ -2562,7 +2560,8 @@ mod tests {
     use super::*;
 
     /// `Fall` and `Turn` stay within an `f32` rounding of the `exp` and
-    /// `cos` they replace over a ten-minute note.
+    /// `cos` they replace over a ten-minute note (`Turn` at the rate its
+    /// whole-number step gives).
     #[test]
     fn running_envelopes_follow_exp_and_cos() {
         let sr = 48_000.0f32;
@@ -2579,9 +2578,11 @@ mod tests {
         }
         for hz in [0.3f32, 4.8, 6.0] {
             let mut turn = Turn::START;
+            // At the rate the whole-number step gives (within 1.1e-5 Hz).
+            let step = f64::from(sine::inc(hz, sr));
             for n in 0..600 * 48_000u32 {
-                let want =
-                    (std::f64::consts::TAU * f64::from(hz) * f64::from(n) / f64::from(sr)).cos();
+                let turns = (step * f64::from(n) / 4_294_967_296.0).fract();
+                let want = (std::f64::consts::TAU * turns).cos();
                 let got = f64::from(turn.next(hz, sr));
                 assert!((got - want).abs() < 1e-6, "{hz} Hz at {n}: {got} vs {want}");
             }

@@ -7,6 +7,7 @@ use crate::rng::Rng;
 #[cfg(test)]
 use crate::sampler::to_pcm;
 use crate::sampler::{pcm, Pcm};
+use crate::sine::{cos_turns, sin_turns};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 /// The phase (0..1) of something turning `hz` times a second, `pos`
@@ -15,9 +16,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 /// it, the same whether the track played up to there or not, and it never
 /// loses precision however long the track runs.
 pub fn phase_at(hz: f32, sr: f32, pos: u64) -> f32 {
-    let inc = (f64::from(hz) / f64::from(sr) * 4_294_967_296.0).round() as i64 as u32;
-    let p = inc.wrapping_mul(pos as u32);
-    (p >> 8) as f32 * (1.0 / 16_777_216.0)
+    crate::sine::turns(crate::sine::inc(hz, sr).wrapping_mul(pos as u32))
 }
 
 /// Smooth 1/f-like noise (-1..1 or so) at `pos` samples, from a hash of
@@ -628,9 +627,9 @@ impl WowFlutter {
         };
         let drift = drift.clamp(-2.5, 2.5);
         let delay_ms = Self::CENTRE_MS
-            + self.wow_depth_ms * (wow * TAU).sin()
+            + self.wow_depth_ms * sin_turns(wow)
             + drift
-            + self.flutter_depth_ms * (flutter * TAU).sin();
+            + self.flutter_depth_ms * sin_turns(flutter);
         let d = delay_ms * 0.001 * sr;
         let (i, j, frac) = behind(self.w, n, d);
         let (a, b) = (self.buf[i], self.buf[j]);
@@ -735,7 +734,7 @@ impl AutoPan {
         let phase = phase_at(self.rate_hz, sr, pos);
         // A triangle rounded by a sine: no corners to click.
         let tri = 4.0 * (phase - 0.5).abs() - 1.0;
-        let lfo = (tri * std::f32::consts::FRAC_PI_2).sin();
+        let lfo = sin_turns(tri * 0.25);
         let half = 0.5 * self.depth;
         [
             x[0] * (1.0 - half * (1.0 + lfo)),
@@ -778,7 +777,7 @@ impl Azimuth {
         }
         self.buf[self.w] = x[1];
         let phase = phase_at(self.rate_hz, sr, pos);
-        let gap = self.max_us * 1e-6 * sr * 0.5 * (1.0 - (phase * TAU).cos());
+        let gap = self.max_us * 1e-6 * sr * 0.5 * (1.0 - cos_turns(phase));
         let gap = gap.min(6.0);
         // (It used to weigh the two the wrong way round, a sample or two
         // late between whole samples.)
@@ -952,7 +951,7 @@ impl Wear {
             return x;
         }
         let phase = phase_at(self.wobble_hz, sr, pos);
-        let wobble = self.wobble_db * 0.5 * (phase * TAU).sin();
+        let wobble = self.wobble_db * 0.5 * sin_turns(phase);
         if self.next == 0 {
             // Exponential gaps: a dropout every `MEAN_GAP_S` on average,
             // lasting 50 to 150 ms.
@@ -1261,7 +1260,7 @@ impl Plate {
             y = d.process(y);
         }
         self.phase = fract(self.phase + self.mod_inc);
-        let wob = (self.phase * TAU).sin() * self.excursion;
+        let wob = sin_turns(self.phase) * self.excursion;
         let wobs = [wob, -wob];
         let dl = [self.lens[0], self.lens[2]];
         let d2l = [self.lens[1], self.lens[3]];
@@ -1502,8 +1501,8 @@ impl Freeze {
                 break;
             }
             for (b, &m) in self.mag.iter().enumerate() {
-                let ph = self.rng.f32() * TAU;
-                let (s, c) = ph.sin_cos();
+                let p = crate::sine::phase(self.rng.f32());
+                let (s, c) = (crate::sine::sine(p), crate::sine::cosine(p));
                 self.re[b] = m * c;
                 self.im[b] = m * s;
                 if b > 0 && b < n / 2 {
@@ -2210,7 +2209,7 @@ impl Ambience {
             // Each droplet decays by `decay`.
             for d in &mut self.drops {
                 if d.amp > 1e-4 {
-                    let s = (d.phase * TAU).sin() * d.amp * g;
+                    let s = sin_turns(d.phase) * d.amp * g;
                     out[0] += s * d.gains[0];
                     out[1] += s * d.gains[1];
                     d.phase = fract(d.phase + d.inc);
@@ -2626,7 +2625,7 @@ mod tests {
     fn phases_come_from_the_position() {
         let sr = 48_000.0;
         for hz in [0.07f32, 0.5, 3.3, 7.3] {
-            let inc = (f64::from(hz) / f64::from(sr) * 4_294_967_296.0).round() as u32;
+            let inc = crate::sine::inc(hz, sr);
             let mut acc = 0u32;
             for pos in 0..100_000u64 {
                 assert_eq!(phase_at(hz, sr, pos), (acc >> 8) as f32 / 16_777_216.0);

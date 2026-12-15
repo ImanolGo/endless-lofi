@@ -29,6 +29,7 @@ pub mod mood;
 pub mod profile;
 pub mod rng;
 pub mod sampler;
+pub mod sine;
 pub mod song;
 pub mod synth;
 pub mod theory;
