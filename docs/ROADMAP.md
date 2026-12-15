@@ -6,7 +6,7 @@
 
 **Now: round 3, from captivating to released** ([PLAN3.md](PLAN3.md)). The goal is a 1.0 that people other than the owner install, leave on for hours and share. Every sound PR still waits for the owner to listen (AGENTS.md, Workflow).
 
-**In progress: K3, variation by subtraction** (15 December 2026). First step (a sound PR, waiting for the owner to listen): the tempo no longer drifts over a track (it drifted up to 1.5% on a 1/f curve, so a loop came back a little slower or faster and didn't line up with itself); the outro still slows. Per-track loop corr, `cargo xtask loopcost 600 4`: focus 0.523 → 0.573 (every seed ≥ 0.56), work 0.457 → 0.516, energize 0.451 → 0.490, relax 0.439 → 0.490, sleep unchanged (0.30). Work and energize's seed 1 are still under target, and the variations K2 measured add at most 0.035 more in work, so the rest of the gap is outside K2's list. **Next:** find what else keeps work and energize from repeating.
+**In progress: K3, variation by subtraction** (15 December 2026). First step (#134, listened to and merged): the tempo no longer drifts over a track (it drifted up to 1.5% on a 1/f curve, so a loop came back a little slower or faster and didn't line up with itself); the outro still slows. Per-track loop corr, `cargo xtask loopcost 600 4`: focus 0.523 → 0.573 (every seed ≥ 0.56), work 0.457 → 0.516, energize 0.451 → 0.490, relax 0.439 → 0.490, sleep unchanged (0.30). Work and energize's seed 1 are still under target, and the variations K2 measured add at most 0.035 more in work, so the rest of the gap is outside K2's list. **Next:** find what else keeps work and energize from repeating.
 
 **Done: K2, what costs loop-likeness** (15 December 2026). `Engine::new_without(sr, seed, mood, &[variation])` switches round-2 variations off from the first track (detune, drift, tempo, phrase, form, fills, chops, perc-b, counter, textures, tape; each draws its random numbers as before, and with none off the output is bit-identical), and `cargo xtask loopcost [seconds] [seeds] [variation ...]` measures the per-track loop corr with each off in turn (table in SOUND.md). The tempo's 1/f drift (up to 1.5% over a track) is nearly the whole loss: without it focus goes from 0.523 to 0.573, work 0.457 to 0.516, energize 0.451 to 0.490, relax 0.439 to 0.490; sleep doesn't move. The form templates help (the classic form alone scores 0.01–0.07 lower); everything else is within ±0.01. The targets are now per mood (the owner's decision, 15 December 2026): focus and work ≥ 0.56, energize ≥ 0.50, relax ≥ 0.40, sleep ≥ 0.27; relax and sleep already meet theirs. 
 
@@ -28,18 +28,18 @@ Steps that don't change the sound can run while a sound PR waits. The order is i
 - [x] R0 performance benchmark: `cargo xtask bench`, a `?bench` page on the web, an Android debug screen; fix the worst offenders bit-identically (the desktop bench and a per-stage profile in #107; denormals flushed and coefficients cached, bit-identical, in #108; `fract` and `floor` without library calls in #109; ring-buffer indices without division in #110; voice envelopes in #111; `cargo xtask bench --web` in #112; the worklet warmed up before the music in #113; samples kept as 16-bit in #114; garbage-collection pauses told apart in #115; other voices' envelopes tried and dropped; Android measured over adb in #116 and on battery: 3.7% an hour, no underruns. The Node bench stands in for a `?bench` page and adb for an Android screen)
 - [x] R1 long runs: `cargo xtask soak <hours>` (#123; drift and heap checks, 8 hours of every mood: no drift, no growth, finite; work reaches the voice limit in a dense track, and only steals above −60 dBFS count)
 - [x] R2 determinism across targets: note-event hashes on x86-64, ARM64 and WASM (`cargo xtask determinism`, all the same, #121); the audio comparison found modal voices cut short at a zero crossing, fixed in #122, and now fails above −60 dB
-- [ ] R3 budgets in CI: download, package size, licences (`cargo xtask budgets`; in budget once the Rhodes is out, #129; the web budget raised to 11 MB for a listener)
+- [x] R3 budgets: download, package size, licences (`cargo xtask budgets --check`, #125; every budget met since the Rhodes is out, #129, and the APK is counted by its entries, #131; the web budget raised to 11 MB for a listener); it joins the nightly checks once CI is back
 - [x] R4 golden renders for every effect: 15 effects and the vinyl surface on four fixed inputs (impulse, sweep, noise, a drum loop), hashed in `tests/golden/fx.txt`; each effect at zero amount passes its input through, the limiter delayed by its lookahead (#120)
 
 **Keep the loop:**
 
 Loop-likeness regressed in round 2: 16 of 20 renders are below target ([PLAN3.md section 5, K](PLAN3.md#k-keep-the-loop)).
-- [ ] K1 loop-likeness per track, on the engine's track clock; target raised to ≥ 0.56
-- [ ] K2 what costs loop-likeness: each round-2 variation switched off in turn, a table in `SOUND.md`
-- [ ] K3 variation by subtraction: the loop repeats bar for bar within a section, changes on 4- or 8-bar boundaries
+- [x] K1 loop-likeness per track, on the engine's track clock (#132); targets per mood since K2: focus and work ≥ 0.56, energize ≥ 0.50, relax ≥ 0.40, sleep ≥ 0.27
+- [x] K2 what costs loop-likeness: each round-2 variation switched off in turn, a table in `SOUND.md` (`cargo xtask loopcost`, #133): the tempo's drift was nearly the whole loss
+- [ ] K3 variation by subtraction: the loop repeats bar for bar within a section, changes on 4- or 8-bar boundaries (in progress: the tempo holds, #134; focus in target, work and energize not yet)
 
 **Evaluation:**
-- [ ] E1 the listening panel (10–20 listeners, `tools/panel/`, results in `docs/PANEL.md`); once now, once before the release
+- [ ] E1 the listening panel (10–20 listeners, `tools/panel/`, results in `docs/PANEL.md`); after the composition and sound work (the owner's decision, 15 December 2026), and once more before the release
 - [ ] E2 instrument tournament: every recorded instrument against its synthesized voice, blind
 - [ ] E3 fatigue check, then retune V1 and V2
 
