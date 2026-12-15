@@ -42,6 +42,11 @@ pub struct Audit {
     /// Best mel-spectrogram self-correlation at lags of 4 to 40 s, and that
     /// lag in seconds. `None` when the render is too short.
     pub loop_corr: Option<(f64, f64)>,
+    /// The same correlation within each track, on the engine's track
+    /// clock, averaged over the tracks weighted by length
+    /// (`loop_corr_tracks`): track changes don't count against it. `None`
+    /// when no track is long enough.
+    pub loop_track: Option<f64>,
     /// Side over mid energy over the whole band (dB).
     pub side_mid: f64,
     /// Side over mid energy between 200 Hz and 2 kHz, and from 2 to
@@ -134,6 +139,7 @@ pub fn audit(mood: Mood, seed: u64, seconds: f32, sr: u32) -> Audit {
         rolloff99: rolloff(&spec_mid, sr, 0.99),
         centroid: centroid(&spec_mid, sr),
         loop_corr: loop_corr(&mid, sr),
+        loop_track: loop_corr_tracks(&mid, &tracks, pump_hop(sr), sr),
         side_mid: power_db(energy(&side) / energy(&mid).max(1e-30)),
         side_mid_200_2k: width(200.0, 2000.0),
         side_mid_2k: width(2000.0, 16_000.0),
@@ -587,9 +593,15 @@ pub fn checks(mood: Mood, a: &Audit) -> Vec<Check> {
             1,
         ),
         Check {
-            name: "loop corr",
+            name: "loop corr, per track",
+            value: a.loop_track,
+            band: ge(LOOP_TRACK_MIN),
+            digits: 2,
+        },
+        Check {
+            name: "loop corr, whole render",
             value: a.loop_corr.map(|(c, _)| c),
-            band: ge(0.5),
+            band: None,
             digits: 2,
         },
         row(
@@ -726,21 +738,62 @@ pub fn checks(mood: Mood, a: &Audit) -> Vec<Check> {
 /// the FFT and hop with the sample rate and placing the mel filters only up
 /// to 5512.5 Hz, so no resampling is needed. At 44.1 kHz that is 8192 / 4096.
 pub fn loop_corr(x: &[f32], sr: f64) -> Option<(f64, f64)> {
+    let start = (20.0 * sr) as usize;
+    let len = ((150.0 * sr) as usize).min(x.len().saturating_sub(start));
+    best_loop(&x[start.min(x.len())..start.min(x.len()) + len], sr)
+}
+
+/// The per-track loop corr target: the references' 20th percentile
+/// (PLAN3 section 4, K1).
+pub const LOOP_TRACK_MIN: f64 = 0.56;
+
+/// Tracks shorter than this (s) are left out of `loop_corr_tracks`: the
+/// lags reach 40 s, and a track needs a few loops past that.
+pub const LOOP_TRACK_MIN_S: f64 = 60.0;
+
+/// `loop_corr` within each track: `tracks[k]` is the track playing after
+/// `k + 1` hops of `hop` samples (`Status::track`). Each track of at
+/// least `LOOP_TRACK_MIN_S` is measured on its own, its first and last
+/// 2 s left out (the crossfade), and the results are averaged weighted by
+/// length, so the change from one track to the next, which no loop
+/// survives, isn't counted against the music.
+pub fn loop_corr_tracks(x: &[f32], tracks: &[u64], hop: usize, sr: f64) -> Option<f64> {
+    let edge = (2.0 * sr) as usize;
+    let (mut sum, mut weight) = (0.0, 0.0);
+    let mut k = 0;
+    while k < tracks.len() {
+        let mut end = k;
+        while end + 1 < tracks.len() && tracks[end + 1] == tracks[k] {
+            end += 1;
+        }
+        let (a, b) = ((k * hop).min(x.len()), ((end + 1) * hop).min(x.len()));
+        if (b - a) as f64 >= LOOP_TRACK_MIN_S * sr {
+            if let Some((c, _)) = best_loop(&x[a + edge..b - edge], sr) {
+                sum += c * (b - a) as f64;
+                weight += (b - a) as f64;
+            }
+        }
+        k = end + 1;
+    }
+    (weight > 0.0).then(|| sum / weight)
+}
+
+/// `loop_corr`'s measure over all of `x`: the best correlation and its
+/// lag in seconds, or `None` if `x` is too short for the longest lag.
+fn best_loop(x: &[f32], sr: f64) -> Option<(f64, f64)> {
     const REF_SR: f64 = 11_025.0;
     const REF_FFT: usize = 2048;
     const MELS: usize = 48;
     let scale = sr / REF_SR;
     let n_fft = (REF_FFT as f64 * scale).round() as usize;
     let hop = n_fft / 2;
-    let start = (20.0 * sr) as usize;
-    let len = ((150.0 * sr) as usize).min(x.len().saturating_sub(start));
+    let len = x.len();
     let fps = sr / hop as f64;
     let (min_lag, max_lag) = ((4.0 * fps) as usize, (40.0 * fps) as usize);
     let frames = 1 + len / hop;
     if frames <= max_lag + 1 {
         return None;
     }
-    let x = &x[start..start + len];
 
     // Centered frames, zero-padded at the ends (librosa's `center=True`).
     let bins = n_fft / 2 + 1;
@@ -866,7 +919,7 @@ mod tests {
         );
         assert!(checks(Mood::Focus, &a)
             .iter()
-            .all(|c| c.band.is_some() || c.value.is_some()));
+            .all(|c| c.band.is_some() || c.value.is_some() || c.name.ends_with("whole render")));
         assert!(a.drums_to_music.is_some_and(f64::is_finite));
         assert!(
             a.loop_corr.is_none(),
@@ -989,6 +1042,26 @@ mod tests {
         let (corr, lag) = loop_corr(&looped, sr).unwrap();
         assert!(corr > 0.9, "{corr}");
         assert!((lag % 8.0).min(8.0 - lag % 8.0) < 0.2, "{lag}");
+
+        // Per track: two tracks, each one loop of its own; the change
+        // between them doesn't count.
+        let other: Vec<f32> = (0..(8.0 * sr) as usize).map(|_| noise()).collect();
+        let hop = 100;
+        let half = (90.0 * sr) as usize / hop * hop;
+        let two: Vec<f32> = looped[..half]
+            .iter()
+            .chain(other.iter().cycle().take(half))
+            .copied()
+            .collect();
+        let tracks: Vec<u64> = (0..two.len() / hop)
+            .map(|k| (k * hop >= half) as u64)
+            .collect();
+        let per_track = loop_corr_tracks(&two, &tracks, hop, sr).unwrap();
+        assert!(per_track >= 0.9, "{per_track}");
+        let short: Vec<u64> = (0..two.len() / hop)
+            .map(|k| (k * hop / (30 * 8000)) as u64)
+            .collect();
+        assert!(loop_corr_tracks(&two, &short, hop, sr).is_none());
 
         let fresh: Vec<f32> = (0..(180.0 * sr) as usize).map(|_| noise()).collect();
         assert!(loop_corr(&fresh, sr).unwrap().0 < 0.2);
