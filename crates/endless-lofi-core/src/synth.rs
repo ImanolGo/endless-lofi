@@ -6,7 +6,7 @@
 //! varied copy of the preset ([`Inst::patch`]), so the same instrument never
 //! sounds exactly the same twice.
 
-use crate::fx::{flush, fract, wrap_index};
+use crate::fx::{flush, fract, wrap_index, Oversample};
 use crate::memo::Memo;
 use crate::rng::Rng;
 use crate::sampler::pcm;
@@ -1083,10 +1083,12 @@ pub enum Kind {
         lp: [f32; 3],
         noise: u32,
     },
+    /// The filter runs at twice the rate (Q1), its saturation inside.
     Ladder {
         p: LadderPatch,
         phases: [f32; 2],
         y: [f32; 4],
+        os: Oversample,
     },
     Juno {
         p: JunoPatch,
@@ -1120,6 +1122,8 @@ pub enum Kind {
         /// the tremolo.
         env: [Fall; 3],
         trem: Turn,
+        /// The pickup's curve at twice the rate (Q1).
+        os: Oversample,
     },
     /// 808-style kick: a sine whose pitch falls fast to the kit's note,
     /// a click on top, driven into a soft clipper.
@@ -1259,6 +1263,7 @@ impl Kind {
                 p,
                 phases: [rng.f32(), rng.f32()],
                 y: [0.0; 4],
+                os: Oversample::default(),
             },
             Sound::Juno(p) => Kind::Juno {
                 p,
@@ -1295,9 +1300,25 @@ impl Kind {
                 lp: 0.0,
                 env: [Fall::START; 3],
                 trem: Turn::START,
+                os: Oversample::default(),
             },
         }
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The pickup and the ladder at the base rate, for `oversampling_in_voices`.
+    static PLAIN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// True if a test runs the voices without oversampling.
+#[inline]
+fn plain() -> bool {
+    #[cfg(test)]
+    return PLAIN.with(|p| p.get());
+    #[cfg(not(test))]
+    false
 }
 
 /// PolyBLEP correction for a saw at phase `t` (0..1) with phase step `dt`.
@@ -1837,7 +1858,7 @@ impl Voice {
                 }
                 lp[1] * rel * vel * 1.6
             }
-            Kind::Ladder { p, phases, y } => {
+            Kind::Ladder { p, phases, y, os } => {
                 let dt = f / sr;
                 let saw1 = saw(phases[0], dt);
                 let square = saw1 - saw(fract(phases[0] + 0.5), dt);
@@ -1846,20 +1867,27 @@ impl Voice {
                 phases[1] = fract(phases[1] + dt * 0.5);
                 let x = (1.0 - p.square) * saw1 + p.square * 0.5 * square + p.sub * sub;
                 let fc = (p.cutoff + p.env * vel * (-ts / p.env_decay).exp()).min(sr * 0.3);
-                let g = 1.0 - (-TAU * fc / sr).exp();
+                // At twice the rate, so the coefficient for 2·sr.
+                let rate = if plain() { sr } else { 2.0 * sr };
+                let g = 1.0 - (-TAU * fc / rate).exp();
                 let k = 3.6 * p.res;
-                let u = (p.drive * (x - k * y[3])).tanh();
-                y[0] += g * (u - y[0].tanh());
-                y[1] += g * (y[0].tanh() - y[1].tanh());
-                y[2] += g * (y[1].tanh() - y[2].tanh());
-                y[3] += g * (y[2].tanh() - y[3].tanh());
+                let drv = p.drive;
+                let mut step = |x: f32| {
+                    let u = (drv * (x - k * y[3])).tanh();
+                    y[0] += g * (u - y[0].tanh());
+                    y[1] += g * (y[0].tanh() - y[1].tanh());
+                    y[2] += g * (y[1].tanh() - y[2].tanh());
+                    y[3] += g * (y[2].tanh() - y[3].tanh());
+                    y[3]
+                };
+                let out = if plain() { step(x) } else { os.run(x, step) };
                 let attack = (ts / 0.003).min(1.0);
                 let decay = p.sustain + (1.0 - p.sustain) * (-ts / p.decay_s).exp();
                 let rel = release(p.release_s);
                 if released && rel < 1e-4 {
                     self.done = true;
                 }
-                y[3] * (1.0 + 0.5 * k) * attack * decay * rel * vel * 0.7
+                out * (1.0 + 0.5 * k) * attack * decay * rel * vel * 0.7
             }
             Kind::Juno {
                 p,
@@ -2038,6 +2066,7 @@ impl Voice {
                 lp,
                 env,
                 trem,
+                os,
             } => {
                 let [_, ks05] = self.by_f.get(self.freq, ks_powers);
                 let decay = env[0].next(1.0 / (p.decay_s * ks05.clamp(0.35, 1.6)), sr);
@@ -2054,7 +2083,16 @@ impl Voice {
                 let u = p.drive * vel * (body + tine + tink) + p.offset;
                 // The pickup: a Rhodes's bell of flux around the tine, or
                 // a Wurlitzer reed's saturating curve.
-                let flux = if p.reed { u.tanh() } else { u / (1.0 + u * u) };
+                let reed = p.reed;
+                let curve = |u: f32| if reed { u.tanh() } else { u / (1.0 + u * u) };
+                // Settle the filters on the note's first sample (the offset
+                // alone), so their rise isn't differentiated into a click.
+                if ts == 0.0 {
+                    for _ in 0..32 {
+                        os.run(u, curve);
+                    }
+                }
+                let flux = if plain() { curve(u) } else { os.run(u, curve) };
                 // Voltage: the change of flux, scaled to unity at the note.
                 let v = (flux - *prev) * sr / (TAU * f) / p.drive;
                 let first = ts == 0.0;
@@ -2585,6 +2623,61 @@ mod tests {
                 let want = (std::f64::consts::TAU * turns).cos();
                 let got = f64::from(turn.next(hz, sr));
                 assert!((got - want).abs() < 1e-6, "{hz} Hz at {n}: {got} vs {want}");
+            }
+        }
+    }
+
+    /// Q1: what oversampling buys the pickup e-pianos and the ladder bass:
+    /// notes across their range at full velocity, at 1x and 2x; the
+    /// energy at 16-22 kHz, where the aliases fold and these dark voices
+    /// have little of their own (dB under the note).
+    /// `cargo test -p endless-lofi-core --release --lib oversampling_in_voices -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn oversampling_in_voices() {
+        let sr = 48_000.0;
+        let n = 4_096;
+        let fft = crate::fft::Fft::new(n);
+        let top = |x: &[f32]| -> f64 {
+            let (mut band, mut all) = (0.0f64, 0.0f64);
+            for block in x.chunks_exact(n) {
+                let mut re: Vec<f32> = block
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| v * (0.5 - 0.5 * (TAU * i as f32 / n as f32).cos()))
+                    .collect();
+                let mut im = vec![0.0; n];
+                fft.run(&mut re, &mut im, false);
+                for k in 1..n / 2 {
+                    let p = f64::from(re[k] * re[k] + im[k] * im[k]);
+                    all += p;
+                    if (16_000.0..22_000.0).contains(&(k as f32 * sr / n as f32)) {
+                        band += p;
+                    }
+                }
+            }
+            10.0 * (band / all.max(1e-30)).max(1e-30).log10()
+        };
+        for (inst, notes) in [
+            (Inst::PickupEPiano, [48, 60, 72, 84, 96]),
+            (Inst::Wurli, [48, 60, 72, 84, 96]),
+            (Inst::LadderBass, [28, 36, 43, 48, 55]),
+        ] {
+            for note in notes {
+                let hz = 440.0 * 2f32.powf((note as f32 - 69.0) / 12.0);
+                let mut db = [0.0; 2];
+                for (i, plain) in [true, false].into_iter().enumerate() {
+                    PLAIN.with(|p| p.set(plain));
+                    let kind = Kind::from_patch(&inst.preset(), &mut Rng::new(1));
+                    let mut v = Voice::new(kind, Bus::Keys, hz, 1.0, 0, 24_000, 0.0, 1.0, 9);
+                    let x: Vec<f32> = (0..48_000).map(|_| v.tick(sr)).collect();
+                    db[i] = top(&x);
+                }
+                PLAIN.with(|p| p.set(false));
+                println!(
+                    "{inst:?} note {note}: 16-22 kHz {:.1} dB at 1x, {:.1} at 2x",
+                    db[0], db[1]
+                );
             }
         }
     }

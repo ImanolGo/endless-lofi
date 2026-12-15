@@ -11,8 +11,8 @@ use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS, PERCUSSION};
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
-    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, Place, Plate, Tape, TapeEcho, TapeStop, Texture,
-    Vinyl, Wear, WowFlutter,
+    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, Oversample, Place, Plate, Tape, TapeEcho,
+    TapeStop, Texture, Vinyl, Wear, WowFlutter,
 };
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
@@ -1058,6 +1058,9 @@ pub struct Engine {
     /// Two high-passes on the side channel: lows are mono.
     side_hp: [Biquad; 2],
     glue: Glue,
+    /// The bus curves at twice the rate (Q1): the bass's drive, the
+    /// drums' one-sided clip and their drive, per channel.
+    bus_os: [[Oversample; 2]; 3],
     crush: Glue,
     glue_rng: Rng,
     /// The hook's development (C1): variants, the plan of passes, reveal
@@ -1163,6 +1166,10 @@ pub struct Engine {
     /// loop's repeat test (K3).
     #[cfg(test)]
     play_log: Vec<(Role, u32, u32, i32, f32)>,
+    /// What the bus curves get (bass drive, drums' clip, drums' drive),
+    /// left channel, when a test asks (`oversampling_report`).
+    #[cfg(test)]
+    curve_taps: Option<Vec<[f32; 3]>>,
 }
 
 impl Engine {
@@ -1314,6 +1321,7 @@ impl Engine {
                 .map(|_| Delay::new((WowFlutter::CENTRE_MS * 0.001 * sample_rate) as usize)),
             side_hp: [Biquad::highpass(sample_rate, MONO_BELOW_HZ, 0.707); 2],
             glue: Glue::new(sample_rate),
+            bus_os: [[Oversample::default(); 2]; 3],
             crush: Glue::new(sample_rate),
             glue_rng: Rng::new(seed ^ GLUE_SEED),
             hook_rng: Rng::new(seed ^ HOOK_SEED),
@@ -1400,6 +1408,8 @@ impl Engine {
             chord_log: Vec::new(),
             #[cfg(test)]
             play_log: Vec::new(),
+            #[cfg(test)]
+            curve_taps: None,
         };
         e.track.key = e.rng.below(12) as i32;
         e.new_track();
@@ -3576,20 +3586,35 @@ impl Engine {
 
         // Bass: ducked, a little warmth. Drums: sampler crunch, then tape
         // driven hardest. Both wait for the wow line's delay.
-        let bass = bass.map(|x| BASS_MAKEUP * drive(x * duck * BASS_GAIN, BASS_DRIVE));
+        #[cfg(test)]
+        let tap_bass = bass[0] * duck * BASS_GAIN;
+        let os = &mut self.bus_os;
+        let bass = [0, 1].map(|ch| {
+            BASS_MAKEUP * os[0][ch].run(bass[ch] * duck * BASS_GAIN, |x| drive(x, BASS_DRIVE))
+        });
         // Overtones of the bass for small speakers.
         let h = self.bass_harm.process(0.5 * (bass[0] + bass[1]));
         let bass = [bass[0] + h, bass[1] + h];
         // Drums: a one-sided clip, the sampler crunch (the 808 voices only:
         // a kit's recordings are already 12-bit at 26 kHz), then tape.
         let sampled_kit = self.sample_kit().is_some();
-        let drums = drums.map(|x| one_sided(x * DRUM_TRIM, DRUM_CLIP));
+        #[cfg(test)]
+        let tap_clip = drums[0] * DRUM_TRIM;
+        let os = &mut self.bus_os;
+        let drums =
+            [0, 1].map(|ch| os[1][ch].run(drums[ch] * DRUM_TRIM, |x| one_sided(x, DRUM_CLIP)));
         let drums = if sampled_kit {
             drums
         } else {
             self.crunch.process(self.sr, drums)
         };
-        let drums = drums.map(|x| DRUM_MAKEUP * drive(x * DRUM_GAIN, DRUM_DRIVE));
+        #[cfg(test)]
+        if let Some(t) = &mut self.curve_taps {
+            t.push([tap_bass, tap_clip, drums[0] * DRUM_GAIN]);
+        }
+        let os = &mut self.bus_os;
+        let drums = [0, 1]
+            .map(|ch| DRUM_MAKEUP * os[2][ch].run(drums[ch] * DRUM_GAIN, |x| drive(x, DRUM_DRIVE)));
         let drums = self.drum_lpf.process(drums);
         // The snare's short room (M5).
         let x = self.room_bp[0].process(snare);
@@ -5678,6 +5703,124 @@ mod tests {
                 for (role, part, p, a, b) in loop_repeats(mood, seed, &off) {
                     println!("{mood:?} seed {seed} {role:?} {part} pass {p}: first only {a:?}; this only {b:?}");
                 }
+            }
+        }
+    }
+
+    /// Q1: what oversampling buys each bus curve on real music. Each
+    /// stage's input is recorded during a render, then run through the
+    /// curve at 1x, 2x and 8x (the reference); aliases fold into the top
+    /// of the band, where this music has little of its own, so the report
+    /// is the energy at 16-22 kHz against the reference's (dB).
+    /// `cargo test -p endless-lofi-core --release --lib oversampling_report -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn oversampling_report() {
+        let sr = 48_000.0;
+        let n = 4_096;
+        let fft = crate::fft::Fft::new(n);
+        let top = |x: &[f32]| -> f64 {
+            let (mut band, mut all) = (0.0f64, 0.0f64);
+            for block in x.chunks_exact(n).skip(2) {
+                let mut re: Vec<f32> = block
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        v * (0.5 - 0.5 * (std::f32::consts::TAU * i as f32 / n as f32).cos())
+                    })
+                    .collect();
+                let mut im = vec![0.0; n];
+                fft.run(&mut re, &mut im, false);
+                for k in 1..n / 2 {
+                    let p = f64::from(re[k] * re[k] + im[k] * im[k]);
+                    let f = k as f32 * sr / n as f32;
+                    all += p;
+                    if (16_000.0..22_000.0).contains(&f) {
+                        band += p;
+                    }
+                }
+            }
+            band / all.max(1e-30)
+        };
+        type Curve = fn(f32) -> f32;
+        let curves: [(&str, Curve); 3] = [
+            ("bass drive", |x| drive(x, BASS_DRIVE)),
+            ("drums' one-sided clip", |x| one_sided(x, DRUM_CLIP)),
+            ("drums' drive", |x| drive(x, DRUM_DRIVE)),
+        ];
+        for mood in Mood::ALL {
+            let mut e = Engine::new(sr, 1, mood);
+            e.curve_taps = Some(Vec::new());
+            e.tape.tap = Some(Vec::new());
+            e.glue.tap = Some(Vec::new());
+            let mut buf = vec![0.0; 512];
+            for _ in 0..(60.0 * sr) as usize / 256 {
+                e.render(&mut buf);
+            }
+            let taps = e.curve_taps.take().unwrap();
+            // Tape and glue: their curves with the settings they ran at.
+            let tape = e.tape.tap.take().unwrap();
+            let glue = e.glue.tap.take().unwrap();
+            let runs: [(&str, Vec<[f32; 3]>); 2] = [
+                ("tape", tape),
+                (
+                    "glue clip",
+                    glue.iter().map(|g| [g[0], g[1], 0.0]).collect(),
+                ),
+            ];
+            for (name, xs) in runs {
+                if xs.is_empty() {
+                    continue;
+                }
+                let curve = |t: [f32; 3], y: f32| {
+                    if name == "tape" {
+                        let (d, b) = (t[1], t[2]);
+                        (d * (y + b)).tanh() / d - (d * b).tanh() / d
+                    } else {
+                        drive(y, t[1])
+                    }
+                };
+                let one: Vec<f32> = xs.iter().map(|&t| curve(t, t[0])).collect();
+                let mut os = Oversample::default();
+                let two: Vec<f32> = xs.iter().map(|&t| os.run(t[0], |y| curve(t, y))).collect();
+                let (mut a, mut b, mut c) = (
+                    Oversample::default(),
+                    Oversample::default(),
+                    Oversample::default(),
+                );
+                let eight: Vec<f32> = xs
+                    .iter()
+                    .map(|&t| a.run(t[0], |v| b.run(v, |v| c.run(v, |y| curve(t, y)))))
+                    .collect();
+                let db = |v: f64| 10.0 * v.max(1e-30).log10();
+                let (t1, t2, t8) = (top(&one), top(&two), top(&eight));
+                let peak = xs.iter().fold(0.0f32, |m, v| m.max(v[0].abs()));
+                println!(
+                    "{mood:?} {name}: input peak {peak:.2}; 16-22 kHz {:.1} dB at 1x, {:.1} at 2x, {:.1} at 8x (excess {:.1} dB at 1x)",
+                    db(t1), db(t2), db(t8), db(t1) - db(t8)
+                );
+            }
+            for (i, (name, f)) in curves.iter().enumerate() {
+                let x: Vec<f32> = taps.iter().map(|t| t[i]).collect();
+                let one: Vec<f32> = x.iter().map(|&v| f(v)).collect();
+                let mut os = Oversample::default();
+                let two: Vec<f32> = x.iter().map(|&v| os.run(v, f)).collect();
+                let (mut a, mut b, mut c) = (
+                    Oversample::default(),
+                    Oversample::default(),
+                    Oversample::default(),
+                );
+                let eight: Vec<f32> = x
+                    .iter()
+                    .map(|&v| a.run(v, |v| b.run(v, |v| c.run(v, f))))
+                    .collect();
+                let db = |v: f64| 10.0 * v.max(1e-30).log10();
+                let (t1, t2, t8) = (top(&one), top(&two), top(&eight));
+                let peak = x.iter().fold(0.0f32, |m, v| m.max(v.abs()));
+                println!(
+                    "{mood:?} {name}: input peak {peak:.2}; 16-22 kHz {:.1} dB at 1x, {:.1} at 2x, {:.1} at 8x (excess {:.1} dB at 1x)",
+                    db(t1), db(t2), db(t8), db(t1) - db(t8)
+                );
             }
         }
     }
