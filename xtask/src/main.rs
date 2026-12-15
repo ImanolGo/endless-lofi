@@ -22,6 +22,10 @@ use endless_lofi_core::Mood;
 use xtask::audit::{audit, checks, Audit};
 use xtask::{measure, target, CEILING_DBTP, TOLERANCE_LU};
 
+/// Counts each thread's heap, for the soak's memory check.
+#[global_allocator]
+static ALLOC: xtask::soak::Counting = xtask::soak::Counting;
+
 const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask audit    [seconds = 600] [seed = 1]
        cargo xtask bench    [seconds = 60] [seeds = 5] [--check]
@@ -80,6 +84,7 @@ fn main() {
         }
         Some("web") => web(&args[1..]),
         Some("determinism") => determinism(),
+
         Some("soak") => {
             let check = args.iter().any(|a| a == "--check");
             let nums: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -101,7 +106,7 @@ fn soak(hours: f64, seed: u64, check: bool) {
     let started = std::time::Instant::now();
     let runs = soak_all(seed, seconds);
     println!(
-        "soak: {} per mood, seed {seed}, the instruments loaded, 128-frame blocks at 48 kHz, a thread per mood ({:.0} s); per {} min window: LUFS / peak dBFS / most voices / x real time\n",
+        "soak: {} per mood, seed {seed}, the instruments loaded, 128-frame blocks at 48 kHz, a thread per mood ({:.0} s); per {} min window: LUFS / peak dBFS / most voices / x real time / heap MB (the mood's thread) / resident MB (the whole process)\n",
         clock(seconds),
         started.elapsed().as_secs_f64(),
         WINDOW_S / 60
@@ -115,12 +120,14 @@ fn soak(hours: f64, seed: u64, check: bool) {
         );
         for w in &run.windows {
             println!(
-                "  {}  {:6.1}  {:6.1}  {:3}  {}{}{}",
+                "  {}  {:6.1}  {:6.1}  {:3}  {}  {}  {}{}{}",
                 clock(w.start_s),
                 w.lufs,
                 20.0 * w.peak.max(1e-9).log10(),
                 w.max_voices,
                 w.rtf.map_or("-".to_string(), |r| format!("{r:5.1}")),
+                w.heap_mb.map_or("-".to_string(), |m| format!("{m:6.1}")),
+                w.rss_mb.map_or("-".to_string(), |m| format!("{m:6.1}")),
                 if w.non_finite > 0 { "  NOT FINITE" } else { "" },
                 if w.len_s < xtask::soak::MIN_LOUDNESS_S {
                     format!("  ({} s: loudness not held to the target)", w.len_s)
@@ -129,10 +136,16 @@ fn soak(hours: f64, seed: u64, check: bool) {
                 }
             );
         }
+        if let Some(d) = run.drift() {
+            println!("  loudness trend {d:+.2} LU an hour");
+        }
+        if let Some(g) = run.growth_mb() {
+            println!("  heap after the first hour {g:+.2} MB");
+        }
         problems.extend(run.problems());
     }
     if problems.is_empty() {
-        println!("\nno problems: every sample finite and under full scale, every window within {} LU of its target, under the voice limit, and no slowdown", xtask::soak::WINDOW_LU);
+        println!("\nno problems: every sample finite and under full scale, every window within {} LU of its target, under the voice limit, and no slowdown (over 2 hours or more, also: loudness drift within {} LU an hour, each mood's heap not growing after the first hour)", xtask::soak::WINDOW_LU, xtask::soak::MAX_DRIFT_LU);
     } else {
         println!("\nproblems:");
         for p in &problems {
