@@ -79,13 +79,13 @@ pub struct HitSpec {
 /// Licences allowed in the default build (docs/ASSETS.md, PLAN decision 4):
 /// CC0 and public domain, and CC BY, whose attribution goes into
 /// CREDITS.md and the app's credits.
-const ALLOWED: [&str; 4] = ["CC0-1.0", "public-domain", "CC-BY-3.0", "CC-BY-4.0"];
+pub(crate) const ALLOWED: [&str; 4] = ["CC0-1.0", "public-domain", "CC-BY-3.0", "CC-BY-4.0"];
 /// Sources accepted under another licence, each by the owner's decision
 /// and recorded in docs/ASSETS.md: (source id, licence).
 const EXCEPTIONS: [(&str, &str); 1] = [("rhodes-la", "CC-Sampling+-1.0")];
 
 /// True if `source` may ship: an allowed licence, or a recorded exception.
-fn allowed(source: &Source) -> bool {
+pub(crate) fn allowed(source: &Source) -> bool {
     ALLOWED.contains(&source.license.as_str())
         || EXCEPTIONS.contains(&(source.id.as_str(), source.license.as_str()))
 }
