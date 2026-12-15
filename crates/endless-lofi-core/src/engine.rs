@@ -923,8 +923,21 @@ type LoggedHit = (Lane, u32, u32, i64, f32);
 
 /// Round-2 variations `Engine::new_without` can switch off, for measuring
 /// what each costs (PLAN3 K2), by the names `cargo xtask audit` takes.
-pub const VARIATIONS: [&str; 10] = [
-    "detune", "drift", "phrase", "form", "fills", "chops", "perc-b", "counter", "textures", "tape",
+pub const VARIATIONS: [&str; 14] = [
+    "detune",
+    "drift",
+    "phrase",
+    "form",
+    "fills",
+    "chops",
+    "perc-b",
+    "counter",
+    "textures",
+    "tape",
+    "drummer",
+    "variants",
+    "perc",
+    "bass-vary",
 ];
 const OFF_DETUNE: u16 = 1 << 0;
 const OFF_DRIFT: u16 = 1 << 1;
@@ -936,6 +949,10 @@ const OFF_PERC_B: u16 = 1 << 6;
 const OFF_COUNTER: u16 = 1 << 7;
 const OFF_TEXTURES: u16 = 1 << 8;
 const OFF_TAPE: u16 = 1 << 9;
+const OFF_DRUMMER: u16 = 1 << 10;
+const OFF_VARIANTS: u16 = 1 << 11;
+const OFF_PERC: u16 = 1 << 12;
+const OFF_BASS_VARY: u16 = 1 << 13;
 
 pub struct Engine {
     sr: f32,
@@ -1134,7 +1151,13 @@ impl Engine {
     /// - `perc-b`: percussion that waits for the B sections never plays;
     /// - `counter`: the counter-melody, and the doubled keys and hook;
     /// - `textures`: the textures stay at the first track's levels;
-    /// - `tape`: wow, drift and flutter off, the tape new.
+    /// - `tape`: wow, drift and flutter off, the tape new;
+    /// - `drummer`: the drums with the hand-written feel alone, no
+    ///   drummer's template (as `force_groove(Some(false))`);
+    /// - `variants`: the hook plays as written on every pass;
+    /// - `perc`: no hand percussion;
+    /// - `bass-vary`: the bass riff unvaried, and a walking bass on the
+    ///   same walk every bar.
     ///
     /// An unknown name is an error.
     pub fn new_without(
@@ -1151,7 +1174,11 @@ impl Engine {
                 .ok_or_else(|| format!("no variation {name}: {}", VARIATIONS.join(", ")))?;
             bits |= 1 << i;
         }
-        Ok(Self::with_off(sample_rate, seed, mood, bits))
+        let mut e = Self::with_off(sample_rate, seed, mood, bits);
+        if e.is_off(OFF_DRUMMER) {
+            e.groove_force = Some(false);
+        }
+        Ok(e)
     }
 
     fn with_off(sample_rate: f32, seed: u64, mood: Mood, off: u16) -> Self {
@@ -2282,6 +2309,9 @@ impl Engine {
         }
         self.memory.forms.push(song.form);
         hook.plan_passes(&song, &mut self.hook_rng);
+        if self.is_off(OFF_VARIANTS) {
+            hook.plan = [0; MAX_PASSES];
+        }
         let keep = [drums_a, drums_b].map(|g| self.roll_groove(g));
         let mut restab = 0u8;
         for bar in 0..MAX_LOOP_BARS {
@@ -2890,7 +2920,7 @@ impl Engine {
         let walk_kind = *r.pick(&WalkUp::ALL);
         let next_walk =
             (self.bass_walk + 1 + r.below(bassline::WALKS.len() - 1)) % bassline::WALKS.len();
-        let vary = into / 2 % 4 == 3;
+        let vary = into / 2 % 4 == 3 && self.off & OFF_BASS_VARY == 0;
         if let (Some(riff), false) = (self.bass_riff, sec.is_b()) {
             let riff = if vary { bassline::vary(&riff, r) } else { riff };
             let h = (into as usize % 2) * 16;
@@ -2898,7 +2928,9 @@ impl Engine {
         } else if self.bass_lock != Lock::Pattern {
             bar = bassline::lock(kick, self.bass_lock);
         } else if pattern.name == "walking" {
-            self.bass_walk = next_walk;
+            if !self.is_off(OFF_BASS_VARY) {
+                self.bass_walk = next_walk;
+            }
             bar = bassline::walking(next_walk);
         }
         // A phrase end inside a section (section ends have their own).
@@ -4167,6 +4199,9 @@ impl Engine {
         let Some((part, b_only)) = self.perc_part() else {
             return;
         };
+        if self.is_off(OFF_PERC) {
+            return;
+        }
         if !layers.has(Layers::HATS)
             || (b_only && (!self.section().is_b() || self.is_off(OFF_PERC_B)))
         {
