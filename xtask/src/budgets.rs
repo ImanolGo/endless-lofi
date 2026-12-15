@@ -244,21 +244,40 @@ fn desktop(root: &Path) -> Result<Vec<(String, u64)>, String> {
 fn android_package(root: &Path) -> Result<(String, u64), String> {
     crate::android::build(root, false)?;
     let apk = root.join("apps/endless-lofi-android/app/build/outputs/apk/debug/app-debug.apk");
-    let total = std::fs::metadata(&apk)
-        .map_err(|e| format!("{}: {e}", apk.display()))?
-        .len();
     let out = Command::new("unzip")
         .arg("-lv")
         .arg(&apk)
         .output()
         .map_err(|e| format!("unzip: {e}"))?;
-    // `unzip -lv` columns: length, method, size (compressed), ..., name.
-    let x86: u64 = String::from_utf8_lossy(&out.stdout)
+    if !out.status.success() {
+        return Err(format!("unzip -lv {}: failed", apk.display()));
+    }
+    Ok((
+        "Android APK (arm64, debug)".to_string(),
+        arm64_bytes(&String::from_utf8_lossy(&out.stdout)),
+    ))
+}
+
+/// What an arm64 phone downloads of the APK that `unzip -lv` lists: each
+/// entry's compressed size and its local header, the x86-64 library left
+/// out. Not the file's size: Gradle rewrites a debug APK in place and
+/// leaves the space old entries held, megabytes of it after a few builds.
+fn arm64_bytes(listing: &str) -> u64 {
+    // `unzip -lv` columns: length, method, size (compressed), ratio, date,
+    // time, CRC, name. An entry's line has a method; the total's has not.
+    listing
         .lines()
-        .filter(|l| l.trim_end().contains("lib/x86_64/"))
-        .filter_map(|l| l.split_whitespace().nth(2)?.parse::<u64>().ok())
-        .sum();
-    Ok(("Android APK (arm64, debug)".to_string(), total - x86))
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let method = *f.get(1)?;
+            if f.len() < 8 || !(method == "Stored" || method.starts_with("Defl")) {
+                return None;
+            }
+            let name = f[7..].join(" ");
+            let size = f[2].parse::<u64>().ok()?;
+            (!name.starts_with("lib/x86_64/")).then_some(size + 30 + name.len() as u64)
+        })
+        .sum()
 }
 
 /// The sources outside the rules and those under a recorded exception,
@@ -402,6 +421,20 @@ mod tests {
         assert!(!free(""));
         assert!(free("MPL-2.0"));
         assert!(!free("LGPL-2.1-or-later"));
+    }
+
+    #[test]
+    fn the_apk_counts_its_entries_not_its_file() {
+        let listing = " Length   Method    Size  Cmpr    Date    Time   CRC-32   Name
+--------  ------  ------- ---- ---------- ----- --------  ----
+   1000  Stored     1000   0% 1981-01-01 01:01 a45765c4  lib/x86_64/libx.so
+   2000  Stored     2000   0% 1981-01-01 01:01 660cb92d  lib/arm64-v8a/libx.so
+    500  Defl:N      100  80% 1981-01-01 01:01 11e9deb2  classes.dex
+--------          -------  ---                            -------
+   3500             3100  11%                            3 files
+";
+        let names = "lib/arm64-v8a/libx.so".len() + "classes.dex".len();
+        assert_eq!(arm64_bytes(listing), 2100 + 60 + names as u64);
     }
 
     #[test]
