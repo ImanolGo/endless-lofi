@@ -133,6 +133,14 @@ const ECHO_FEEDBACK: (f32, f32) = (0.3, 0.45);
 const ECHO_SEND: (f32, f32) = (0.15, 0.3);
 const THROW_SEND: f32 = 0.6;
 const THROW_FEEDBACK: f32 = 0.55;
+/// The echo's tape (Q6): its wobble's rate (Hz) and depth (ms of delay),
+/// and on this share of tracks the first throw before a breakdown is held
+/// for the breakdown's first bar (`TapeEcho::hold`), then let go.
+const ECHO_WOBBLE_HZ: (f32, f32) = (0.3, 1.0);
+const ECHO_WOBBLE_MS: (f32, f32) = (0.4, 1.2);
+const ECHO_HOLD_SHARE: f32 = 0.25;
+/// Seeds the echo's tape stream (`Engine::echo_rng`, Q6).
+const ECHO_SEED: u64 = 0xEC40_7A9E_0006;
 /// The snare's room: four short lines, a quarter of a second, band-passed
 /// 400 Hz to 4 kHz, and its level.
 const ROOM_MS: [f32; 4] = [7.1, 9.7, 11.3, 13.9];
@@ -1106,6 +1114,11 @@ pub struct Engine {
     echo_send: f32,
     echo_feedback: f32,
     throw: bool,
+    /// The echo's tape (Q6): its own stream, whether this track holds its
+    /// first throw, and the bar it holds (the breakdown's first).
+    echo_rng: Rng,
+    echo_holds: bool,
+    hold_bar: Option<u32>,
     room: Fdn<4>,
     room_bp: [Biquad; 2],
     vinyl: Vinyl,
@@ -1361,6 +1374,9 @@ impl Engine {
             echo_send: 0.0,
             echo_feedback: 0.35,
             throw: false,
+            echo_rng: Rng::new(seed ^ ECHO_SEED),
+            echo_holds: false,
+            hold_bar: None,
             room: {
                 let mut r = Fdn::new(sample_rate, ROOM_MS, 3000.0);
                 r.set_decay(sample_rate, ROOM_RT60);
@@ -2152,6 +2168,7 @@ impl Engine {
             self.hook_rng = Rng::new(seed ^ HOOK_SEED);
             self.voice_rng = Rng::new(seed ^ VOICE_SEED);
             self.space_rng = Rng::new(seed ^ SPACE_SEED);
+            self.echo_rng = Rng::new(seed ^ ECHO_SEED);
             self.loop_rng = Rng::new(seed ^ LOOP_SEED);
             self.freeze_rng = Rng::new(seed ^ FREEZE_SEED);
             self.bass_rng = Rng::new(seed ^ BASS_SEED);
@@ -3092,6 +3109,12 @@ impl Engine {
             .set_time(sr, if dotted { 0.75 * beat } else { beat });
         self.echo_feedback = feedback;
         self.echo_send = if echo { send } else { 0.0 };
+        // Its tape (Q6), from a stream of its own.
+        let e = &mut self.echo_rng;
+        self.echo.wobble_hz = e.range(ECHO_WOBBLE_HZ.0, ECHO_WOBBLE_HZ.1);
+        self.echo.wobble_ms = e.range(ECHO_WOBBLE_MS.0, ECHO_WOBBLE_MS.1);
+        self.echo_holds = e.chance(ECHO_HOLD_SHARE);
+        self.hold_bar = None;
     }
 
     /// This track's tape and vinyl, from the tape stream (always the same
@@ -3553,7 +3576,9 @@ impl Engine {
             (self.echo_send, self.echo_feedback)
         };
         self.echo.feedback = fb;
-        let echo = self.echo.process(0.5 * (lead[0] + lead[1]) * send);
+        let echo = self
+            .echo
+            .process(self.sr, pos, 0.5 * (lead[0] + lead[1]) * send);
 
         // The kick ducks keys, pad and bass, not the melody.
         let duck = self.duck.next(self.sr);
@@ -3782,6 +3807,14 @@ impl Engine {
             && self.bar + 1 == sec.end()
             && next == Some(Part::Breakdown)
             && layers.has(Layers::LEAD);
+        // On some tracks the throw is held through the breakdown's first
+        // bar, then let go to fade (Q6).
+        if self.throw && self.echo_holds {
+            self.hold_bar = Some(sec.end());
+            // Once a track at most.
+            self.echo_holds = false;
+        }
+        self.echo.hold = self.hold_bar == Some(self.bar);
         // A one-beat drop at the end of a section: the band stops for beat 4.
         let dropped = self.mark == Mark::Drop && s >= 12;
 

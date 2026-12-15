@@ -30,10 +30,10 @@ fdn4/impulse         9a66e6213657fff4  rms  -57.11  peak  -13.81
 fdn4/sweep           2acfa65a637a65d9  rms  -11.23  peak    2.72
 fdn4/noise           22019de7bc40f97f  rms  -17.71  peak   -4.51
 fdn4/drums           e5a059a1e7c22317  rms  -13.99  peak   -2.80
-echo/impulse         eeef54e492dd95b9  rms  -65.91  peak  -24.74
-echo/sweep           fe6b7ba1fce2b591  rms  -16.22  peak   -5.89
-echo/noise           de4662287250e785  rms  -29.38  peak  -16.70
-echo/drums           c95219c0a8ff9369  rms  -35.27  peak  -13.86
+echo/impulse         85c76da4fd5db929  rms  -67.99  peak  -27.36
+echo/sweep           ad022ba4e9760c29  rms  -16.01  peak   -5.92
+echo/noise           ecc84818c9568569  rms  -29.64  peak  -15.61
+echo/drums           3617fb094353992d  rms  -34.26  peak  -13.08
 wow/impulse          6bf46a561c13fd1c  rms  -56.73  peak   -6.14
 wow/sweep            4b192006fbfdc66b  rms  -11.12  peak   -6.02
 wow/noise            8000b1922d16d0ae  rms  -17.73  peak  -10.51

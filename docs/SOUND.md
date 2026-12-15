@@ -156,6 +156,10 @@ The master low-pass (the intro's opening, the outro's closing, the filtered brid
 
 `WowFlutter`, `Chorus` and `Azimuth` read their delay lines between samples with a 4-point Hermite (Catmull-Rom) curve. A straight line between two samples is a low-pass whose depth moves with the fraction: through the deepest wow (2 ms of wow, 1.2 of drift, 0.1 of flutter) a 6 kHz sine's level swung 0.65 dB (−0.69 to −0.04); with the cubic read it swings 0.08 dB (`the_cubic_read_keeps_the_level`). So the wow bends the pitch of a long note without also darkening and brightening it. Fixed delays (the echo, the reverbs' taps) keep whole-sample reads.
 
+## The tape echo's tape (Q6)
+
+The echo on the lead behaves like a tape loop. Its delay time wobbles slowly (0.3–1 Hz, 0.4–1.2 ms, a few cents at most), and its feedback band (250 Hz–3 kHz) moves with it, down 15% as the tape lengthens. A new time (a new track's tempo) glides with a 0.3 s time constant, so repeats already on the tape bend in pitch instead of jumping. On a quarter of tracks the first throw before a breakdown is held through the breakdown's first bar (no new input, the loop at unity with no filter, about 1.5 dB lost over 4 s to the interpolation), then let go to fade with the track's feedback.
+
 ## Mixing and loudness
 
 - Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).

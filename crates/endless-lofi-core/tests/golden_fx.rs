@@ -151,8 +151,12 @@ fn effects() -> Vec<(&'static str, Make)> {
         ("echo", || {
             let mut e = TapeEcho::new(SR);
             e.set_time(SR, 0.25);
+            e.wobble_hz = 0.6;
+            e.wobble_ms = 1.0;
+            let mut n = 0u64;
             Box::new(move |x| {
-                let y = e.process(0.5 * (x[0] + x[1]));
+                let y = e.process(SR, n, 0.5 * (x[0] + x[1]));
+                n += 1;
                 [y, y]
             })
         }),

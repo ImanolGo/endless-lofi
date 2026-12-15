@@ -1400,6 +1400,18 @@ impl Line {
         self.buf[wrap_index(self.w + n - age.clamp(1, n - 1), n)]
     }
 
+    /// Read `age` samples back (age ≥ 2), on a 4-point Hermite curve (Q3).
+    fn read_cubic(&self, age: f32) -> f32 {
+        let i = floor(age) as usize;
+        let p = [
+            self.read(i - 1),
+            self.read(i),
+            self.read(i + 1),
+            self.read(i + 2),
+        ];
+        hermite(p, age - i as f32)
+    }
+
     /// Read `age` samples back, linearly interpolated.
     fn read_frac(&self, age: f32) -> f32 {
         let a = age.max(1.0);
@@ -1670,38 +1682,79 @@ impl<const N: usize> Fdn<N> {
 
 /// A tape echo (M5): a mono delay whose feedback path is band-passed (250
 /// Hz to 3 kHz) and softly clipped, so each repeat is darker, thinner and
-/// rounder than the last. The time glides to a new setting.
+/// rounder than the last. Q6 adds what a tape machine does to it:
+/// - a slow wobble (`wobble_hz`, `wobble_ms`) moves the delay time and
+///   the feedback band together, so the repeats waver in pitch and tone;
+/// - a new time glides over about a third of a second (`GLIDE_S`), so
+///   the repeats already on the tape bend in pitch ("repitch") instead
+///   of jumping;
+/// - `hold` freezes what is on the tape: no input, the loop at unity
+///   with no filter, until it is let go.
 pub struct TapeEcho {
     line: Line,
     time: f32,
     target: f32,
-    hp: Biquad,
-    lp: Biquad,
+    glide: f32,
+    hp: Svf,
+    lp: Svf,
     pub feedback: f32,
+    /// The wobble's rate (Hz) and depth (ms of delay; 0 = none).
+    pub wobble_hz: f32,
+    pub wobble_ms: f32,
+    pub hold: bool,
 }
 
 impl TapeEcho {
+    /// How long a new time takes to settle (the glide's time constant).
+    pub const GLIDE_S: f32 = 0.3;
+    /// The band's edges (Hz), and how far the wobble moves them (a share
+    /// of the edge at full swing).
+    const BAND: (f32, f32) = (250.0, 3_000.0);
+    const BAND_SWING: f32 = 0.15;
+    /// The band's cutoffs are set every this many samples.
+    const BAND_EVERY: u64 = 16;
+
     pub fn new(sr: f32) -> Self {
         Self {
             line: Line::new((1.6 * sr) as usize),
             time: 0.4 * sr,
             target: 0.4 * sr,
-            hp: Biquad::highpass(sr, 250.0, 0.707),
-            lp: Biquad::lowpass(sr, 3000.0, 0.707),
+            glide: 1.0 - (-1.0 / (Self::GLIDE_S * sr)).exp(),
+            hp: Svf::new(sr, Self::BAND.0, 0.707),
+            lp: Svf::new(sr, Self::BAND.1, 0.707),
             feedback: 0.35,
+            wobble_hz: 0.0,
+            wobble_ms: 0.0,
+            hold: false,
         }
     }
 
     pub fn set_time(&mut self, sr: f32, seconds: f32) {
-        self.target = (seconds * sr).clamp(1.0, (self.line.buf.len() - 2) as f32);
+        self.target = (seconds * sr).clamp(2.0, (self.line.buf.len() - 4) as f32);
     }
 
-    /// Feed `x` in and return the repeats.
-    pub fn process(&mut self, x: f32) -> f32 {
-        self.time += 0.0005 * (self.target - self.time);
-        let y = self.line.read_frac(self.time);
-        let f = self.lp.process(self.hp.process(y));
-        self.line.push(x + (f * self.feedback * 1.5).tanh() / 1.5);
+    /// Feed `x` in, `pos` samples into the track, and return the repeats.
+    pub fn process(&mut self, sr: f32, pos: u64, x: f32) -> f32 {
+        self.time += self.glide * (self.target - self.time);
+        let (time, swing) = if self.wobble_ms > 0.0 {
+            let s = sin_turns(phase_at(self.wobble_hz, sr, pos));
+            (self.time + s * self.wobble_ms * 0.001 * sr, s)
+        } else {
+            (self.time, 0.0)
+        };
+        if pos % Self::BAND_EVERY == 0 {
+            // The band moves with the time: longer tape, lower band.
+            let m = 1.0 - Self::BAND_SWING * swing;
+            self.hp.set(sr, Self::BAND.0 * m, 0.707);
+            self.lp.set(sr, Self::BAND.1 * m, 0.707);
+        }
+        let y = self.line.read_cubic(time.max(2.0));
+        let f = self.lp.low(self.hp.process(y)[2]);
+        if self.hold {
+            self.line.push(y);
+        } else {
+            self.line.push(x + (f * self.feedback * 1.5).tanh() / 1.5);
+        }
         f
     }
 }
@@ -3576,6 +3629,78 @@ mod tests {
         assert!(th < 0.75 * t, "highs {th}, lows {t}");
     }
 
+    /// Q6: held, the echo keeps what is on its tape at its level (within
+    /// 1.5 dB over 4 s, the wobble going: the cubic reads take a little of
+    /// the highs each pass); let go, it fades again.
+    #[test]
+    fn the_echo_holds_and_lets_go() {
+        let sr = 16_000.0;
+        let mut e = TapeEcho::new(sr);
+        e.set_time(sr, 0.3);
+        e.time = e.target;
+        e.feedback = 0.4;
+        e.wobble_hz = 0.7;
+        e.wobble_ms = 1.2;
+        let mut rng = Rng::new(9);
+        let sec = sr as usize;
+        let mut rms = Vec::new();
+        let mut acc = 0.0f32;
+        for i in 0..8 * sec {
+            // A second of band-limited noise, then silence.
+            let x = if i < sec { 0.3 * rng.bipolar() } else { 0.0 };
+            e.hold = (sec..5 * sec).contains(&i);
+            let y = e.process(sr, i as u64, x);
+            acc += y * y;
+            if i % (sec / 2) == sec / 2 - 1 {
+                rms.push(10.0 * (acc / (sec / 2) as f32).max(1e-20).log10());
+                acc = 0.0;
+            }
+        }
+        // Half seconds 2..10 are held (1 s to 5 s).
+        let held = &rms[2..10];
+        let (lo, hi) = held
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
+        assert!(
+            hi - lo < 1.5,
+            "held level moves {lo:.2} to {hi:.2} dB: {rms:?}"
+        );
+        assert!(rms[15] < held[7] - 20.0, "let go, it should fade: {rms:?}");
+    }
+
+    /// Q6: a new time glides, so the repeats bend instead of clicking: a
+    /// sine's repeats, the time moving from 0.4 s to 0.3 s, never step
+    /// from one sample to the next by more than the sine does at the bent
+    /// pitch (shortening the tape by 0.1 s over a time constant of
+    /// `GLIDE_S` raises it at most by 1 + 0.1 / `GLIDE_S`).
+    #[test]
+    fn the_echo_bends_to_a_new_time() {
+        let sr = 16_000.0;
+        let mut e = TapeEcho::new(sr);
+        e.set_time(sr, 0.4);
+        e.time = e.target;
+        e.feedback = 0.0;
+        let hz = 440.0;
+        let mut last = 0.0f32;
+        let mut worst = 0.0f32;
+        for i in 0..3 * sr as usize {
+            if i == sr as usize {
+                e.set_time(sr, 0.3);
+            }
+            let x = (TAU * hz * i as f32 / sr).sin();
+            let y = e.process(sr, i as u64, x);
+            if i > sr as usize / 2 {
+                worst = worst.max((y - last).abs());
+            }
+            last = y;
+        }
+        let step = TAU * hz / sr * (1.0 + 0.1 / TapeEcho::GLIDE_S);
+        assert!(
+            worst < 1.05 * step,
+            "steepest step {worst:.4}, the sine's {step:.4}"
+        );
+    }
+
     /// The echo repeats after its time, each repeat softer.
     #[test]
     fn echo_repeats_on_time() {
@@ -3592,7 +3717,7 @@ mod tests {
             } else {
                 0.0
             };
-            out.push(e.process(x).abs());
+            out.push(e.process(sr, i as u64, x).abs());
         }
         let peak = |a: f32, b: f32| {
             out[(a * sr) as usize..(b * sr) as usize]
