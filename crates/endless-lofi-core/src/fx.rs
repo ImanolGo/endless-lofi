@@ -798,6 +798,55 @@ impl Limiter {
     }
 }
 
+/// Gives a compressed signal back part of its input's level changes
+/// (Q6): follows the envelopes of the dry signal and the compressed one
+/// and turns the compressed one by `share` of their difference in dB. On
+/// the drums' parallel crush, so the crush thickens the hits' tails
+/// without flattening the groove: at `share` 0.5, the crush's 10 dB off
+/// the hits becomes about 5.
+#[derive(Clone, Copy, Debug)]
+pub struct Restore {
+    pub share: f32,
+    env: [f32; 2],
+    attack: f32,
+    release: f32,
+}
+
+impl Restore {
+    /// The most it turns either way (dB).
+    const LIMIT_DB: f32 = 12.0;
+
+    pub fn new(sr: f32, share: f32, attack_s: f32, release_s: f32) -> Self {
+        Self {
+            share,
+            env: [0.0; 2],
+            attack: 1.0 - (-1.0 / (attack_s * sr)).exp(),
+            release: 1.0 - (-1.0 / (release_s * sr)).exp(),
+        }
+    }
+
+    #[inline]
+    fn follow(env: &mut f32, x: f32, attack: f32, release: f32) {
+        let k = if x > *env { attack } else { release };
+        *env = flush(*env + k * (x - *env));
+    }
+
+    /// `wet`, the compressed `dry`, given back `share` of dry's moves.
+    pub fn process(&mut self, dry: [f32; 2], wet: [f32; 2]) -> [f32; 2] {
+        if self.share <= 0.0 {
+            return wet;
+        }
+        let (a, r) = (self.attack, self.release);
+        Self::follow(&mut self.env[0], 0.5 * (dry[0].abs() + dry[1].abs()), a, r);
+        Self::follow(&mut self.env[1], 0.5 * (wet[0].abs() + wet[1].abs()), a, r);
+        let floor = 1e-5;
+        let ratio = (self.env[0] + floor) / (self.env[1] + floor);
+        let lim = 10f32.powf(Self::LIMIT_DB / 20.0);
+        let g = ratio.powf(self.share).clamp(1.0 / lim, lim);
+        [wet[0] * g, wet[1] * g]
+    }
+}
+
 /// "Crunch": sample-rate and bit-depth reduction, like a 12-bit sampler
 /// (SP-1200, MPC60) that lo-fi drums were made on. Sample-and-hold at
 /// `rate` Hz (aliasing included, on purpose), quantized to `bits`, mixed in
@@ -3698,6 +3747,57 @@ mod tests {
         assert!(
             worst < 1.05 * step,
             "steepest step {worst:.4}, the sine's {step:.4}"
+        );
+    }
+
+    /// Q6: on hits through an 8:1 compressor, `Restore` at 0.5 gives
+    /// back half the hits' level over their tails, in dB (within 1.5).
+    #[test]
+    fn restore_gives_back_part_of_the_groove() {
+        let sr = 48_000.0;
+        let mut c = Glue::new(sr);
+        c.ratio = 8.0;
+        c.target_db = 10.0;
+        c.wet = 1.0;
+        c.set_times(sr, 0.001, 0.06);
+        let mut r = Restore::new(sr, 0.5, 0.001, 0.02);
+        let beat = (0.5 * sr) as usize;
+        let mut rng = Rng::new(4);
+        let (mut dry, mut wet, mut back) = (Vec::new(), Vec::new(), Vec::new());
+        for i in 0..20 * beat {
+            let t = (i % beat) as f32 / sr;
+            // A hit: a fast decay over a long, low tail.
+            let env = 0.8 * (-t / 0.02).exp() + 0.08 * (-t / 0.4).exp();
+            let x = env * rng.bipolar();
+            let y = c.process([x, x]);
+            let z = r.process([x, x], y);
+            dry.push(x);
+            wet.push(y[0]);
+            back.push(z[0]);
+        }
+        // The hits (first 10 ms) against the tails (150 to 250 ms), dB,
+        // over the last ten beats.
+        let span = |v: &[f32]| -> f32 {
+            let rms = |a: usize, b: usize| {
+                let mut e = 0.0;
+                for k in 10..20 {
+                    let o = k * beat;
+                    e += v[o + a..o + b].iter().map(|s| s * s).sum::<f32>() / (b - a) as f32;
+                }
+                10.0 * (e / 10.0).log10()
+            };
+            let ms = |m: f32| (m * 0.001 * sr) as usize;
+            rms(0, ms(10.0)) - rms(ms(150.0), ms(250.0))
+        };
+        let (d, w, b) = (span(&dry), span(&wet), span(&back));
+        assert!(
+            w < d - 4.0,
+            "the crush should flatten: dry {d:.1}, crushed {w:.1}"
+        );
+        let want = w + 0.5 * (d - w);
+        assert!(
+            (b - want).abs() < 1.5,
+            "dry {d:.1}, crushed {w:.1}, restored {b:.1} (want {want:.1})"
         );
     }
 

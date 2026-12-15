@@ -160,6 +160,10 @@ The master low-pass (the intro's opening, the outro's closing, the filtered brid
 
 The echo on the lead behaves like a tape loop. Its delay time wobbles slowly (0.3–1 Hz, 0.4–1.2 ms, a few cents at most), and its feedback band (250 Hz–3 kHz) moves with it, down 15% as the tape lengthens. A new time (a new track's tempo) glides with a 0.3 s time constant, so repeats already on the tape bend in pitch instead of jumping. On a quarter of tracks the first throw before a breakdown is held through the breakdown's first bar (no new input, the loop at unity with no filter, about 1.5 dB lost over 4 s to the interpolation), then let go to fade with the track's feedback.
 
+## The drums' parallel crush (Q6)
+
+In focus, work and relax, a heavily compressed copy of the drums (8:1, 1 ms attack, 60 ms release, 10 dB off the hits) is blended under the dry drums (0.25, 0.3, 0.2). Before blending, `fx::Restore` gives that copy back half of the dry drums' level changes: it follows both envelopes (1 ms in, 20 ms out) and turns the copy by half their difference in dB, at most 12 dB either way. The copy still lifts the hits' tails and the room between them, but the hits stand about 5 dB over the tails instead of being flattened to them, so the groove keeps its shape. There is no drive or clip in it.
+
 ## Mixing and loudness
 
 - Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).

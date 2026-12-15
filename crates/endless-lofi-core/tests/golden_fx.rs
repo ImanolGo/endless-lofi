@@ -21,7 +21,7 @@
 
 use endless_lofi_core::fx::{
     AutoPan, Azimuth, BassHarmonics, Chorus, Crunch, Fdn, Glue, Limiter, MovingLowpass, Plate,
-    Tape, TapeEcho, TapeStop, Vinyl, Wear, WowFlutter,
+    Restore, Tape, TapeEcho, TapeStop, Vinyl, Wear, WowFlutter,
 };
 use endless_lofi_core::rng::Rng;
 use std::f32::consts::TAU;
@@ -88,6 +88,20 @@ type Make = fn() -> Box<dyn FnMut([f32; 2]) -> [f32; 2]>;
 
 fn effects() -> Vec<(&'static str, Make)> {
     vec![
+        ("crush", || {
+            // The drums' parallel crush (8:1, 10 dB on the hits) with half
+            // the dry's level changes given back (Q6), wet only.
+            let mut c = Glue::new(SR);
+            c.ratio = 8.0;
+            c.target_db = 10.0;
+            c.wet = 1.0;
+            c.set_times(SR, 0.001, 0.06);
+            let mut r = Restore::new(SR, 0.5, 0.001, 0.02);
+            Box::new(move |x| {
+                let y = c.process(x);
+                r.process(x, y)
+            })
+        }),
         ("movinglp", || {
             // The master filter (Q 0.8) closing from 8 kHz to 700 Hz and
             // opening again over the input, as an outro and an intro do.

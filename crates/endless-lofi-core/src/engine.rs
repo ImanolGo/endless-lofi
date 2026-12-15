@@ -11,8 +11,8 @@ use crate::control::{Command, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS, PERCUSSION};
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
-    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, MovingLowpass, Place, Plate, Tape, TapeEcho,
-    TapeStop, Texture, Vinyl, Wear, WowFlutter,
+    Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, MovingLowpass, Place, Plate, Restore, Tape,
+    TapeEcho, TapeStop, Texture, Vinyl, Wear, WowFlutter,
 };
 use crate::groove;
 use crate::harmony::{self, Harmony, Reharm};
@@ -294,6 +294,10 @@ const GLUE_CLIP: f32 = 1.2;
 const LEVELLER: (f32, f32, f32) = (2.0, 0.08, 2.0);
 /// The drums' parallel crush: 8:1, 1 ms attack, 10 dB on the hits.
 const CRUSH: (f32, f32, f32, f32) = (8.0, 10.0, 0.001, 0.06);
+/// After the crush, this share of the dry drums' level changes is given
+/// back (`fx::Restore`, Q6), followed 1 ms in and 20 ms out: the crush
+/// thickens the tails without flattening the groove.
+const CRUSH_RESTORE: (f32, f32, f32) = (0.5, 0.001, 0.02);
 /// The bloom: the drum bus's envelope (attack, release in s), against its
 /// own slow mean.
 const BLOOM_ATTACK_S: f32 = 0.005;
@@ -1068,6 +1072,7 @@ pub struct Engine {
     side_hp: [Biquad; 2],
     glue: Glue,
     crush: Glue,
+    crush_restore: Restore,
     glue_rng: Rng,
     /// The hook's development (C1): variants, the plan of passes, reveal
     /// and doubling.
@@ -1333,6 +1338,12 @@ impl Engine {
             side_hp: [Biquad::highpass(sample_rate, MONO_BELOW_HZ, 0.707); 2],
             glue: Glue::new(sample_rate),
             crush: Glue::new(sample_rate),
+            crush_restore: Restore::new(
+                sample_rate,
+                CRUSH_RESTORE.0,
+                CRUSH_RESTORE.1,
+                CRUSH_RESTORE.2,
+            ),
             glue_rng: Rng::new(seed ^ GLUE_SEED),
             hook_rng: Rng::new(seed ^ HOOK_SEED),
             voice_rng: Rng::new(seed ^ VOICE_SEED),
@@ -3642,6 +3653,7 @@ impl Engine {
         let crush = self.params.drum_crush;
         let drums = if crush > 0.0 {
             let c = self.crush.process(drums);
+            let c = self.crush_restore.process(drums, c);
             [drums[0] + crush * c[0], drums[1] + crush * c[1]]
         } else {
             drums
