@@ -16,7 +16,7 @@ use std::path::Path;
 use std::process::Command;
 
 /// The web build's files the app doesn't use.
-const SKIP: [&str; 4] = ["engine.wasm", "keys.lofikit", "sw.js", "worklet.js"];
+const SKIP: [&str; 5] = ["beds", "engine.wasm", "keys.lofikit", "sw.js", "worklet.js"];
 
 fn run(cmd: &mut Command) -> Result<(), String> {
     let ok = cmd

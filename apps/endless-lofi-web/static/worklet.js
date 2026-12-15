@@ -2,15 +2,16 @@
 // instantiates the engine (engine.wasm, built from crates/endless-lofi-wasm),
 // pulls one block from it per callback, forwards the commands the UI posts
 // (control::Words as five numbers), and posts the engine's status back as
-// JSON bytes. It also loads the sampled instruments the page fetches after
-// the music starts (keys.lofikit): copied into the engine's memory and
-// loaded a recording at a time, one piece per block, so no block runs
-// late. No musical logic lives here.
+// JSON bytes. It also loads the files the page fetches after the music
+// starts (keys.lofikit, the sampled instruments, and beds/<name>.lofikit, a
+// place's recorded bed), one after another: each copied into the engine's
+// memory and loaded a recording at a time, one piece per block, so no block
+// runs late. No musical logic lives here.
 
 const BLOCK = 128; // frames per lofi_render call (endless_lofi_wasm::BLOCK_FRAMES)
 const STATUS_EVERY = 25; // blocks between status posts: ~15 a second at 48 kHz
 const STATUS_EVERY_HIDDEN = 750; // ~2 s while the page is hidden
-const KEYS_COPY = 512 * 1024; // bytes of keys.lofikit copied in per block
+const KEYS_COPY = 512 * 1024; // bytes of a .lofikit file copied in per block
 // Blocks a scratch player renders in the constructor, before the music: the
 // browser compiles each wasm function on its first call, which made the
 // first real block take a whole block's time (docs/PLAN3.md R0).
@@ -30,21 +31,31 @@ class EndlessLofi extends AudioWorkletProcessor {
     this.x.lofi_free(scratch);
     this.player = this.x.lofi_new(sampleRate, o.seedHi >>> 0, o.seedLo >>> 0, o.mood >>> 0);
     this.every = STATUS_EVERY;
+    // Files to load (the instruments, then places' beds), one at a time.
+    this.queue = [];
+    this.keys = null;
     this.count = 0;
     this.bind();
     this.port.onmessage = (e) => {
       const d = e.data;
       if (d && d.keys instanceof ArrayBuffer) {
-        this.keys = new Uint8Array(d.keys);
-        this.keysAt = 0;
-        this.keysPtr = this.x.lofi_keys_buffer(this.player, this.keys.length);
-        if (this.x.memory.buffer !== this.memory) this.bind();
+        this.queue.push(new Uint8Array(d.keys));
+        if (!this.keys) this.nextKeys();
       } else if (typeof d === "boolean") {
         this.every = d ? STATUS_EVERY_HIDDEN : STATUS_EVERY;
       } else if (d && d.length === 5) {
         this.x.lofi_apply(this.player, d[0] >>> 0, d[1] >>> 0, d[2] >>> 0, d[3], d[4]);
       }
     };
+  }
+
+  // Start loading the next file in the queue, if any.
+  nextKeys() {
+    this.keys = this.queue.shift() || null;
+    if (!this.keys) return;
+    this.keysAt = 0;
+    this.keysPtr = this.x.lofi_keys_buffer(this.player, this.keys.length);
+    if (this.x.memory.buffer !== this.memory) this.bind();
   }
 
   // One piece of loading the instruments: copy the next chunk of the file
@@ -61,8 +72,8 @@ class EndlessLofi extends AudioWorkletProcessor {
     const more = this.x.lofi_keys_step(this.player);
     if (this.x.memory.buffer !== this.memory) this.bind();
     if (more !== 1) {
-      this.keys = null;
-      if (more < 0) console.warn("endless-lofi: keys.lofikit is not valid; keeping the synth voices");
+      if (more < 0) console.warn("endless-lofi: a .lofikit file is not valid; keeping the synth voices");
+      this.nextKeys();
     }
   }
 

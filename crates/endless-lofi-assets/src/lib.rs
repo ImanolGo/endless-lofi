@@ -17,7 +17,9 @@ mod instruments;
 pub mod qoa;
 #[cfg(feature = "engine")]
 pub use instruments::KeysLoader;
-pub use instruments::{default_instruments, Header, Instrument, Stream, Zone, KEYS, TEXTURE};
+pub use instruments::{
+    default_instruments, select, Header, Instrument, Stream, Zone, KEYS, TEXTURE,
+};
 /// Encode and decode melodic instruments (the `LOFIINS1` format).
 pub mod ins_format {
     pub use crate::instruments::{decode, encode, qoa_snr_db};

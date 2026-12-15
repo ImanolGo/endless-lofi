@@ -394,6 +394,33 @@ mod tests {
         }
     }
 
+    /// The web build's files load one after another: the instruments,
+    /// then a place's bed (`cargo xtask web` cuts it out).
+    #[test]
+    fn a_bed_loads_after_the_instruments() {
+        use endless_lofi_assets::{select, KEYS, TEXTURE};
+        use endless_lofi_core::fx::Texture;
+        let train = format!("{TEXTURE}train");
+        let beds = ["crickets", "train", "ocean", "city"].map(|b| format!("{TEXTURE}{b}"));
+        let rest = select(KEYS, |r| !beds.iter().any(|b| b == r)).unwrap();
+        let bed = select(KEYS, |r| r == train).unwrap();
+        // Focus plays on the train.
+        let p = lofi_new(16000.0, 0, 1, 0);
+        let load = |bytes: &[u8]| unsafe {
+            let dst = lofi_keys_buffer(p, bytes.len() as u32);
+            core::ptr::copy_nonoverlapping(bytes.as_ptr(), dst, bytes.len());
+            while lofi_keys_step(p) == 1 {
+                lofi_render(p, 128);
+            }
+        };
+        let has_bed = || unsafe { (*p).engine.has_bed(Texture::Room) };
+        load(&rest);
+        assert!(!has_bed());
+        load(&bed);
+        assert!(has_bed());
+        unsafe { lofi_free(p) };
+    }
+
     #[test]
     fn a_null_player_is_ignored() {
         let p = core::ptr::null_mut();

@@ -164,6 +164,35 @@ pub fn encode(instruments: &[Instrument]) -> Vec<u8> {
     out
 }
 
+/// The entries of a `LOFIINS3` file whose `replaces` passes `keep`, as a
+/// file of their own: each entry's bytes copied as they are, in the same
+/// order. `cargo xtask web` cuts the place beds out this way, so the page
+/// fetches only the bed of the place it plays.
+pub fn select(bytes: &[u8], keep: impl Fn(&str) -> bool) -> Result<Vec<u8>, Error> {
+    let mut s = Stream::new(bytes)?;
+    if !s.qoa {
+        return Err(Error::BadMagic);
+    }
+    let mut kept = Vec::new();
+    let mut count = 0u16;
+    loop {
+        let start = s.at;
+        let Some(h) = s.header()? else { break };
+        for _ in 0..h.samples {
+            s.skip_sample()?;
+        }
+        s.zones(&h)?;
+        if keep(&h.replaces) {
+            kept.extend_from_slice(&bytes[start..s.at]);
+            count += 1;
+        }
+    }
+    let mut out = MAGIC.to_vec();
+    out.extend(count.to_le_bytes());
+    out.extend(kept);
+    Ok(out)
+}
+
 /// What precedes an instrument's recordings.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Header {
@@ -248,6 +277,21 @@ impl<B: AsRef<[u8]>> Stream<B> {
                 levels,
                 samples: r.u16()?,
             }))
+        })
+    }
+
+    /// Step over the next recording without decoding it.
+    fn skip_sample(&mut self) -> Result<(), Error> {
+        let qoa = self.qoa;
+        self.read(|r| {
+            let frames = r.u32()? as usize;
+            if qoa && r.u8()? == CODEC_QOA {
+                let len = r.u32()? as usize;
+                r.take(len)?;
+            } else {
+                r.take(frames.checked_mul(2).ok_or(Error::Truncated)?)?;
+            }
+            Ok(())
         })
     }
 
@@ -705,6 +749,25 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(names(&stepped), names(&at_once));
+    }
+
+    #[test]
+    fn select_cuts_entries_out_as_they_are() {
+        assert_eq!(select(KEYS, |_| true).unwrap(), KEYS);
+        let names =
+            |b: &[u8]| -> Vec<String> { decode(b).unwrap().into_iter().map(|i| i.name).collect() };
+        let bed = |r: &str| r == "texture:train";
+        let (beds, rest) = (
+            select(KEYS, bed).unwrap(),
+            select(KEYS, |r| !bed(r)).unwrap(),
+        );
+        assert_eq!(names(&beds), ["train"]);
+        let all = names(KEYS);
+        let others: Vec<String> = all.iter().filter(|n| *n != "train").cloned().collect();
+        assert_eq!(names(&rest), others);
+        // Every byte is in one or the other, the two headers aside.
+        assert_eq!(beds.len() + rest.len(), KEYS.len() + MAGIC.len() + 2);
+        assert_eq!(select(KEYS, |_| false).unwrap().len(), MAGIC.len() + 2);
     }
 
     #[test]
