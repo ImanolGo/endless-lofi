@@ -191,6 +191,8 @@ Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 
 
 Nearly the whole loss is the tempo's drift: a loop that comes back 1% slower doesn't line up with itself, which is what the measure, and a listener nodding along, hears. Without it focus reaches 0.573, work 0.516, energize 0.490 and relax 0.490. The form templates make the music *more* loop-like than the classic form (their sections repeat the loop more plainly), so they stay. Everything else is within ±0.01. Sleep, with no drums and slow chords, moves with none of them. K3's first step removed the tempo's drift (`TEMPO_DRIFT`, and its switch). After it, with the others off in turn: work's largest is `drift` at +0.012, then `textures` +0.008, `tape` +0.007 and `fills` +0.006; everything else is under 0.005. The `drift` and `tempo` rows come from a second run of those two alone (the first run's `drift` switched both off: +0.046 to +0.071).
 
+After the first K3 step (the tempo holds), four more switches for what K2's list left out, 600 s, seeds 1–4: `drummer` (no drummer's template), `variants` (the hook as written on every pass), `perc` (no hand percussion) and `bass-vary` (the riff unvaried, a walking bass on one walk). None costs more than 0.004 in any mood. Every switch off at once scores *lower* (work 0.46–0.52 against 0.49–0.54 as it plays, focus 0.49–0.55 against 0.56–0.60), mostly the classic form's doing: subtraction has done what it can. What keeps work under 0.56 is the form itself, how often layers come and go and how long the sections run.
+
 ## How we judge sound
 
 - **Reference set:** each contributor keeps 5–10 commercial lo-fi tracks as *private* listening references. Never commit them, never train on them.
