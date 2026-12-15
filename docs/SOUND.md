@@ -164,6 +164,15 @@ The echo on the lead behaves like a tape loop. Its delay time wobbles slowly (0.
 
 In focus, work and relax, a heavily compressed copy of the drums (8:1, 1 ms attack, 60 ms release, 10 dB off the hits) is blended under the dry drums (0.25, 0.3, 0.2). Before blending, `fx::Restore` gives that copy back half of the dry drums' level changes: it follows both envelopes (1 ms in, 20 ms out) and turns the copy by half their difference in dB, at most 12 dB either way. The copy still lifts the hits' tails and the room between them, but the hits stand about 5 dB over the tails instead of being flattened to them, so the groove keeps its shape. There is no drive or clip in it.
 
+## The glue, checked (Q6)
+
+The glue (and the drums' parallel crush, the same compressor) follows Giannoulis, Massberg and Reiss, "Digital Dynamic Range Compressor Design: A Tutorial and Analysis" (JAES, 2012):
+- **Gain computer:** their soft knee (eq. 4), 6 dB wide. Below the knee, no reduction; above it, (1 − 1/R) of the overshoot; between, the quadratic that meets both with the same slope. It matches their formula within 1e-4 dB at ratios 2, 4 and 8.
+- **Smoothing:** in dB, after the gain computer, with their smooth branching peak detector (eq. 17) and one-pole coefficients 1 − exp(−1/(τ·fs)). Measured, a step up reaches 63% in 11.2 ms for a 10 ms attack, and a step down 63% back in 204 ms for 200 ms. The extra is the level detector in front, an instant peak with a 10 ms fall.
+- **Detector:** the key is the mono sum, high-passed at 30 Hz, so sub-bass doesn't pump the mix.
+
+The one thing that isn't theirs is the threshold, by design: it follows the loudest recent peaks, so a track's peaks always lose `target_db` whatever its level.
+
 ## Mixing and loudness
 
 - Target **−16 LUFS integrated** for background listening, with a true-peak ceiling of −1 dBTP (done). Measured with `ebur128` (pure Rust, MIT) in `xtask`, so the core keeps zero dependencies: `cargo xtask loudness [seconds] [seed]` prints every mood, and `xtask/tests/loudness.rs` checks 180 s of each from seed 1 (±1.5 LU).

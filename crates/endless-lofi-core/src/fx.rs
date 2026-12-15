@@ -3801,6 +3801,78 @@ mod tests {
         );
     }
 
+    /// Q6: the glue's gain computer is Giannoulis, Massberg and Reiss's
+    /// (2012, eq. 4) with the knee: no reduction below it, (1 − 1/R) of
+    /// the overshoot above it, and between them the quadratic that meets
+    /// both with the same slope.
+    #[test]
+    fn the_glue_curve_is_the_papers() {
+        for ratio in [2.0f32, 4.0, 8.0] {
+            let mut g = Glue::new(48_000.0);
+            g.ratio = ratio;
+            let w = Glue::KNEE_DB;
+            for i in -400..=400 {
+                let over = i as f32 * 0.05;
+                // The paper's output level minus its input level, negated.
+                let paper = if 2.0 * over < -w {
+                    0.0
+                } else if 2.0 * over.abs() <= w {
+                    -(1.0 / ratio - 1.0) * (over + w / 2.0).powi(2) / (2.0 * w)
+                } else {
+                    -(1.0 / ratio - 1.0) * over
+                };
+                let ours = g.curve(over);
+                assert!(
+                    (ours - paper).abs() < 1e-4,
+                    "R {ratio}, {over} dB over: {ours} vs {paper}"
+                );
+            }
+        }
+    }
+
+    /// Q6: the glue smooths its reduction in dB, branching (the paper's
+    /// smooth branching peak detector, eq. 17, after the gain computer):
+    /// a step up in reduction gets 63% of the way to where it settles in
+    /// the attack time, and a step down 63% of the way back in the release
+    /// time, give or take 15% (the level detector in front holds each peak
+    /// for its 10 ms fall).
+    #[test]
+    fn the_glue_smooths_in_decibels() {
+        let sr = 48_000.0;
+        let (attack, release) = (0.01f32, 0.2f32);
+        let mut g = Glue::new(sr);
+        g.ratio = 8.0;
+        g.target_db = 6.0;
+        g.wet = 1.0;
+        g.set_times(sr, attack, release);
+        let n = (1.5 * sr) as usize;
+        let trace: Vec<f32> = (0..2 * n)
+            .map(|i| {
+                // A 1 kHz tone, then 20 dB down.
+                let a = if i < n { 0.5 } else { 0.05 };
+                g.process([a * (TAU * 1_000.0 * i as f32 / sr).sin(); 2]);
+                g.reduction_db()
+            })
+            .collect();
+        let settled = trace[n - 4_800..n].iter().sum::<f32>() / 4_800.0;
+        assert!(settled > 4.0, "settled at {settled} dB");
+        let up = trace.iter().position(|&r| r >= 0.632 * settled).unwrap() as f32 / sr;
+        let down = trace[n..]
+            .iter()
+            .position(|&r| r <= 0.368 * settled)
+            .unwrap() as f32
+            / sr;
+        println!("settled {settled:.2} dB; 63% up in {up:.4} s, 63% back in {down:.4} s");
+        assert!(
+            (up / attack - 1.0).abs() < 0.15,
+            "up in {up} s, attack {attack}"
+        );
+        assert!(
+            (down / release - 1.0).abs() < 0.15,
+            "back in {down} s, release {release}"
+        );
+    }
+
     /// The echo repeats after its time, each repeat softer.
     #[test]
     fn echo_repeats_on_time() {
