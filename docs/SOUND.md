@@ -189,7 +189,7 @@ Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 
 | `textures`: textures held at the first track's | +0.004 | +0.010 | +0.002 | −0.001 | +0.008 |
 | `tape`: wow and tape age | +0.001 | +0.004 | 0.000 | +0.002 | +0.008 |
 
-Nearly the whole loss is the tempo's drift: a loop that comes back 1% slower doesn't line up with itself, which is what the measure, and a listener nodding along, hears. Without it focus reaches 0.573, work 0.516, energize 0.490 and relax 0.490. The form templates make the music *more* loop-like than the classic form (their sections repeat the loop more plainly), so they stay. Everything else is within ±0.01. Sleep, with no drums and slow chords, moves with none of them. The `drift` and `tempo` rows come from a second run of those two alone (the first run's `drift` switched both off: +0.046 to +0.071).
+Nearly the whole loss is the tempo's drift: a loop that comes back 1% slower doesn't line up with itself, which is what the measure, and a listener nodding along, hears. Without it focus reaches 0.573, work 0.516, energize 0.490 and relax 0.490. The form templates make the music *more* loop-like than the classic form (their sections repeat the loop more plainly), so they stay. Everything else is within ±0.01. Sleep, with no drums and slow chords, moves with none of them. K3's first step removed the tempo's drift (`TEMPO_DRIFT`, and its switch). After it, with the others off in turn: work's largest is `drift` at +0.012, then `textures` +0.008, `tape` +0.007 and `fills` +0.006; everything else is under 0.005. The `drift` and `tempo` rows come from a second run of those two alone (the first run's `drift` switched both off: +0.046 to +0.071).
 
 ## How we judge sound
 
