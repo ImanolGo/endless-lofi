@@ -196,7 +196,7 @@ fn soak(hours: f64, seed: u64, check: bool) {
     let started = std::time::Instant::now();
     let runs = soak_all(seed, seconds);
     println!(
-        "soak: {} per mood, seed {seed}, the instruments loaded, 128-frame blocks at 48 kHz, a thread per mood ({:.0} s); per {} min window: LUFS / peak dBFS / most voices / x real time / heap MB (the mood's thread) / resident MB (the whole process)\n",
+        "soak: {} per mood, seed {seed}, the instruments loaded, 128-frame blocks at 48 kHz, a thread per mood ({:.0} s); per {} min window: LUFS / peak dBFS / most voices / x real time / the reference render's x real time / heap MB (the mood's thread) / resident MB (the whole process)\n",
         clock(seconds),
         started.elapsed().as_secs_f64(),
         WINDOW_S / 60
@@ -210,12 +210,13 @@ fn soak(hours: f64, seed: u64, check: bool) {
         );
         for w in &run.windows {
             println!(
-                "  {}  {:6.1}  {:6.1}  {:3}  {}  {}  {}{}{}{}",
+                "  {}  {:6.1}  {:6.1}  {:3}  {}  {}  {}  {}{}{}{}",
                 clock(w.start_s),
                 w.lufs,
                 20.0 * w.peak.max(1e-9).log10(),
                 w.max_voices,
                 w.rtf.map_or("-".to_string(), |r| format!("{r:5.1}")),
+                w.ref_rtf.map_or("-".to_string(), |r| format!("{r:5.1}")),
                 w.heap_mb.map_or("-".to_string(), |m| format!("{m:6.1}")),
                 w.rss_mb.map_or("-".to_string(), |m| format!("{m:6.1}")),
                 if w.non_finite > 0 { "  NOT FINITE" } else { "" },
@@ -241,10 +242,13 @@ fn soak(hours: f64, seed: u64, check: bool) {
         if let Some(g) = run.growth_mb() {
             println!("  heap after the first hour {g:+.2} MB");
         }
+        if let Some(x) = run.slowdown() {
+            println!("  last hour against the first: {x:.2}x the render time");
+        }
         problems.extend(run.problems());
     }
     if problems.is_empty() {
-        println!("\nno problems: every sample finite and under full scale, every window within {} LU of its target, no voice stolen above -60 dBFS, and no slowdown (over 2 hours or more, also: loudness drift within {} LU an hour, each mood's heap not growing after the first hour)", xtask::soak::WINDOW_LU, xtask::soak::MAX_DRIFT_LU);
+        println!("\nno problems: every sample finite and under full scale, every window within {} LU of its target, no voice stolen above -60 dBFS, and (over 2 hours or more) loudness drift within {} LU an hour, each mood's heap not growing after the first hour, and the last hour rendering within 1.25x of the first's time", xtask::soak::WINDOW_LU, xtask::soak::MAX_DRIFT_LU);
     } else {
         println!("\nproblems:");
         for p in &problems {
