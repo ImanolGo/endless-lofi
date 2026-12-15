@@ -1,3 +1,7 @@
+movinglp/impulse     97f18db4fc92aa2d  rms  -60.76  peak  -13.36
+movinglp/sweep       927588248a95b0c3  rms  -14.22  peak   -5.81
+movinglp/noise       29b69bb31e6c1ca4  rms  -24.92  peak  -11.51
+movinglp/drums       392412088c403b5f  rms  -15.45  peak   -4.37
 tape/impulse         5c9e3f6548c76618  rms  -65.08  peak  -17.88
 tape/sweep           cdee014878dd2367  rms  -14.08  peak   -6.00
 tape/noise           65887d323591461b  rms  -20.74  peak  -11.27
