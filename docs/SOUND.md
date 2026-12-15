@@ -170,6 +170,27 @@ Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 
 - **Limiter** (`fx::Limiter`): 1.5 ms lookahead, ceiling −1.5 dBFS sample peak so the true peak stays under −1 dBTP. It touches the ceiling in under 0.01% of 10 ms blocks.
 - `xtask/tests/mix.rs` checks the mix on 600 s of each mood from seed 1 (three to five tracks: intros, breakdowns and outros drop the drums, and since the form templates of PLAN2 C3 a shorter window measures the forms more than the mix): side/mid below 200 Hz ≤ −15 dB, and on moods with drums crest ≥ 12.5 dB and envelope p95/p50 ≥ 5 dB.
 
+## Loop-likeness: what each variation costs (K2)
+
+`cargo xtask loopcost [seconds] [seeds] [variation ...]` renders every mood on seeds 1 to `seeds` with everything on, then with each round-2 variation switched off in turn (`Engine::new_without`; each still draws its random numbers, so only what depends on it moves), and measures the per-track loop corr (K1, `audit::loop_corr_tracks`). The cost is the score with the variation off minus the score with everything on, averaged over the seeds: positive means the music is more loop-like without it. 600 s, seeds 1–4 (15 December 2026):
+
+| Off | focus | work | energize | relax | sleep |
+|---|---|---|---|---|---|
+| everything on (target) | 0.523 (≥ 0.56) | 0.457 (≥ 0.56) | 0.451 (≥ 0.50) | 0.439 (≥ 0.40) | 0.305 (≥ 0.27) |
+| `tempo`: the tempo's 1/f drift over a track (up to 1.5%) | **+0.050** | **+0.059** | **+0.039** | **+0.052** | −0.002 |
+| `drift`: the band's 1/f timing and velocity drift | +0.005 | +0.008 | +0.004 | +0.005 | −0.003 |
+| `detune`: per-note detune and brightness | +0.001 | +0.001 | 0.000 | 0.000 | +0.010 |
+| `phrase`: phrase arches, the laid-back hook | +0.001 | 0.000 | 0.000 | +0.001 | 0.000 |
+| `form`: every track on the classic template | −0.072 | −0.053 | −0.018 | −0.010 | −0.004 |
+| `fills`: drum and bass fills | +0.009 | +0.007 | +0.001 | +0.006 | 0.000 |
+| `chops`: the hook's stutter, swell and slices | 0.000 | 0.000 | 0.000 | 0.000 | 0.000 |
+| `perc-b`: percussion in the B sections | 0.000 | 0.000 | 0.000 | −0.001 | 0.000 |
+| `counter`: the counter-melody and doubling | 0.000 | −0.001 | −0.003 | −0.001 | 0.000 |
+| `textures`: textures held at the first track's | +0.004 | +0.010 | +0.002 | −0.001 | +0.008 |
+| `tape`: wow and tape age | +0.001 | +0.004 | 0.000 | +0.002 | +0.008 |
+
+Nearly the whole loss is the tempo's drift: a loop that comes back 1% slower doesn't line up with itself, which is what the measure, and a listener nodding along, hears. Without it focus reaches 0.573, work 0.516, energize 0.490 and relax 0.490. The form templates make the music *more* loop-like than the classic form (their sections repeat the loop more plainly), so they stay. Everything else is within ±0.01. Sleep, with no drums and slow chords, moves with none of them. The `drift` and `tempo` rows come from a second run of those two alone (the first run's `drift` switched both off: +0.046 to +0.071).
+
 ## How we judge sound
 
 - **Reference set:** each contributor keeps 5–10 commercial lo-fi tracks as *private* listening references. Never commit them, never train on them.

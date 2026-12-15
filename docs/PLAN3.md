@@ -102,7 +102,7 @@ Add each target to CI in the step that introduces it. All numbers are [I] starti
 | **Long runs** | 8 hours of each mood: finite, no denormal slowdown, loudness drift ≤ 1 LU per hour, no growing memory |
 | **Determinism** | For seeds 1–20 and tracks 1–10 of each mood, the note-event hash is identical on native x86-64, native ARM64 and WASM. Audio identical per target; across targets within −90 dB of difference energy |
 | **Listening panel** | Per mood, ≥ 70% of listeners would leave it on for 30 minutes; mean "sounds like people played it" ≥ 3.5 of 5; in blind pairs against Creative Commons lo-fi of the same mood, the engine picked ≥ 35% of the time |
-| **Loop-likeness** | Per-track loop corr (K1) ≥ 0.56 in every mood on seeds 1–4, the references' 20th percentile. It was ≥ 0.5 over the whole render (PLAN2 section 4) |
+| **Loop-likeness** | Per-track loop corr (K1) on seeds 1–4: focus and work ≥ 0.56, the references' 20th percentile (the references are beat music); energize ≥ 0.50, loop-like with more going on; relax ≥ 0.40 and sleep ≥ 0.27, nearer ambient, only held where they are (the owner's decision, 15 December 2026). It was ≥ 0.5 over the whole render (PLAN2 section 4) |
 | **Variety without fatigue** | In a 90-minute session, no listener-reported "that again" moments in the panel; `cargo xtask variety` keeps PLAN2's V1 targets |
 | **Licences** | The default build contains only CC0, public-domain, CC BY and the code's own licence. Everything else sits behind an option |
 
@@ -142,7 +142,7 @@ Lo-fi is loop music: the groove comes back bar for bar, and changes land at sect
 **K1. Loop-likeness per track** (no sound change).
 - Measure `loop_corr` per track on the engine's own track clock, the way `pump` already is (`xtask/src/audit.rs`), and average it over the tracks, so track changes don't count against it.
 - Keep the old whole-render number next to it, for comparison with RESEARCH2 and the references.
-- Raise the target from ≥ 0.5 to ≥ 0.56 [I]: section 4, and the band in `audit.rs`.
+- Raise the target from ≥ 0.5 to ≥ 0.56 [I]: section 4, and the band in `audit.rs`. Since K2, per mood (section 4, `audit::loop_track_min`).
 - Test: a render whose tracks repeat one 4-bar loop unchanged scores ≥ 0.9.
 
 **K2. What costs loop-likeness** (no sound change).
@@ -159,7 +159,7 @@ Lo-fi is loop music: the groove comes back bar for bar, and changes land at sect
 - Write a table to `docs/SOUND.md`: the per-track loop corr each feature costs, by mood.
 
 **K3. Variation by subtraction.**
-- From K2's table, cut or shrink the most expensive variations until every mood reaches K1's target on seeds 1–4.
+- From K2's table, cut or shrink the most expensive variations until every mood reaches K1's target on seeds 1–4. K2 says: start with the tempo's drift (`TEMPO_DRIFT`), which alone takes focus to 0.573; work (0.516) and energize (0.490) need a little more.
 - Within a section, the loop repeats bar for bar: the same notes, the same voicings, the same velocities ±0.03.
 - Changes land on 4- or 8-bar boundaries, as a layer out or in, a filter move or a fill.
 - Per-note drift stays only where an A/B shows it's audible.
@@ -320,7 +320,7 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 | 2 | R2 determinism across targets | no | | Share links must work on every platform before they are promoted | Note hashes (`Engine::note_hash`, `tests/determinism.rs`) the same on x86-64, WebAssembly and ARM64 (`cargo xtask determinism`); audio web against native 82–91 dB apart except sleep, where modal voices ended notes at a zero crossing (a bug: cut while still ringing), fixed in #122 by an amplitude test that ignores phase; now 82–91 dB in every mood, and over −60 dB fails. R2 done |
 | 3 | R1 long runs, R3 budgets in CI | no | 1 | Cheap, and they guard everything after | `cargo xtask soak`: 8 hours of every mood: finite, peaks ≤ −1.5 dBFS, windows within 3 LU, drift ≤ 0.07 LU an hour, the heap flat; work reaches 96 voices in a dense track (pad tails, modal and sampled keys), fine while no stolen voice is above −60 dBFS. No slowdown: the last hour renders within 0.92–1.05× of the first (against a reference render, the owner's rule: only a slowdown that grows counts). `cargo xtask budgets`: without the Rhodes (#129), first sound 2.26 MB, a listener 10.58 MB (budget 11), the desktop window 24.0 MB stripped, all crates free; the Android APK 19.9 MB for arm64 (its entries: a debug APK rebuilt in place holds free space); `--check`: every budget met |
 | 3a | K1 loop-likeness per track | no | | Round 2 made the music less loop-like (section 2); measure it without the track changes first || `audit::loop_corr_tracks`, target ≥ 0.56: seeds 1–4 at 600 s read 0.27–0.55 per track, every mood under it (sleep lowest, 0.27–0.34) |
-| 3b | K2 what costs loop-likeness | no | 3a | Says what K3 cuts | |
+| 3b | K2 what costs loop-likeness | no | 3a | Says what K3 cuts | `cargo xtask loopcost`, table in SOUND.md: the tempo's 1/f drift costs 0.04–0.06 in every mood but sleep; the form templates help (the classic form alone is 0.01–0.07 lower); everything else within ±0.01 |
 | 3c | K3 variation by subtraction | yes | 3b | The panel should hear the loop back | |
 | 4 | E1 first listening panel | no | 3c, 15 | Tells which complaints matter most | after the composition and sound work (section 7, decision 9) |
 | 5 | E2 instrument tournament | no | | Decides S1 and S2 | |

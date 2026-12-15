@@ -2112,6 +2112,16 @@ impl Ambience {
         }
     }
 
+    /// The mood's levels for this track (`new_track`), and setting them
+    /// back (`Engine::new_without`'s `textures`).
+    pub fn auto_levels(&self) -> [f32; 3] {
+        self.auto
+    }
+
+    pub fn set_auto_levels(&mut self, levels: [f32; 3]) {
+        self.auto = levels;
+    }
+
     /// The level a texture is fading toward: the user's, else the mood's.
     pub fn target(&self, t: Texture) -> f32 {
         self.user[t as usize].unwrap_or(self.auto[t as usize])

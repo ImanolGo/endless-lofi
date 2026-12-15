@@ -28,6 +28,7 @@ static ALLOC: xtask::soak::Counting = xtask::soak::Counting;
 
 const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask audit    [seconds = 600] [seed = 1]
+       cargo xtask loopcost [seconds = 600] [seeds = 4] [variation ...]
        cargo xtask bench    [seconds = 60] [seeds = 5] [--check]
        cargo xtask variety  [minutes = 90] [seed = 1]
        cargo xtask assets
@@ -46,6 +47,16 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("loudness") => loudness(seconds, seed),
         Some("audit") => audit_all(seconds, seed),
+        Some("loopcost") => loopcost(
+            seconds,
+            args.get(2).and_then(|s| s.parse().ok()).unwrap_or(4),
+            &args
+                .get(3..)
+                .unwrap_or_default()
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>(),
+        ),
         Some("bench") => {
             let check = args.iter().any(|a| a == "--check");
             let nums: Vec<&String> = args[1..].iter().filter(|a| !a.starts_with("--")).collect();
@@ -99,6 +110,93 @@ fn main() {
         _ => {
             eprintln!("{USAGE}");
             std::process::exit(2);
+        }
+    }
+}
+
+/// What each round-2 variation costs in loop-likeness (PLAN3 K2): the
+/// per-track loop corr of every mood on seeds 1 to `seeds`, with
+/// everything on and with each variation off in turn (or only those in
+/// `only`). A positive cost means the music is more loop-like without it.
+fn loopcost(seconds: f32, seeds: u64, only: &[&str]) {
+    use endless_lofi_core::VARIATIONS;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use xtask::audit::{loop_track, loop_track_min};
+    let configs: Vec<Option<&str>> = std::iter::once(None)
+        .chain(
+            VARIATIONS
+                .iter()
+                .filter(|v| only.is_empty() || only.contains(v))
+                .map(|v| Some(*v)),
+        )
+        .collect();
+    let n = configs.len();
+    let jobs: Vec<(Mood, u64, usize)> = Mood::ALL
+        .iter()
+        .flat_map(|&m| (1..=seeds).flat_map(move |s| (0..n).map(move |c| (m, s, c))))
+        .collect();
+    let next = AtomicUsize::new(0);
+    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let started = std::time::Instant::now();
+    let mut results: Vec<(usize, Option<f64>)> = std::thread::scope(|s| {
+        let handles: Vec<_> = (0..threads)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut out = Vec::new();
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(&(mood, seed, c)) = jobs.get(i) else {
+                            break;
+                        };
+                        let off: Vec<&str> = configs[c].into_iter().collect();
+                        out.push((i, loop_track(mood, seed, seconds, 44_100, &off)));
+                    }
+                    out
+                })
+            })
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().unwrap())
+            .collect()
+    });
+    results.sort_by_key(|r| r.0);
+    let value = |m: usize, s: u64, c: usize| {
+        let i = (m * seeds as usize + (s - 1) as usize) * configs.len() + c;
+        results[i].1
+    };
+    println!(
+        "loopcost: {seconds} s per mood, seeds 1-{seeds}, 44.1 kHz ({:.0} s): per-track loop corr with everything on, and with each variation off; cost = off minus on, averaged over the seeds (positive: more loop-like without it)\n",
+        started.elapsed().as_secs_f64()
+    );
+    for (m, &mood) in Mood::ALL.iter().enumerate() {
+        let on: Vec<f64> = (1..=seeds).filter_map(|s| value(m, s, 0)).collect();
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+        println!(
+            "{} (target >= {:.2}): everything on {:.3}  [{}]",
+            mood.name(),
+            loop_track_min(mood),
+            mean(&on),
+            on.iter()
+                .map(|v| format!("{v:.2}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
+        for (c, name) in configs.iter().enumerate().skip(1) {
+            let pairs: Vec<(f64, f64)> = (1..=seeds)
+                .filter_map(|s| Some((value(m, s, 0)?, value(m, s, c)?)))
+                .collect();
+            let off: Vec<f64> = pairs.iter().map(|p| p.1).collect();
+            let cost = mean(&pairs.iter().map(|(a, b)| b - a).collect::<Vec<_>>());
+            println!(
+                "  {:<9} off {:.3}  cost {cost:+.3}  [{}]",
+                name.unwrap_or(""),
+                mean(&off),
+                off.iter()
+                    .map(|v| format!("{v:.2}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
         }
     }
 }

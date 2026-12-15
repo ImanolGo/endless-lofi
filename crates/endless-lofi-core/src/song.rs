@@ -195,6 +195,20 @@ impl Song {
         target_bars: u32,
         counter: bool,
     ) -> Song {
+        Self::plan_form(rng, p, bit, loop_bars, target_bars, counter, None)
+    }
+
+    /// `plan`, on template `only` (an index into `FORMS`) if given: the
+    /// template is still drawn, so the stream moves as it would.
+    pub fn plan_form(
+        rng: &mut Rng,
+        p: &MoodParams,
+        bit: u8,
+        loop_bars: u32,
+        target_bars: u32,
+        counter: bool,
+        only: Option<usize>,
+    ) -> Song {
         let unit = loop_bars.clamp(4, 8);
         let n = forms_for(bit).max(1);
         let k = rng.below(n);
@@ -204,6 +218,7 @@ impl Song {
             .filter(|(_, f)| f.moods & bit != 0)
             .nth(k)
             .map_or(0, |(i, _)| i);
+        let form = only.unwrap_or(form);
         // Intro: the keys alone, or the hook alone, over the noise bed.
         let intro = if rng.chance(0.4) { L } else { K };
         let mut with_b = rng.chance(0.3);
