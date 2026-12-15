@@ -5,7 +5,8 @@
 //!
 //! - every sample finite and at or under full scale;
 //! - integrated loudness, against the mood's target;
-//! - the most voices sounding at once, against the engine's limit;
+//! - the most voices sounding at once, and the voices stolen at the
+//!   engine's limit: a problem only if one was louder than `AUDIBLE_STEAL`;
 //! - the render's CPU time, as a real-time factor, so a slowdown that
 //!   grows with the session shows;
 //! - the heap the mood's thread holds (`Counting`, the xtask's allocator),
@@ -23,7 +24,7 @@
 
 use crate::bench::{thread_cpu, BLOCK, SR};
 use ebur128::{EbuR128, Mode};
-use endless_lofi_core::{Engine, Mood};
+use endless_lofi_core::Mood;
 
 /// The window each line measures (s).
 pub const WINDOW_S: u32 = 600;
@@ -36,6 +37,11 @@ pub const MAX_SLOWDOWN: f64 = 1.5;
 /// Windows shorter than this (the last, when the run isn't a whole number
 /// of windows) are too short to hold their loudness to the target.
 pub const MIN_LOUDNESS_S: u32 = 300;
+/// A voice stolen at the limit louder than this (its recent peak, −60
+/// dBFS) may be heard stopping. The oldest voice goes first, and in a
+/// dense track it is a pad's tail far under this; reaching the limit is
+/// not a problem in itself (docs/PLAN3.md R1).
+pub const AUDIBLE_STEAL: f32 = 1e-3;
 /// The most the loudness may drift (LU per hour), from a line fitted
 /// through the windows.
 pub const MAX_DRIFT_LU: f64 = 1.0;
@@ -54,6 +60,10 @@ pub struct Window {
     pub peak: f32,
     pub non_finite: u64,
     pub max_voices: usize,
+    /// Voices stolen at the limit in the window, and the loudest one's
+    /// recent peak (linear).
+    pub stolen: u64,
+    pub loudest_stolen: f32,
     /// Seconds of audio per second of CPU (`None` without a thread clock).
     pub rtf: Option<f64>,
     /// Tracks started by the end of the window.
@@ -187,10 +197,12 @@ impl Soak {
                     w.lufs
                 ));
             }
-            if w.max_voices >= Engine::MAX_VOICES {
+            if w.loudest_stolen > AUDIBLE_STEAL {
                 out.push(format!(
-                    "{at}: {} voices, the limit (the oldest were stolen)",
-                    w.max_voices
+                    "{at}: {} voices stolen at the limit, the loudest at {:.0} dBFS (over {:.0})",
+                    w.stolen,
+                    20.0 * w.loudest_stolen.log10(),
+                    20.0 * AUDIBLE_STEAL.log10()
                 ));
             }
             if let (Some(rtf), Some(median)) = (w.rtf, median) {
@@ -238,6 +250,7 @@ pub fn soak(mood: Mood, seed: u64, seconds: u32) -> Soak {
         let blocks = (len * SR) as usize / BLOCK;
         let mut meter = EbuR128::new(2, SR, Mode::I).expect("ebur128 meter");
         let (mut peak, mut non_finite, mut max_voices) = (0.0f32, 0u64, 0usize);
+        let (mut stolen, mut loudest_stolen) = (0u64, 0.0f32);
         let mut cpu = 0.0;
         for _ in 0..blocks.min(blocks_per_window) {
             let t0 = thread_cpu();
@@ -253,6 +266,9 @@ pub fn soak(mood: Mood, seed: u64, seconds: u32) -> Soak {
                 }
             }
             max_voices = max_voices.max(engine.voice_count());
+            let st = engine.take_stolen();
+            stolen += st.count;
+            loudest_stolen = loudest_stolen.max(st.loudest);
             meter.add_frames_f32(&buf).expect("ebur128 frames");
         }
         let audio_s = (blocks * BLOCK) as f64 / f64::from(SR);
@@ -263,6 +279,8 @@ pub fn soak(mood: Mood, seed: u64, seconds: u32) -> Soak {
             peak,
             non_finite,
             max_voices,
+            stolen,
+            loudest_stolen,
             rtf: (cpu > 0.0).then(|| audio_s / cpu),
             tracks: engine.status().track,
             heap_mb: heap_mb(),
@@ -298,6 +316,8 @@ mod tests {
                 peak: 0.5,
                 non_finite: 0,
                 max_voices: 10,
+                stolen: 0,
+                loudest_stolen: 0.0,
                 rtf: Some(10.0),
                 tracks: u64::from(k),
                 heap_mb: Some(heap(k)),
@@ -323,5 +343,14 @@ mod tests {
         // A quarter of a MB a window, after the first hour too.
         let leaking = run(|_| -16.0, |k| 20.0 + f64::from(k) / 4.0);
         assert!(leaking.problems().iter().any(|p| p.contains("grew")));
+
+        // Voices stolen at the limit: a tail at -80 dBFS is fine, a voice
+        // at -40 is not.
+        let mut dense = run(|_| -16.0, |_| 20.0);
+        dense.windows[4].stolen = 80;
+        dense.windows[4].loudest_stolen = 1e-4;
+        assert!(dense.problems().is_empty(), "{:?}", dense.problems());
+        dense.windows[4].loudest_stolen = 1e-2;
+        assert!(dense.problems().iter().any(|p| p.contains("stolen")));
     }
 }

@@ -1398,6 +1398,11 @@ pub struct Voice {
     gain: f32,
     noise: Rng,
     done: bool,
+    /// The loudest sample so far in this stretch of 256 frames, and in
+    /// the last whole one: how loud the voice is now, for telling whether
+    /// stealing it can be heard (`Engine::stolen`).
+    peak_now: f32,
+    peak_last: f32,
     /// Brightness that follows the playing (`set_tone`): a one-pole
     /// low-pass at `tone_hz` (0 = none) that closes by `tone_close`
     /// octaves over the note's first `TONE_CLOSE_S`.
@@ -1464,6 +1469,8 @@ impl Voice {
             gain,
             noise: Rng::new(seed),
             done: false,
+            peak_now: 0.0,
+            peak_last: 0.0,
             tone_hz: 0.0,
             tone_close: 0.0,
             tone_a: 1.0,
@@ -1573,6 +1580,24 @@ impl Voice {
 
     pub fn is_done(&self) -> bool {
         self.done
+    }
+
+    /// Note one output sample for `level`.
+    #[inline]
+    pub fn note_level(&mut self, s: f32) {
+        self.peak_now = self.peak_now.max(s.abs());
+    }
+
+    /// Start a new stretch for `level` (every 256 frames).
+    pub fn roll_level(&mut self) {
+        self.peak_last = self.peak_now;
+        self.peak_now = 0.0;
+    }
+
+    /// The voice's recent peak (linear, full scale 1): the larger of the
+    /// stretch so far and the last whole one.
+    pub fn level(&self) -> f32 {
+        self.peak_now.max(self.peak_last)
     }
 
     /// End the note `after` samples from now (an open hat choked by the
