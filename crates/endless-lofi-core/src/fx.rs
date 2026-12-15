@@ -3,11 +3,47 @@
 
 use crate::memo::{Memo, Memo1};
 use crate::mood::Mood;
-use crate::rng::{Pink, Rng};
+use crate::rng::Rng;
 #[cfg(test)]
 use crate::sampler::to_pcm;
 use crate::sampler::{pcm, Pcm};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
+
+/// The phase (0..1) of something turning `hz` times a second, `pos`
+/// samples into the track (Q4, Q5): a whole number of 2^-32 turns a sample,
+/// times the position, so the phase at any position comes straight from
+/// it, the same whether the track played up to there or not, and it never
+/// loses precision however long the track runs.
+pub fn phase_at(hz: f32, sr: f32, pos: u64) -> f32 {
+    let inc = (f64::from(hz) / f64::from(sr) * 4_294_967_296.0).round() as i64 as u32;
+    let p = inc.wrapping_mul(pos as u32);
+    (p >> 8) as f32 * (1.0 / 16_777_216.0)
+}
+
+/// Smooth 1/f-like noise (-1..1 or so) at `pos` samples, from a hash of
+/// `seed` and the position (Q4): octaves of value noise, each knot a
+/// hashed value and smoothly joined, the slowest a knot every 16 s and
+/// the fastest every half second, at equal amplitude. Its RMS is about
+/// 0.49, as the stepped and smoothed pink noise it replaces.
+pub fn drift_at(seed: u64, sr: f32, pos: u64) -> f32 {
+    const OCTAVES: u32 = 6;
+    let t = pos as f64 / f64::from(sr);
+    let mut sum = 0.0f64;
+    for o in 0..OCTAVES {
+        let span = 0.5 * f64::from(1u32 << o);
+        let x = t / span;
+        let k = x.floor();
+        let f = x - k;
+        let knot = |i: f64| {
+            let key = seed ^ u64::from(o) << 56 ^ (i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            Rng::new(key).f32() as f64 * 2.0 - 1.0
+        };
+        let (a, b) = (knot(k), knot(k + 1.0));
+        let w = f * f * (3.0 - 2.0 * f);
+        sum += a + (b - a) * w;
+    }
+    (sum / f64::from(OCTAVES).sqrt()) as f32
+}
 
 /// RBJ biquad low-pass, processed in stereo.
 /// Ref: Audio EQ Cookbook, https://www.w3.org/TR/audio-eq-cookbook/
@@ -30,6 +66,16 @@ pub(crate) fn flush(x: f32) -> f32 {
 /// at most a subtraction is needed; anything else takes the remainder
 /// (docs/PLAN3.md R0).
 #[inline]
+/// A read `d` samples (0 ≤ d < n − 1) behind the newest sample, at `w`,
+/// of a ring of `n`: the newer and the older index and the older one's
+/// weight. Split into whole samples and a fraction first, so the weight
+/// depends on the delay alone and not on where `w` is (Q4).
+fn behind(w: usize, n: usize, d: f32) -> (usize, usize, f32) {
+    let whole = floor(d);
+    let newer = wrap_index(w + n - whole as usize, n);
+    (newer, wrap_index(newer + n - 1, n), d - whole)
+}
+
 pub(crate) fn wrap_index(i: usize, n: usize) -> usize {
     if i < n {
         i
@@ -532,18 +578,16 @@ impl Default for Crunch {
 pub struct WowFlutter {
     buf: Vec<[f32; 2]>,
     w: usize,
-    wow_phase: f32,
-    flutter_phase: f32,
+    /// The rotation's phase at the last sample.
+    rotation: f32,
     /// The rotation (once per turn of the capstan or the record).
     pub wow_hz: f32,
     pub wow_depth_ms: f32,
     pub flutter_hz: f32,
     pub flutter_depth_ms: f32,
-    /// Slow 1/f drift below about 2 Hz (M4), stepped every 64 samples and
-    /// smoothed.
-    drift: Pink,
-    drift_lp: f32,
-    drift_n: u32,
+    /// Slow 1/f drift below about 2 Hz (M4), from a hash of `drift_seed`
+    /// and the position (Q4).
+    pub drift_seed: u64,
     pub drift_depth_ms: f32,
 }
 
@@ -555,48 +599,41 @@ impl WowFlutter {
         Self {
             buf: vec![[0.0; 2]; (sr * 0.05) as usize],
             w: 0,
-            wow_phase: 0.0,
-            flutter_phase: 0.0,
+            rotation: 0.0,
             wow_hz: 0.5,
             wow_depth_ms: 1.6,
             flutter_hz: 7.3,
             flutter_depth_ms: 0.08,
-            drift: Pink::new(0x000D_21F7),
-            drift_lp: 0.0,
-            drift_n: 0,
+            drift_seed: 0x000D_21F7,
             drift_depth_ms: 0.0,
         }
     }
 
     /// The rotation's phase (0..1), for what is locked to it.
     pub fn rotation(&self) -> f32 {
-        self.wow_phase
+        self.rotation
     }
 
-    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+    /// Wobble `x`, `pos` samples into the track.
+    pub fn process(&mut self, sr: f32, pos: u64, x: [f32; 2]) -> [f32; 2] {
         let n = self.buf.len();
         self.buf[self.w] = x;
-        self.wow_phase = fract(self.wow_phase + self.wow_hz / sr);
-        self.flutter_phase = fract(self.flutter_phase + self.flutter_hz / sr);
-        self.drift_n += 1;
-        if self.drift_n >= 64 {
-            self.drift_n = 0;
-            let target = self.drift.sample();
-            // About 2 Hz at the 64-sample step.
-            let k = 1.0 - (-TAU * 2.0 * 64.0 / sr).exp();
-            self.drift_lp += k * (target - self.drift_lp);
-        }
-        let drift = (self.drift_lp * self.drift_depth_ms).clamp(-2.5, 2.5);
+        let wow = phase_at(self.wow_hz, sr, pos);
+        self.rotation = wow;
+        let flutter = phase_at(self.flutter_hz, sr, pos);
+        let drift = if self.drift_depth_ms > 0.0 {
+            drift_at(self.drift_seed, sr, pos) * self.drift_depth_ms
+        } else {
+            0.0
+        };
+        let drift = drift.clamp(-2.5, 2.5);
         let delay_ms = Self::CENTRE_MS
-            + self.wow_depth_ms * (self.wow_phase * TAU).sin()
+            + self.wow_depth_ms * (wow * TAU).sin()
             + drift
-            + self.flutter_depth_ms * (self.flutter_phase * TAU).sin();
+            + self.flutter_depth_ms * (flutter * TAU).sin();
         let d = delay_ms * 0.001 * sr;
-        let pos = self.w as f32 - d + n as f32;
-        let i = floor(pos) as usize;
-        let frac = pos - floor(pos);
-        let a = self.buf[wrap_index(i, n)];
-        let b = self.buf[wrap_index(i + 1, n)];
+        let (i, j, frac) = behind(self.w, n, d);
+        let (a, b) = (self.buf[i], self.buf[j]);
         self.w = wrap_index(self.w + 1, n);
         [a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]
     }
@@ -611,7 +648,6 @@ impl WowFlutter {
 pub struct Chorus {
     buf: Vec<f32>,
     w: usize,
-    phase: f32,
     lp: [f32; 2],
     hp: [f32; 2],
     pub rate_hz: f32,
@@ -629,7 +665,6 @@ impl Chorus {
         Self {
             buf: vec![0.0; (sr * 0.012) as usize + 2],
             w: 0,
-            phase: 0.0,
             lp: [0.0; 2],
             hp: [0.0; 2],
             rate_hz: 0.5,
@@ -640,25 +675,22 @@ impl Chorus {
     }
 
     fn read(&self, delay: f32) -> f32 {
-        let n = self.buf.len();
-        let pos = self.w as f32 - delay + n as f32;
-        let i = floor(pos) as usize;
-        let frac = pos - floor(pos);
-        let a = self.buf[wrap_index(i, n)];
-        let b = self.buf[wrap_index(i + 1, n)];
+        let (i, j, frac) = behind(self.w, self.buf.len(), delay);
+        let (a, b) = (self.buf[i], self.buf[j]);
         a + (b - a) * frac
     }
 
-    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+    /// The chorus on `x`, `pos` samples into the track.
+    pub fn process(&mut self, sr: f32, pos: u64, x: [f32; 2]) -> [f32; 2] {
         let n = self.buf.len();
         self.buf[self.w] = 0.5 * (x[0] + x[1]);
         if self.mix <= 0.0 {
             self.w = wrap_index(self.w + 1, n);
             return x;
         }
-        self.phase = fract(self.phase + self.rate_hz / sr);
+        let phase = phase_at(self.rate_hz, sr, pos);
         // Triangle in [-1, 1].
-        let tri = 4.0 * (self.phase - 0.5).abs() - 1.0;
+        let tri = 4.0 * (phase - 0.5).abs() - 1.0;
         let [a, a_hp] = self.k.get(sr, |sr| {
             [
                 1.0 - (-TAU * 8000.0f32.min(sr * 0.45) / sr).exp(),
@@ -683,7 +715,6 @@ impl Chorus {
 /// one side to the other on a rounded triangle. `depth` 0 is off, 1 swings
 /// each side fully out at the far end.
 pub struct AutoPan {
-    phase: f32,
     pub rate_hz: f32,
     pub depth: f32,
 }
@@ -691,19 +722,19 @@ pub struct AutoPan {
 impl AutoPan {
     pub fn new() -> Self {
         Self {
-            phase: 0.0,
             rate_hz: 3.0,
             depth: 0.0,
         }
     }
 
-    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+    /// The tremolo on `x`, `pos` samples into the track.
+    pub fn process(&mut self, sr: f32, pos: u64, x: [f32; 2]) -> [f32; 2] {
         if self.depth <= 0.0 {
             return x;
         }
-        self.phase = fract(self.phase + self.rate_hz / sr);
+        let phase = phase_at(self.rate_hz, sr, pos);
         // A triangle rounded by a sine: no corners to click.
-        let tri = 4.0 * (self.phase - 0.5).abs() - 1.0;
+        let tri = 4.0 * (phase - 0.5).abs() - 1.0;
         let lfo = (tri * std::f32::consts::FRAC_PI_2).sin();
         let half = 0.5 * self.depth;
         [
@@ -725,7 +756,6 @@ impl Default for AutoPan {
 pub struct Azimuth {
     buf: [f32; 8],
     w: usize,
-    phase: f32,
     pub rate_hz: f32,
     /// Largest gap (µs).
     pub max_us: f32,
@@ -736,27 +766,25 @@ impl Azimuth {
         Self {
             buf: [0.0; 8],
             w: 0,
-            phase: 0.0,
             rate_hz: 0.07,
             max_us: 0.0,
         }
     }
 
-    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+    /// The drift on `x`, `pos` samples into the track.
+    pub fn process(&mut self, sr: f32, pos: u64, x: [f32; 2]) -> [f32; 2] {
         if self.max_us <= 0.0 {
             return x;
         }
         self.buf[self.w] = x[1];
-        self.phase = fract(self.phase + self.rate_hz / sr);
-        let gap = self.max_us * 1e-6 * sr * 0.5 * (1.0 - (self.phase * TAU).cos());
+        let phase = phase_at(self.rate_hz, sr, pos);
+        let gap = self.max_us * 1e-6 * sr * 0.5 * (1.0 - (phase * TAU).cos());
         let gap = gap.min(6.0);
-        let pos = self.w as f32 - gap + 8.0;
-        let i = floor(pos) as usize;
-        let frac = pos - floor(pos);
-        let a = self.buf[i % 8];
-        let b = self.buf[(i + 7) % 8];
+        // (It used to weigh the two the wrong way round, a sample or two
+        // late between whole samples.)
+        let (i, j, frac) = behind(self.w, 8, gap);
+        let (a, b) = (self.buf[i], self.buf[j]);
         self.w = (self.w + 1) % 8;
-        // `b` is the sample before `a`.
         [x[0], a + (b - a) * frac]
     }
 }
@@ -877,7 +905,6 @@ impl BassHarmonics {
 /// that also darken. Off unless `on`.
 pub struct Wear {
     rng: Rng,
-    phase: f32,
     pub wobble_hz: f32,
     pub wobble_db: f32,
     /// Samples to the next dropout, and the dropout's envelope (0..1).
@@ -900,7 +927,6 @@ impl Wear {
     pub fn new(seed: u64) -> Self {
         Self {
             rng: Rng::new(seed),
-            phase: 0.0,
             wobble_hz: 0.2,
             wobble_db: 0.0,
             next: 0,
@@ -918,13 +944,15 @@ impl Wear {
         self.rng = Rng::new(seed);
     }
 
-    pub fn process(&mut self, sr: f32, x: [f32; 2]) -> [f32; 2] {
+    /// Wear on `x`, `pos` samples into the track. The wobble comes from
+    /// the position (Q4); the dropouts still from a random stream.
+    pub fn process(&mut self, sr: f32, pos: u64, x: [f32; 2]) -> [f32; 2] {
         if !self.on {
             self.lp = x;
             return x;
         }
-        self.phase = fract(self.phase + self.wobble_hz / sr);
-        let wobble = self.wobble_db * 0.5 * (self.phase * TAU).sin();
+        let phase = phase_at(self.wobble_hz, sr, pos);
+        let wobble = self.wobble_db * 0.5 * (phase * TAU).sin();
         if self.next == 0 {
             // Exponential gaps: a dropout every `MEAN_GAP_S` on average,
             // lasting 50 to 150 ms.
@@ -2549,7 +2577,7 @@ mod tests {
         let (mut side, mut mid, mut dry) = (0.0f32, 0.0f32, 0.0f32);
         for i in 0..(sr as usize * 4) {
             let x = (TAU * 440.0 * i as f32 / sr).sin() * 0.3;
-            let [l, r] = c.process(sr, [x, x]);
+            let [l, r] = c.process(sr, i as u64, [x, x]);
             if i > sr as usize {
                 side += (0.5 * (l - r)).powi(2);
                 mid += (0.5 * (l + r)).powi(2);
@@ -2591,6 +2619,97 @@ mod tests {
         }
     }
 
+    /// Q4: each LFO's phase comes from the position, as a whole number
+    /// of 2^-32 turns a sample, so it matches the turns counted one by
+    /// one, at any position, even hours in.
+    #[test]
+    fn phases_come_from_the_position() {
+        let sr = 48_000.0;
+        for hz in [0.07f32, 0.5, 3.3, 7.3] {
+            let inc = (f64::from(hz) / f64::from(sr) * 4_294_967_296.0).round() as u32;
+            let mut acc = 0u32;
+            for pos in 0..100_000u64 {
+                assert_eq!(phase_at(hz, sr, pos), (acc >> 8) as f32 / 16_777_216.0);
+                acc = acc.wrapping_add(inc);
+            }
+            // Ten hours in, the rate still holds.
+            let pos = 10 * 3600 * 48_000u64;
+            let a = phase_at(hz, sr, pos);
+            let b = phase_at(hz, sr, pos + 48_000);
+            let want = fract(a + hz);
+            let err = (b - want).abs().min(1.0 - (b - want).abs());
+            assert!(err < 1e-5, "{hz} Hz: {a} then {b}");
+        }
+    }
+
+    /// Q4: an effect started cold partway into a track gives the same
+    /// samples as one that played from the track's start, once its delay
+    /// line has filled (within rounding where a filter remembers the
+    /// past). Wear's dropouts still come from a random stream, which the
+    /// two share here because neither drops out in the second compared.
+    #[test]
+    fn modulation_effects_can_start_anywhere() {
+        let sr = 44_100.0;
+        let x = |i: u64| {
+            let t = i as f32 / sr;
+            [(TAU * 330.0 * t).sin() * 0.3, (TAU * 220.0 * t).sin() * 0.3]
+        };
+        let start = 60 * 44_100u64;
+        let fill = 4_096u64;
+        type Fx = Box<dyn FnMut(u64, [f32; 2]) -> [f32; 2]>;
+        type Maker = fn() -> Fx;
+        let makers: [(&str, Maker); 5] = [
+            ("chorus", || {
+                let mut c = Chorus::new(44_100.0);
+                c.mix = 0.5;
+                Box::new(move |p, x| c.process(44_100.0, p, x))
+            }),
+            ("autopan", || {
+                let mut a = AutoPan::new();
+                a.depth = 0.5;
+                Box::new(move |p, x| a.process(44_100.0, p, x))
+            }),
+            ("azimuth", || {
+                let mut a = Azimuth::new();
+                a.max_us = 60.0;
+                Box::new(move |p, x| a.process(44_100.0, p, x))
+            }),
+            ("wow", || {
+                let mut w = WowFlutter::new(44_100.0);
+                w.drift_depth_ms = 1.0;
+                Box::new(move |p, x| w.process(44_100.0, p, x))
+            }),
+            ("wear wobble", || {
+                let mut w = Wear::new(5);
+                w.on = true;
+                w.wobble_db = 1.5;
+                Box::new(move |p, x| w.process(44_100.0, p, x))
+            }),
+        ];
+        for (name, make) in makers {
+            let mut whole = make();
+            for i in 0..start {
+                whole(i, x(i));
+            }
+            let mut cold = make();
+            for i in start - fill..start {
+                cold(i, x(i));
+            }
+            for i in start..start + 44_100 {
+                let (a, b) = (whole(i, x(i)), cold(i, x(i)));
+                // The chorus's and the wear's one-pole filters remember
+                // the past, so those agree within rounding; the others
+                // are delays and gains, and agree exactly.
+                if matches!(name, "chorus" | "wear wobble") {
+                    let d = (a[0] - b[0]).abs().max((a[1] - b[1]).abs());
+                    assert!(d < 1e-6, "{name} at sample {i}: {a:?} {b:?}");
+                } else {
+                    assert_eq!(a, b, "{name} at sample {i}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn auto_pan_moves_between_the_sides() {
         let sr = 8_000.0;
@@ -2598,8 +2717,8 @@ mod tests {
         p.depth = 0.5;
         p.rate_hz = 2.0;
         let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-        for _ in 0..8_000 {
-            let [l, r] = p.process(sr, [1.0, 1.0]);
+        for i in 0..8_000 {
+            let [l, r] = p.process(sr, i, [1.0, 1.0]);
             lo = lo.min(l - r);
             hi = hi.max(l - r);
         }

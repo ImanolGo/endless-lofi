@@ -101,7 +101,13 @@ fn effects() -> Vec<(&'static str, Make)> {
         ("chorus", || {
             let mut c = Chorus::new(SR);
             c.mix = 0.5;
-            Box::new(move |x| c.process(SR, x))
+            {
+                let mut n = 0;
+                Box::new(move |x| {
+                    n += 1;
+                    c.process(SR, n - 1, x)
+                })
+            }
         }),
         ("glue", || {
             // The drum bus's settings: a peak compressor with a bump and
@@ -140,24 +146,48 @@ fn effects() -> Vec<(&'static str, Make)> {
         ("wow", || {
             let mut w = WowFlutter::new(SR);
             w.drift_depth_ms = 0.5;
-            Box::new(move |x| w.process(SR, x))
+            {
+                let mut n = 0;
+                Box::new(move |x| {
+                    n += 1;
+                    w.process(SR, n - 1, x)
+                })
+            }
         }),
         ("wear", || {
             let mut w = Wear::new(7);
             w.on = true;
             w.wobble_db = 1.0;
-            Box::new(move |x| w.process(SR, x))
+            {
+                let mut n = 0;
+                Box::new(move |x| {
+                    n += 1;
+                    w.process(SR, n - 1, x)
+                })
+            }
         }),
         ("autopan", || {
             let mut a = AutoPan::new();
             a.depth = 0.5;
-            Box::new(move |x| a.process(SR, x))
+            {
+                let mut n = 0;
+                Box::new(move |x| {
+                    n += 1;
+                    a.process(SR, n - 1, x)
+                })
+            }
         }),
         ("azimuth", || {
             let mut a = Azimuth::new();
             a.max_us = 40.0;
             a.rate_hz = 2.0;
-            Box::new(move |x| a.process(SR, x))
+            {
+                let mut n = 0;
+                Box::new(move |x| {
+                    n += 1;
+                    a.process(SR, n - 1, x)
+                })
+            }
         }),
         ("tapestop", || {
             // Normal speed for 0.3 s, then a stop over 0.8 s.
@@ -298,10 +328,10 @@ fn effects_at_zero_amount_pass_their_input() {
         for (i, &s) in x.iter().enumerate() {
             let same: [(&str, [f32; 2]); 7] = [
                 ("crunch", crunch.process(SR, s)),
-                ("chorus", chorus.process(SR, s)),
-                ("autopan", autopan.process(SR, s)),
-                ("azimuth", azimuth.process(SR, s)),
-                ("wear", wear.process(SR, s)),
+                ("chorus", chorus.process(SR, i as u64, s)),
+                ("autopan", autopan.process(SR, i as u64, s)),
+                ("azimuth", azimuth.process(SR, i as u64, s)),
+                ("wear", wear.process(SR, i as u64, s)),
                 ("tapestop", tapestop.process(SR, s)),
                 ("glue", glue.process(s)),
             ];

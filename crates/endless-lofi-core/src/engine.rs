@@ -3117,6 +3117,9 @@ impl Engine {
         self.wow.wow_hz = wow_hz;
         self.wow.wow_depth_ms = lerp(WOW_MS);
         self.wow.drift_depth_ms = lerp(WOW_DRIFT_MS);
+        // The drift's shape from the seed and the track (Q4).
+        self.wow.drift_seed =
+            self.seed ^ self.track_count.wrapping_mul(0xA076_1D64_78BD_642F) ^ 0x000D_21F7;
         self.wow.flutter_hz = flutter_hz;
         self.wow.flutter_depth_ms = lerp(FLUTTER_MS);
         if tape_off {
@@ -3515,11 +3518,12 @@ impl Engine {
             *part = f.process(*part);
         }
         // Width: chorus or tremolo on the keys, and azimuth drift; the
-        // chorus on the pad.
-        parts[0] = self.keys_chorus.process(self.sr, parts[0]);
-        parts[0] = self.keys_pan.process(self.sr, parts[0]);
-        parts[0] = self.azimuth.process(self.sr, parts[0]);
-        parts[1] = self.pad_chorus.process(self.sr, parts[1]);
+        // chorus on the pad. Their LFOs run from the track's position (Q4).
+        let pos = self.track_frames;
+        parts[0] = self.keys_chorus.process(self.sr, pos, parts[0]);
+        parts[0] = self.keys_pan.process(self.sr, pos, parts[0]);
+        parts[0] = self.azimuth.process(self.sr, pos, parts[0]);
+        parts[1] = self.pad_chorus.process(self.sr, pos, parts[1]);
         // The frozen pad under the chords (I2).
         let frozen = self.freeze.process(self.sr);
         parts[1] = [parts[1][0] + frozen[0], parts[1][1] + frozen[1]];
@@ -3567,7 +3571,7 @@ impl Engine {
             keys[0] + rev[0] * send + echo,
             keys[1] + rev[1] * send + echo,
         ]);
-        let keys = self.wow.process(self.sr, keys);
+        let keys = self.wow.process(self.sr, self.track_frames, keys);
         lap!(4);
 
         // Bass: ducked, a little warmth. Drums: sampler crunch, then tape
@@ -3623,7 +3627,7 @@ impl Engine {
             stems.music[1] + stems.drums[1],
         ];
         // Worn tape, then the tape stop (the noise bed below carries on).
-        mix = self.wear.process(self.sr, mix);
+        mix = self.wear.process(self.sr, self.track_frames, mix);
         mix = self.tape_stop.process(self.sr, mix);
         mix = self.lpf.process(mix);
         // The fade follows its target over about 50 ms (updates come every
