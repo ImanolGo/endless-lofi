@@ -81,8 +81,9 @@ pub struct HitSpec {
 /// CREDITS.md and the app's credits.
 pub(crate) const ALLOWED: [&str; 4] = ["CC0-1.0", "public-domain", "CC-BY-3.0", "CC-BY-4.0"];
 /// Sources accepted under another licence, each by the owner's decision
-/// and recorded in docs/ASSETS.md: (source id, licence).
-const EXCEPTIONS: [(&str, &str); 1] = [("rhodes-la", "CC-Sampling+-1.0")];
+/// and recorded in docs/ASSETS.md: (source id, licence). None since the
+/// Studio Rhodes LA (CC Sampling+) left, 15 December 2026.
+const EXCEPTIONS: [(&str, &str); 0] = [];
 
 /// True if `source` may ship: an allowed licence, or a recorded exception.
 pub(crate) fn allowed(source: &Source) -> bool {

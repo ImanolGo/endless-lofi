@@ -172,5 +172,5 @@ Contributions are welcome, especially from musicians and sound designers. See [C
 ## License
 
 - **Code:** dual-licensed under [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.
-- **Samples and data:** each has its own license, listed in [CREDITS.md](CREDITS.md) and [docs/ASSETS.md](docs/ASSETS.md): CC0 or public domain, or CC BY with credit. Nothing non-commercial or share-alike goes into the build, with one exception by the owner's decision: the sampled Rhodes (Studio Rhodes LA, CC Sampling+ 1.0), which forks can drop ([CREDITS.md](CREDITS.md)).
+- **Samples and data:** each has its own license, listed in [CREDITS.md](CREDITS.md) and [docs/ASSETS.md](docs/ASSETS.md): CC0 or public domain, or CC BY with credit. Nothing non-commercial or share-alike goes into the build.
 - **Music you generate:** yours to enjoy. If you publish it, check the licenses of the assets that were active.

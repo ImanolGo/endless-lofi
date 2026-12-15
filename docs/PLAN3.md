@@ -38,7 +38,7 @@ Round 1 made the music correct. Round 2 made it sound played, recorded and diffe
 1. **Not good enough next to free human lo-fi.** If it sounds like MIDI, people go back to YouTube.
 2. **Sample creep:** more download, more load time on the web, more memory on phones, more licence bookkeeping, and timbres that cannot drift per track.
 3. **Too much change.** Constant changes of key, tempo, instruments and drummer can feel restless for focus and sleep. Too little change and too much both tire listeners.
-4. **Attribution in every build.** CC BY needs credit in every app, and the Studio Rhodes LA's CC Sampling+ licence is not a free licence for app stores that check (F-Droid marks non-free assets).
+4. **Attribution in every build.** CC BY needs credit in every app, and the Studio Rhodes LA's CC Sampling+ licence was not a free licence for app stores that check (F-Droid marks non-free assets); it was dropped on 15 December 2026.
 5. **Scope.** Three platforms plus synthesis research is a lot for one owner.
 
 **Two of the review's recommendations are out of date** [S, M]. Its first two, "raise the drum bus by 10–20 dB" and "make it more loop-like", came from early round-1 numbers.
@@ -228,7 +228,7 @@ These steps change no composition: every seed plays the same notes. They do chan
 - Write the results to `docs/PANEL.md`: per mood, the numbers against section 4 and the three most common complaints. Every later sound step names the complaint it addresses.
 - Run it once now, and again before the release (X1).
 
-**E2. Instrument tournament.** For every role that has both a recording and a synthesized voice (e-piano: Wurlitzer, Rhodes LA, piano, pickup e-piano, FM; vibraphone: VCSL, modal, FM; nylon guitar: FreePats, plucked string; jazz guitar: FSBS, muted pluck; upright bass: Meatbass, plucked model; electric bass: Swagbass, plucked model with pickup; lead: tenor sax, flute):
+**E2. Instrument tournament.** For every role that has both a recording and a synthesized voice (e-piano: Wurlitzer, piano, pickup e-piano, FM; vibraphone: VCSL, modal, FM; nylon guitar: FreePats, plucked string; jazz guitar: FSBS, muted pluck; upright bass: Meatbass, plucked model; electric bass: Swagbass, plucked model with pickup; lead: tenor sax, flute):
 - Render 30 s excerpts through the full chain, same seed, levels matched. Have the owner and three panel members choose blind, in random order.
 - Record the winner and the margin per role and mood in `docs/SOUND.md`.
 - Result: a table that decides S1.
@@ -287,7 +287,7 @@ Rules: no allocation in render; voices preallocated; coefficients computed at no
 **D1. Credits everywhere.**
 - An About screen in the shared UI, generated from `CREDITS.md` at build time, reachable in every app.
 - The same text in the Android store listing and the desktop packages' metadata.
-- The terminal player (`apps/endless-lofi-desktop`): a `--credits` flag that prints `CREDITS.md`'s table, and one line at start-up naming the CC BY and Sampling+ instruments in use.
+- The terminal player (`apps/endless-lofi-desktop`): a `--credits` flag that prints `CREDITS.md`'s table, and one line at start-up naming the CC BY instruments in use.
 - A test that fails if an asset in the kit files has no credit line, in the About screen or in the terminal player.
 
 **D2. Seeds that travel.**
@@ -356,7 +356,7 @@ Assumed below unless you say otherwise:
 
 1. **The goal of this round is a 1.0 release,** not more features. Anything that doesn't serve section 4 waits for round 4.
 2. **Recordings that lose their tournament are retired** from the default build. They stay downloadable through `cargo xtask assets` for anyone who wants them.
-3. **The Studio Rhodes LA (CC Sampling+) moves out of the default build** once a synthesized or CC0/CC BY e-piano wins its A/B or comes within a clear margin. Until then it stays, and the F-Droid release waits or ships without it. F-Droid flags non-free assets; Sampling+ is not a free licence.
+3. **The Studio Rhodes LA (CC Sampling+) is out of the default build** (the owner's decision, 15 December 2026): Sampling+ is not a free licence, F-Droid flags non-free assets, and it was the web download's largest instrument. A Rhodes comes back only as a synthesized voice (S-steps) or a CC0/CC BY recording that wins its A/B.
 4. **The project stays non-commercial** (docs/ASSETS.md). If that ever changes, remove the NC and Sampling+ assets first.
 5. **The panel's clips are rendered files,** stored outside the repository, and the panel collects no personal data beyond the answers.
 6. **F1 ships off by default and labelled experimental,** with no health claims anywhere.
