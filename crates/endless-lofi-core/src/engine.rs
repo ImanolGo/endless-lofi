@@ -389,9 +389,9 @@ const BREATH_MS: (f32, f32) = (15.0, 30.0);
 /// it swings this much of the hats' swing.
 const LAY_BACK_MS: (f32, f32) = (15.0, 35.0);
 const MELODY_SWING: f64 = 0.8;
-/// Tempo drifts by up to this fraction over a track, and the outro slows
-/// to this share of the tempo over its last two bars.
-const TEMPO_DRIFT: f32 = 0.015;
+/// The outro slows to this share of the tempo over its last two bars.
+/// Otherwise a track keeps its tempo, so its loop comes back in time
+/// (PLAN3 K3: a 1.5% drift cost 0.04 to 0.06 of per-track loop corr).
 const RITARD: (f32, f32) = (0.85, 0.9);
 
 /// Seeds the width stream (`Engine::width_rng`) from the engine seed.
@@ -633,10 +633,9 @@ struct Track {
 /// (`roll`), and drifting as it plays (`step`).
 struct Performance {
     rng: Rng,
-    /// The shared generator, one per `Role`, and a slow one for tempo.
+    /// The shared generator, and one per `Role`.
     band: Pink,
     own: [Pink; ROLES],
-    tempo_pink: Pink,
     /// Timing (ms) and velocity offsets per `Role`, renewed per eighth.
     drift_ms: [f32; ROLES],
     drift_vel: [f32; ROLES],
@@ -646,8 +645,7 @@ struct Performance {
     inner_ms: f32,
     lay_back_ms: f32,
     ritard: f32,
-    /// The tempo's drift (a factor near 1), and the factor in effect.
-    tempo_drift: f32,
+    /// The tempo factor in effect (the outro's slowing down).
     tempo: f32,
     /// The next guitar stroke goes up.
     up: bool,
@@ -675,7 +673,6 @@ impl Performance {
             rng: Rng::new(s),
             band: Pink::new(s ^ 1),
             own: [2u64, 3, 4, 5, 6].map(|k| Pink::new(s ^ k)),
-            tempo_pink: Pink::new(s ^ 7),
             drift_ms: [0.0; ROLES],
             drift_vel: [0.0; ROLES],
             deviation_ms: 8.0,
@@ -684,7 +681,6 @@ impl Performance {
             inner_ms: 7.0,
             lay_back_ms: 25.0,
             ritard: 0.875,
-            tempo_drift: 1.0,
             tempo: 1.0,
             up: false,
             last: [0; 2],
@@ -733,11 +729,8 @@ impl Performance {
         }
     }
 
-    /// One bar on: the tempo's drift moves, slowly (smoothed over about
-    /// four bars).
+    /// One bar on.
     fn bar(&mut self) {
-        let target = 1.0 + TEMPO_DRIFT * self.tempo_pink.sample().clamp(-1.0, 1.0);
-        self.tempo_drift += 0.25 * (target - self.tempo_drift);
         self.ghost_bar = self.art.chance(BASS_GHOST);
     }
 }
@@ -930,9 +923,8 @@ type LoggedHit = (Lane, u32, u32, i64, f32);
 
 /// Round-2 variations `Engine::new_without` can switch off, for measuring
 /// what each costs (PLAN3 K2), by the names `cargo xtask audit` takes.
-pub const VARIATIONS: [&str; 11] = [
+pub const VARIATIONS: [&str; 10] = [
     "detune", "drift", "phrase", "form", "fills", "chops", "perc-b", "counter", "textures", "tape",
-    "tempo",
 ];
 const OFF_DETUNE: u16 = 1 << 0;
 const OFF_DRIFT: u16 = 1 << 1;
@@ -944,7 +936,6 @@ const OFF_PERC_B: u16 = 1 << 6;
 const OFF_COUNTER: u16 = 1 << 7;
 const OFF_TEXTURES: u16 = 1 << 8;
 const OFF_TAPE: u16 = 1 << 9;
-const OFF_TEMPO: u16 = 1 << 10;
 
 pub struct Engine {
     sr: f32,
@@ -1143,9 +1134,7 @@ impl Engine {
     /// - `perc-b`: percussion that waits for the B sections never plays;
     /// - `counter`: the counter-melody, and the doubled keys and hook;
     /// - `textures`: the textures stay at the first track's levels;
-    /// - `tape`: wow, drift and flutter off, the tape new;
-    /// - `tempo`: the tempo's 1/f drift over the track (the outro still
-    ///   slows).
+    /// - `tape`: wow, drift and flutter off, the tape new.
     ///
     /// An unknown name is an error.
     pub fn new_without(
@@ -3620,8 +3609,8 @@ impl Engine {
         if s % 2 == 0 {
             self.perf.step();
         }
-        // The tempo: its drift, and over the outro's last two bars (before
-        // the transition bar) a slowing down, held through the transition.
+        // The tempo: over the outro's last two bars (before the transition
+        // bar) a slowing down, held through the transition.
         let bars = self.track.song.bars;
         let into = (self.bar + 3).saturating_sub(bars) as f32 * STEPS_PER_BAR as f32 + s as f32;
         let ritard = if self.bar + 3 >= bars && self.section().part == Part::Outro {
@@ -3630,12 +3619,7 @@ impl Engine {
         } else {
             1.0
         };
-        let drift = if self.is_off(OFF_TEMPO) {
-            1.0
-        } else {
-            self.perf.tempo_drift
-        };
-        self.perf.tempo = drift * ritard;
+        self.perf.tempo = ritard;
         let step_len = self.step_samples();
         // Swing: delay odd 16ths.
         let swing_delay = if s % 2 == 1 {
