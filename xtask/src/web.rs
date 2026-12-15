@@ -7,8 +7,9 @@
 //!   AudioWorklet (`static/worklet.js`). No wasm-bindgen.
 //! - `app.js` + `app_bg.wasm`: the Dioxus UI, through wasm-bindgen.
 //!
-//! with `keys.lofikit`, the sampled instruments, which the page fetches once
-//! the music plays, `style.css` from `endless-lofi-ui`, and the files in `apps/endless-lofi-web/static`. The service worker gets
+//! with `keys.lofikit`, the sampled instruments, and `beds/<name>.lofikit`,
+//! each place's recorded bed, which the page fetches once the music plays
+//! (the instruments and the bed of the place playing), `style.css` from `endless-lofi-ui`, and the files in `apps/endless-lofi-web/static`. The service worker gets
 //! a version from a hash of everything else, so each build replaces the
 //! cache of the one before.
 
@@ -18,7 +19,14 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use endless_lofi_core::fx::Place;
+
 pub(crate) const WASM: &str = "wasm32-unknown-unknown";
+/// Where the places' beds go in the site.
+pub(crate) const BEDS: &str = "beds";
+/// What the service worker doesn't keep at install: the instruments and
+/// beds, fetched when the music plays (it keeps them once fetched).
+const NOT_PRECACHED: [&str; 2] = ["keys.lofikit", "beds/"];
 
 /// Build the site into `out`. Returns the files written, sorted.
 pub fn build(root: &Path, out: &Path) -> Result<Vec<String>, String> {
@@ -82,11 +90,25 @@ pub fn build(root: &Path, out: &Path) -> Result<Vec<String>, String> {
         &out.join("engine.wasm"),
     )?;
     // The sampled instruments: fetched by the page once the music plays,
-    // not embedded in engine.wasm, so the first download stays small.
-    copy(
-        &root.join("crates/endless-lofi-assets/data/keys.lofikit"),
-        &out.join("keys.lofikit"),
-    )?;
+    // not embedded in engine.wasm, so the first download stays small. The
+    // places' beds apart, one file each (`beds/<name>.lofikit`), as only
+    // the place playing needs its own.
+    let keys = fs::read(root.join("crates/endless-lofi-assets/data/keys.lofikit"))
+        .map_err(|e| format!("keys.lofikit: {e}"))?;
+    let bed = |r: &str| {
+        r.strip_prefix(endless_lofi_assets::TEXTURE)
+            .is_some_and(|b| Place::ALL.iter().any(|p| p.sound() == b))
+    };
+    let rest = endless_lofi_assets::select(&keys, |r| !bed(r)).map_err(|e| e.to_string())?;
+    fs::write(out.join("keys.lofikit"), rest).map_err(|e| e.to_string())?;
+    fs::create_dir_all(out.join(BEDS)).map_err(|e| e.to_string())?;
+    for place in Place::ALL {
+        let name = place.sound();
+        let want = format!("{}{name}", endless_lofi_assets::TEXTURE);
+        let one = endless_lofi_assets::select(&keys, |r| r == want).map_err(|e| e.to_string())?;
+        fs::write(out.join(BEDS).join(format!("{name}.lofikit")), one)
+            .map_err(|e| e.to_string())?;
+    }
     // The screen's stylesheet, shared with the desktop window.
     copy(
         &root.join("crates/endless-lofi-ui/style.css"),
@@ -116,7 +138,12 @@ pub fn build(root: &Path, out: &Path) -> Result<Vec<String>, String> {
         hash.write(&fs::read(out.join(f)).map_err(|e| e.to_string())?);
     }
     let list = std::iter::once("\"./\"".to_string())
-        .chain(files.iter().map(|f| format!("\"{f}\"")))
+        .chain(
+            files
+                .iter()
+                .filter(|f| !NOT_PRECACHED.iter().any(|n| f.starts_with(n)))
+                .map(|f| format!("\"{f}\"")),
+        )
         .collect::<Vec<_>>()
         .join(", ");
     let sw = fs::read_to_string(statics.join("sw.js")).map_err(|e| e.to_string())?;

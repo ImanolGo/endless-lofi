@@ -3,8 +3,10 @@
 //! of `endless-lofi-wasm`, and pulls 128-frame blocks from it. This side
 //! creates the audio graph, posts commands to the worklet as
 //! `control::Words` and receives its status JSON. Once the music plays, it
-//! fetches the sampled instruments (`keys.lofikit`) and hands them to the
-//! worklet, which loads them between blocks.
+//! fetches the sampled instruments (`keys.lofikit`) and the recorded bed of
+//! the place playing (`beds/<name>.lofikit`), and hands them to the
+//! worklet, which loads them between blocks. A place's bed is fetched the
+//! first time the place plays: a mood, a seed or a scene can change it.
 //!
 //! The worklet's output goes through a `MediaStreamAudioDestinationNode`
 //! into an `<audio>` element, so the browser treats the page as playing
@@ -13,6 +15,9 @@
 //! play, or with `?audio=direct` in the URL, the worklet goes straight to
 //! the speakers instead.
 
+use std::cell::Cell;
+
+use endless_lofi_core::fx::Place;
 use endless_lofi_core::{Command, Mood};
 use futures_channel::mpsc::UnboundedSender;
 use js_sys::{Array, ArrayBuffer, Object, Promise, Reflect, Uint8Array};
@@ -39,6 +44,14 @@ pub struct Audio {
     node: AudioWorkletNode,
     element: Option<HtmlAudioElement>,
     _on_message: Closure<dyn FnMut(MessageEvent)>,
+    /// What decides the place, as the engine has been told it, and which
+    /// places' beds have been asked for (`Place` order).
+    mood: Cell<Mood>,
+    seed: Cell<u64>,
+    chosen: Cell<Option<Place>>,
+    beds: Cell<[bool; 4]>,
+    /// The instruments have been handed over; beds wait for them.
+    keys_sent: Cell<bool>,
 }
 
 /// Create the context and, unless `direct`, the media element route. Call
@@ -119,6 +132,11 @@ impl Opening {
             node,
             element,
             _on_message: on_message,
+            mood: Cell::new(mood),
+            seed: Cell::new(seed),
+            chosen: Cell::new(None),
+            beds: Cell::new([false; 4]),
+            keys_sent: Cell::new(false),
         })
     }
 }
@@ -126,6 +144,13 @@ impl Opening {
 impl Audio {
     /// Post a command to the engine.
     pub fn send(&self, command: Command) {
+        match command {
+            Command::SetMood(m) => self.mood.set(m),
+            Command::SetSeed(s) => self.seed.set(s),
+            Command::SetPlace(p) => self.chosen.set(p),
+            _ => {}
+        }
+        self.fetch_bed();
         let w = command.encode();
         let words = Array::of5(
             &w.op.into(),
@@ -145,12 +170,39 @@ impl Audio {
     /// same.
     pub async fn load_keys(&self) -> Result<(), JsValue> {
         let bytes = crate::web::fetch_bytes("keys.lofikit").await?;
-        let message = Object::new();
-        Reflect::set(&message, &"keys".into(), &bytes)?;
-        // Transferred, not copied.
-        self.node
-            .port()?
-            .post_message_with_transferable(&message, &Array::of1(&bytes))
+        hand_over(&self.node.port()?, &bytes)?;
+        self.keys_sent.set(true);
+        self.fetch_bed();
+        Ok(())
+    }
+
+    /// Fetch the bed of the place playing, the first time it plays, once
+    /// the instruments are in (so they come first). Until it is in, and if
+    /// the fetch fails, the room tone is synthesized.
+    fn fetch_bed(&self) {
+        if !self.keys_sent.get() {
+            return;
+        }
+        let place = self
+            .chosen
+            .get()
+            .unwrap_or_else(|| Place::for_mood(self.mood.get(), self.seed.get()));
+        let mut beds = self.beds.get();
+        if std::mem::replace(&mut beds[place as usize], true) {
+            return;
+        }
+        self.beds.set(beds);
+        let Ok(port) = self.node.port() else { return };
+        let url = format!("beds/{}.lofikit", place.sound());
+        wasm_bindgen_futures::spawn_local(async move {
+            let done = match crate::web::fetch_bytes(&url).await {
+                Ok(bytes) => hand_over(&port, &bytes),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = done {
+                crate::web::log(&format!("{url} not loaded: {e:?}"));
+            }
+        });
     }
 
     /// Tell the worklet whether the page is hidden: it then posts its status
@@ -176,6 +228,14 @@ impl Audio {
             let _ = e.play();
         }
     }
+}
+
+/// Give the worklet a `.lofikit` file to load; it loads them in turn.
+fn hand_over(port: &web_sys::MessagePort, bytes: &ArrayBuffer) -> Result<(), JsValue> {
+    let message = Object::new();
+    Reflect::set(&message, &"keys".into(), bytes)?;
+    // Transferred, not copied.
+    port.post_message_with_transferable(&message, &Array::of1(bytes))
 }
 
 impl Sound for Audio {
