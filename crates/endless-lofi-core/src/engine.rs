@@ -214,13 +214,14 @@ struct Figure {
 }
 
 /// A piano ostinato (C6): chord-tone degrees (indices into the keys'
-/// voicing, low to high), one per 8th, restarting every 8 bars of a
-/// section; and the bar the bass starts doubling it for four bars.
+/// voicing, low to high), one per 8th, restarting with every pass of the
+/// loop; and the section (its first and last bar + 1) the bass doubles it
+/// through.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Ostinato {
     cell: [u8; 5],
     len: usize,
-    bass: Option<u32>,
+    bass: Option<(u32, u32)>,
 }
 
 /// The hook's chop effect (C6), at most one kind per track.
@@ -648,8 +649,6 @@ struct Performance {
     ritard: f32,
     /// The tempo factor in effect (the outro's slowing down).
     tempo: f32,
-    /// The next guitar stroke goes up.
-    up: bool,
     /// The last lead and counter notes, for breaths before leaps.
     last: [i32; 2],
     /// Frame of the last keys chord, to tell a chord after a rest.
@@ -683,7 +682,6 @@ impl Performance {
             lay_back_ms: 25.0,
             ritard: 0.875,
             tempo: 1.0,
-            up: false,
             last: [0; 2],
             last_chord: 0,
             art: Rng::new(s ^ 8),
@@ -706,7 +704,6 @@ impl Performance {
         self.inner_ms = r.range(INNER_MS.0, INNER_MS.1);
         self.lay_back_ms = r.range(LAY_BACK_MS.0, LAY_BACK_MS.1);
         self.ritard = r.range(RITARD.0, RITARD.1);
-        self.up = false;
         let a = &mut self.art;
         self.legato_s = a.range(LEGATO_MS.0, LEGATO_MS.1) * 0.001;
         self.stab = a.range(STAB.0, STAB.1);
@@ -867,7 +864,9 @@ impl Hook {
     /// Plan the passes over `song`: the hook as written first, in every
     /// pass of the return and the B section (which changes the harmony),
     /// and every third or fourth pass; a variant otherwise, the ones that
-    /// change the rhythm at most once in four passes.
+    /// change the rhythm at most once in four passes. Then a section plays
+    /// one version all through, the first variant planned in it (the
+    /// first section the hook as written), so its loop repeats (K3).
     fn plan_passes(&mut self, song: &Song, rng: &mut Rng) {
         let passes = (song.bars as usize).div_ceil(4).min(MAX_PASSES);
         let mut since = 0;
@@ -898,6 +897,30 @@ impl Hook {
             }
             self.plan[p] = pick as u8;
             since += 1;
+        }
+        let mut last_rhythm: Option<usize> = None;
+        for sec in song.sections() {
+            let p0 = (sec.start / 4) as usize;
+            let p1 = (sec.end().div_ceil(4) as usize).min(passes);
+            if p0 >= p1 {
+                continue;
+            }
+            let rhythm_ok = last_rhythm.map_or(true, |l| p0 >= l + 4);
+            let fits =
+                |v: u8| v > 0 && (rhythm_ok || self.variant_ops[v as usize - 1].keeps_rhythm());
+            let v = if p0 == 0 {
+                0
+            } else {
+                self.plan[p0..p1]
+                    .iter()
+                    .copied()
+                    .find(|&v| fits(v))
+                    .unwrap_or(0)
+            };
+            if v > 0 && !self.variant_ops[v as usize - 1].keeps_rhythm() {
+                last_rhythm = Some(p0);
+            }
+            self.plan[p0..p1].fill(v);
         }
     }
 
@@ -999,6 +1022,11 @@ pub struct Engine {
     /// The last chord voicings of the keys and the pad, to lead from.
     keys_voicing: Voicing,
     pad_voicing: Voicing,
+    /// The voicings of the section's first pass, per half bar of the loop
+    /// (with their chord), which later passes play again so the loop
+    /// comes back voiced the same (K3); and the section they belong to.
+    voiced: [[Option<(theory::Chord, Voicing)>; 2]; 2 * MAX_LOOP_BARS],
+    voiced_sec: u32,
     /// How this bar marks the end of its section, if it does.
     mark: Mark,
 
@@ -1131,6 +1159,10 @@ pub struct Engine {
     /// Every keys chord note as (note, delay, velocity), for tests.
     #[cfg(test)]
     chord_log: Vec<(i32, i64, f32)>,
+    /// Every note played, as (role, bar, step, note, velocity), for the
+    /// loop's repeat test (K3).
+    #[cfg(test)]
+    play_log: Vec<(Role, u32, u32, i32, f32)>,
 }
 
 impl Engine {
@@ -1263,6 +1295,8 @@ impl Engine {
             walk: None,
             keys_voicing: Voicing::EMPTY,
             pad_voicing: Voicing::EMPTY,
+            voiced: [[None; 2]; 2 * MAX_LOOP_BARS],
+            voiced_sec: u32::MAX,
             mark: Mark::None,
             voices: Vec::with_capacity(MAX_VOICES),
             bank: SampleBank::new(),
@@ -1364,6 +1398,8 @@ impl Engine {
             bass_log: Vec::new(),
             #[cfg(test)]
             chord_log: Vec::new(),
+            #[cfg(test)]
+            play_log: Vec::new(),
         };
         e.track.key = e.rng.below(12) as i32;
         e.new_track();
@@ -1982,6 +2018,24 @@ impl Engine {
         ((self.bar - sec.start) % h.bars()) as usize
     }
 
+    /// The loop's length (bars) in this bar's section.
+    fn loop_len(&self) -> usize {
+        self.harmony_of(self.bar).0.bars() as usize
+    }
+
+    /// A random stream for the bar's place in the loop: the same on every
+    /// pass of a section's loop, another in each section and track, so a
+    /// choice drawn from it repeats with the loop (K3).
+    fn pass_rng(&self, salt: u64) -> Rng {
+        let sec = self.section().start as u64;
+        let key = self.seed
+            ^ (self.track_count + 1).wrapping_mul(0xD6E8_FEB8_6659_FD93)
+            ^ sec.wrapping_mul(0xA24B_AED4_963E_E407)
+            ^ (self.loop_bar() as u64).wrapping_mul(0x9FB2_1C65_1E98_DF25)
+            ^ salt;
+        Rng::new(key)
+    }
+
     /// The approach chord in half bar `h` of the track, if it is the last
     /// half bar of a section that leads into another and the track
     /// reharmonises that way.
@@ -2030,8 +2084,14 @@ impl Engine {
             return c;
         }
         if let Some((start, len, c)) = self.track.pass_reharm {
-            if (start..start + len).contains(&h) {
-                return c;
+            // The same place in every pass of the section's loop.
+            let (hm, sec) = self.harmony_of((h / 2) as u32);
+            if self.harmony_of((start / 2) as u32).1.start == sec.start {
+                let period = hm.bars() as usize * 2;
+                let rel = (h + period * MAX_PASSES - start) % period;
+                if rel < len {
+                    return c;
+                }
             }
         }
         self.planned_chord_at(h)
@@ -2622,10 +2682,23 @@ impl Engine {
         let p = self.params;
         let passes = (self.track.song.bars as usize).div_ceil(4).min(MAX_PASSES);
         let mut events = [None; MAX_PASSES];
+        // Drawn per pass (always the same draws), decided per section: a
+        // section's passes take its first pass's draws, so each pass of
+        // its loop ends the same way (K3).
+        let mut draws = [(false, false); MAX_PASSES];
+        for d in draws.iter_mut() {
+            *d = (
+                self.colour_rng.chance(p.last_bar),
+                self.colour_rng.chance(0.5),
+            );
+        }
         for (pass, slot) in events.iter_mut().enumerate() {
-            let on = self.colour_rng.chance(p.last_bar);
-            let backdoor = self.colour_rng.chance(0.5);
-            if !on || pass >= passes {
+            if pass >= passes {
+                continue;
+            }
+            let first = (self.track.song.at(pass as u32 * 4).start / 4) as usize;
+            let (on, backdoor) = draws[first.min(MAX_PASSES - 1)];
+            if !on {
                 continue;
             }
             let h = pass * 8 + 7;
@@ -2693,8 +2766,15 @@ impl Engine {
                 continue;
             };
             if self.hook_fits(start, len, sub) {
+                // Every pass of the section plays it, none its last-bar
+                // event (K3).
                 self.track.pass_reharm = Some((start, len, sub));
-                events[pass] = None;
+                let sec = *self.track.song.at(pass as u32 * 4);
+                for (q, slot) in events.iter_mut().enumerate() {
+                    if self.track.song.at(q as u32 * 4).start == sec.start {
+                        *slot = None;
+                    }
+                }
                 self.track.events = events;
                 return;
             }
@@ -2774,13 +2854,14 @@ impl Engine {
         }
         cell[0] %= 2;
         let bass_on = r.chance(0.5);
-        // The bass doubles it in bars 5 to 8 of the first groove or hook
-        // section at least 8 bars long.
+        // The bass doubles it through the first groove or hook section at
+        // least 8 bars long (a whole section, so every pass of its loop
+        // sounds the same, K3).
         let bass = song
             .sections()
             .iter()
             .find(|sec| matches!(sec.part, Part::Groove | Part::Hook) && sec.bars >= 8)
-            .map(|sec| sec.start + 4)
+            .map(|sec| (sec.start, sec.end()))
             .filter(|_| bass_on);
         self.track.ostinato = ostinato_on.then_some(Ostinato { cell, len, bass });
 
@@ -2914,28 +2995,40 @@ impl Engine {
         bar.copy_from_slice(&steps[half..half + 16]);
         let kick_lane = PATTERNS[self.groove()].lanes[0];
         let kick = |s: u32| drums::hit(kick_lane, into, s).is_some_and(|h| h.vel >= 0.5);
-        let r = &mut self.bass_rng;
-        // Draw the same numbers every bar, so the stream stays in step.
+        // The bar's choices come from its place in the loop (`pass_rng`),
+        // so every pass of a section's loop plays the same bass (K3).
+        let pos = self.loop_bar();
+        let len = self.loop_len();
+        let mut r = self.pass_rng(0xBA55);
         let fill = r.chance(BASS_FILL) && self.off & OFF_FILLS == 0;
         let kind = r.below(3);
         let walk_kind = *r.pick(&WalkUp::ALL);
         let next_walk =
             (self.bass_walk + 1 + r.below(bassline::WALKS.len() - 1)) % bassline::WALKS.len();
-        let vary = into / 2 % 4 == 3 && self.off & OFF_BASS_VARY == 0;
+        // The riff varies in the last two bars of an 8-bar loop.
+        let vary = len >= 8 && pos >= len - 2 && self.off & OFF_BASS_VARY == 0;
+        // A ghost note before beat 3 on some bars of the loop (P2).
+        self.perf.ghost_bar = r.chance(BASS_GHOST);
         if let (Some(riff), false) = (self.bass_riff, sec.is_b()) {
-            let riff = if vary { bassline::vary(&riff, r) } else { riff };
+            let riff = if vary {
+                bassline::vary(&riff, &mut r)
+            } else {
+                riff
+            };
             let h = (into as usize % 2) * 16;
             bar.copy_from_slice(&riff[h..h + 16]);
         } else if self.bass_lock != Lock::Pattern {
             bar = bassline::lock(kick, self.bass_lock);
         } else if pattern.name == "walking" {
-            if !self.is_off(OFF_BASS_VARY) {
-                self.bass_walk = next_walk;
-            }
-            bar = bassline::walking(next_walk);
+            let walk = if self.is_off(OFF_BASS_VARY) {
+                self.bass_walk
+            } else {
+                next_walk
+            };
+            bar = bassline::walking(walk);
         }
         // A phrase end inside a section (section ends have their own).
-        let phrase_end = into % 4 == 3 && self.bar + 1 < sec.end();
+        let phrase_end = pos % 4 == 3 && self.bar + 1 < sec.end();
         if fill && phrase_end && self.walk.is_none() {
             match kind {
                 0 => {
@@ -3773,8 +3866,9 @@ impl Engine {
         match sec.device {
             // The drums come back on the kick alone.
             Device::KickIn if into == 0 => l = Layers(l.0 & !(Layers::SNARE | Layers::HATS)),
-            // A pedal bass under the first half.
-            Device::Pedal if into < sec.bars / 2 => l = Layers(l.0 | Layers::BASS),
+            // A pedal bass under the whole breakdown, so its passes sound
+            // the same (K3; it held the first half).
+            Device::Pedal => l = Layers(l.0 | Layers::BASS),
             _ => {}
         }
         l
@@ -3912,6 +4006,9 @@ impl Engine {
 
     /// Play a note on the track's instrument for `role`.
     fn play(&mut self, role: Role, note: f32, vel: f32, delay: i64, gate_s: f32, pan: f32) {
+        #[cfg(test)]
+        self.play_log
+            .push((role, self.bar, self.step, note.round() as i32, vel));
         #[cfg(test)]
         if role == Role::Bass {
             self.bass_log
@@ -4291,7 +4388,7 @@ impl Engine {
         // The ostinato's bass doubling: four bars on the cell, an octave
         // or two under the keys (C6).
         if let Some(o) = self.track.ostinato {
-            let doubling = o.bass.is_some_and(|b0| (b0..b0 + 4).contains(&self.bar));
+            let doubling = o.bass.is_some_and(|(a, b)| (a..b).contains(&self.bar));
             if doubling && !transition && self.ostinato_plays() {
                 if s % 2 == 0 {
                     let style = self.keys_style(layers);
@@ -4320,7 +4417,11 @@ impl Engine {
         // below (C2).
         if !transition
             && layers.has(Layers::LEAD)
-            && self.track.hook.tenth_bar == Some(self.bar % 8)
+            && self
+                .track
+                .hook
+                .tenth_bar
+                .is_some_and(|t| t as usize % self.loop_len() == self.loop_bar())
         {
             let line = *self
                 .track
@@ -4495,6 +4596,32 @@ impl Engine {
         t - s
     }
 
+    /// The voicing of `chord` for the keys (`part` 0) or the pad (1) in
+    /// this half bar of the loop: the section's first pass voices it
+    /// (`voice`), later passes play that again (K3).
+    fn voiced(
+        &mut self,
+        part: usize,
+        chord: theory::Chord,
+        voice: impl FnOnce(theory::Chord) -> Voicing,
+    ) -> Voicing {
+        let sec = self.section().start;
+        if self.voiced_sec != sec {
+            self.voiced = [[None; 2]; 2 * MAX_LOOP_BARS];
+            self.voiced_sec = sec;
+        }
+        let half = u32::from(self.step >= STEPS_PER_BAR / 2) as usize;
+        let slot = (self.loop_bar() * 2 + half).min(2 * MAX_LOOP_BARS - 1);
+        match self.voiced[slot][part] {
+            Some((c, v)) if c == chord => v,
+            _ => {
+                let v = voice(chord);
+                self.voiced[slot][part] = Some((chord, v));
+                v
+            }
+        }
+    }
+
     fn chords(&mut self, s: u32, layers: Layers, swing: f64) {
         let chord_start = self.chord_starts(s);
         let chord = self.current_chord();
@@ -4511,13 +4638,10 @@ impl Engine {
         };
         if chord_start && layers.has(Layers::PAD) && self.params.pad > 0.0 {
             let pad_gate = chord_s;
-            let voicing = voicing::voice(
-                self.track.key,
-                chord,
-                Style::Spread,
-                &self.pad_voicing,
-                PAD_REGISTER,
-            );
+            let (key, prev) = (self.track.key, self.pad_voicing);
+            let voicing = self.voiced(1, chord, |c| {
+                voicing::voice(key, c, Style::Spread, &prev, PAD_REGISTER)
+            });
             self.pad_voicing = voicing;
             for &n in voicing.notes() {
                 let vel = 0.1 * self.params.pad;
@@ -4531,7 +4655,8 @@ impl Engine {
 
         let style = self.keys_style(layers);
         let register = style.keys_register();
-        let voicing = voicing::voice(self.track.key, chord, style, &self.keys_voicing, register);
+        let (key, prev) = (self.track.key, self.keys_voicing);
+        let voicing = self.voiced(0, chord, |c| voicing::voice(key, c, style, &prev, register));
         self.keys_voicing = voicing;
         if let Some(o) = self.track.ostinato.filter(|_| self.ostinato_plays()) {
             self.ostinato(o, s, voicing, chord_start, chord_s, swing);
@@ -4616,10 +4741,9 @@ impl Engine {
             roll_ms * ROLL_TIGHT
         };
         let guitar = matches!(self.track.inst[Role::Keys as usize], Inst::MutedGuitar);
-        let up = guitar && self.perf.up && notes.len() > 2;
-        if guitar {
-            self.perf.up = !self.perf.up;
-        }
+        // Down on the 8ths of the beat, up on the 8ths between, as a
+        // strumming hand moves, so each pass strums the same (K3).
+        let up = guitar && (self.step / 2) % 2 == 1 && notes.len() > 2;
         let (vel, first) = if up {
             (vel * UPSTROKE_VEL, 1)
         } else {
@@ -4742,7 +4866,23 @@ impl Engine {
 
     /// True in the two bars of the B section that echo the hook in slices.
     fn slicing(&self) -> bool {
-        matches!(self.track.chop, Chop::Slices(b0) if (b0..b0 + 2).contains(&self.bar))
+        self.slice_bar().is_some()
+    }
+
+    /// The bar of the sliced pair (`b0` or `b0 + 1`) this bar plays, if it
+    /// sits where the pair does in any pass of the B section's loop, so
+    /// every pass echoes the hook the same way (K3).
+    fn slice_bar(&self) -> Option<(u32, u32)> {
+        let Chop::Slices(b0) = self.track.chop else {
+            return None;
+        };
+        let sec = self.track.song.at(b0);
+        if !(sec.start..sec.end()).contains(&self.bar) {
+            return None;
+        }
+        let lb = self.track.harmony[1].bars().max(1);
+        let rel = (self.bar + lb * MAX_PASSES as u32 - b0) % lb;
+        (rel < 2).then_some((b0, b0 + rel))
     }
 
     /// True if the ostinato takes the keys' place here: in the sections
@@ -4755,16 +4895,33 @@ impl Engine {
     }
 
     /// Which note of the ostinato's cell plays at step `s` (an 8th): the
-    /// cell restarts every 8 bars of the section.
+    /// cell restarts with every pass of the loop (K3).
     fn ostinato_pos(&self, o: Ostinato, s: u32) -> usize {
-        let into = (self.bar - self.section().start) % 8;
+        let into = self.loop_bar() as u32;
         ((into * STEPS_PER_BAR + s) / 2) as usize % o.len
     }
 
+    /// How far the ostinato has built (C6): 0 in the first section it
+    /// plays, 1 (doubled an octave up) in the second, 2 (the voicing's
+    /// bottom note held under each chord too) from the third. Counted in
+    /// sections, so a section's passes sound the same (K3).
+    fn ostinato_stage(&self) -> u32 {
+        let start = self.section().start;
+        self.track
+            .song
+            .sections()
+            .iter()
+            .filter(|sec| {
+                sec.start < start
+                    && matches!(sec.part, Part::Groove | Part::Hook | Part::B | Part::Return)
+            })
+            .count() as u32
+    }
+
     /// The piano ostinato (C6), in place of the comping: the cell on the
-    /// 8ths through the chord's voicing, its first note accented; from the
-    /// second 8-bar block of a section doubled an octave up, from the
-    /// third with the voicing's bottom note held under each chord.
+    /// 8ths through the chord's voicing, its first note accented; from its
+    /// second section doubled an octave up, from the third with the
+    /// voicing's bottom note held under each chord (`ostinato_stage`).
     fn ostinato(
         &mut self,
         o: Ostinato,
@@ -4774,7 +4931,7 @@ impl Engine {
         chord_s: f32,
         swing: f64,
     ) {
-        let block = (self.bar - self.section().start) / 8;
+        let block = self.ostinato_stage();
         let step_s = 15.0 / self.track.bpm;
         if chord_start && block >= 2 {
             let low = voicing.notes()[0];
@@ -4957,7 +5114,10 @@ impl Engine {
         let sec = *self.section();
         let hook = &self.track.hook;
         let line = match self.track.chop {
-            Chop::Slices(b0) if (b0..b0 + 2).contains(&self.bar) => self.sliced_line(b0, self.bar),
+            _ if self.slice_bar().is_some() => {
+                let (b0, b) = self.slice_bar().unwrap_or_default();
+                self.sliced_line(b0, b)
+            }
             _ if sec.part == Part::Return && self.bar + 1 == sec.end() => hook.ending,
             _ => *hook.line((self.bar / 4) as usize, self.loop_bar()),
         };
@@ -4966,9 +5126,11 @@ impl Engine {
             return;
         };
         let into = (self.bar - sec.start) as usize / 2;
+        // A breakdown keeps the hook's stronger half all through, so each
+        // pass of its loop sounds the same (K3).
         let allowed = match sec.part {
             Part::Intro if self.revealing() => into + 1,
-            Part::Breakdown => line.notes().len().saturating_sub(into).max(1),
+            Part::Breakdown => line.notes().len().div_ceil(2).max(1),
             _ => usize::MAX,
         };
         if metric_rank(&line, s as u8) >= allowed {
@@ -5016,8 +5178,12 @@ impl Engine {
         }
         // Long notes: rarely a grace note a step above just before, else
         // sometimes a scoop up into the note.
+        // From the note's place in the loop, so each pass ornaments the
+        // hook the same way (K3); the stream still draws as before.
         let (grace, scoop) = if len >= 4 {
             let a = &mut self.perf.art;
+            let _ = (a.f32(), a.f32(), a.f32(), a.f32());
+            let mut a = self.pass_rng(0x6ACE ^ u64::from(s) << 8);
             let roll = a.f32();
             let ms = a.range(GRACE_MS.0, GRACE_MS.1);
             let cents = a.range(SCOOP_CENTS.0, SCOOP_CENTS.1);
@@ -5418,6 +5584,97 @@ mod tests {
             let peak = buf.iter().fold(0.0f32, |m, x| m.max(x.abs()));
             assert!(peak > 0.01, "{mood:?} is silent");
             assert!(peak <= 1.0);
+        }
+    }
+
+    /// The first track's passes of the loop within each section, each
+    /// against the section's first pass, per role: (mood, seed, role,
+    /// section, pass, the notes (bar in the loop, step, pitch) only in the
+    /// first pass, those only in this one). Notes are compared by step
+    /// and pitch, not velocity (the owner's decision: the velocity varies
+    /// per pass). A section's edges may differ (K3): the first beat of its
+    /// first pass, which follows another section, and the last bar of its
+    /// last pass, with a fill, a walk-up or the closing line.
+    #[allow(clippy::type_complexity)]
+    fn loop_repeats(
+        mood: Mood,
+        seed: u64,
+        off: &[&str],
+    ) -> Vec<(
+        Role,
+        &'static str,
+        u32,
+        Vec<(u32, u32, i32)>,
+        Vec<(u32, u32, i32)>,
+    )> {
+        let mut e = Engine::new_without(8_000.0, seed, mood, off).unwrap();
+        let mut buf = vec![0.0; 256];
+        while e.status().track == 1 {
+            e.render(&mut buf);
+        }
+        let log = std::mem::take(&mut e.play_log);
+        // `e` has moved on; the first track's plan again.
+        let first = Engine::new_without(8_000.0, seed, mood, off).unwrap();
+        let t = &first.track;
+        let mut out = Vec::new();
+        for sec in t.song.sections() {
+            let lb = t.harmony[usize::from(sec.is_b())].bars();
+            let passes = sec.bars / lb;
+            for role in [Role::Keys, Role::Lead, Role::Counter, Role::Pad, Role::Bass] {
+                let notes = |p: u32| -> Vec<(u32, u32, i32)> {
+                    let a = sec.start + p * lb;
+                    let mut v: Vec<_> = log
+                        .iter()
+                        .filter(|n| n.0 == role && n.1 >= a && n.1 < a + lb)
+                        .map(|n| (n.1 - a, n.2, n.3))
+                        .filter(|n| !(n.0 == 0 && n.1 < 4) && n.0 != lb - 1)
+                        .collect();
+                    v.sort_unstable();
+                    v
+                };
+                let p0 = notes(0);
+                for p in 1..passes {
+                    let pk = notes(p);
+                    if pk != p0 {
+                        let only0 = p0.iter().filter(|x| !pk.contains(x)).copied().collect();
+                        let only1 = pk.iter().filter(|x| !p0.contains(x)).copied().collect();
+                        out.push((role, sec.part.name(), p, only0, only1));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Within a section every pass of the loop plays the same notes (K3).
+    /// Not sleep: its phrase loops (C5) run free of the harmony's loop.
+    #[test]
+    fn the_loop_repeats_within_a_section() {
+        for mood in Mood::ALL.into_iter().filter(|m| !m.params().loops) {
+            for seed in 1..=4 {
+                let d = loop_repeats(mood, seed, &[]);
+                assert!(
+                    d.is_empty(),
+                    "{mood:?} seed {seed}: {:?}",
+                    &d[..d.len().min(3)]
+                );
+            }
+        }
+    }
+
+    /// What differs, for more seeds: `LOOP_OFF=variants,... cargo test -p
+    /// endless-lofi-core --lib loop_repeat_report -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn loop_repeat_report() {
+        let off = std::env::var("LOOP_OFF").unwrap_or_default();
+        let off: Vec<&str> = off.split(',').filter(|v| !v.is_empty()).collect();
+        for mood in Mood::ALL {
+            for seed in 1..=8 {
+                for (role, part, p, a, b) in loop_repeats(mood, seed, &off) {
+                    println!("{mood:?} seed {seed} {role:?} {part} pass {p}: first only {a:?}; this only {b:?}");
+                }
+            }
         }
     }
 
@@ -5829,12 +6086,19 @@ mod tests {
                         assert_eq!(v, 0, "{seed} {mood:?} pass {p}");
                     }
                 }
+                // A section plays one version (K3): count each section's
+                // run of passes once, from its first pass.
                 let changes: Vec<usize> = (0..passes)
                     .filter(|&p| {
                         let v = hook.plan[p] as usize;
-                        v > 0 && !hook.variant_ops[v - 1].keeps_rhythm()
+                        let first = song.at(p as u32 * 4).start as usize / 4 == p;
+                        first && v > 0 && !hook.variant_ops[v - 1].keeps_rhythm()
                     })
                     .collect();
+                for p in 0..passes {
+                    let first = song.at(p as u32 * 4).start as usize / 4;
+                    assert_eq!(hook.plan[p], hook.plan[first], "{seed} {mood:?} pass {p}");
+                }
                 assert!(changes.windows(2).all(|w| w[1] >= w[0] + 4), "{changes:?}");
                 if passes >= 8 {
                     long += 1;
@@ -5996,10 +6260,10 @@ mod tests {
                     ost += 1;
                     assert!(o.len == 3 || o.len == 5);
                     assert!(o.cell[0] < 2);
-                    if let Some(b0) = o.bass {
+                    if let Some((b0, b1)) = o.bass {
                         let sec = t.song.at(b0);
                         assert!(matches!(sec.part, Part::Groove | Part::Hook));
-                        assert!(b0 + 4 <= sec.end());
+                        assert_eq!((b0, b1), (sec.start, sec.end()));
                     }
                 }
                 if let Chop::Slices(b0) = t.chop {
@@ -6033,21 +6297,21 @@ mod tests {
                 let e = Engine::new(8_000.0, s, Mood::Energize);
                 e.track
                     .ostinato
-                    .is_some_and(|o| o.bass.is_some_and(|b| b < 20))
+                    .is_some_and(|o| o.bass.is_some_and(|b| b.0 < 20))
             })
             .unwrap();
         let mut e = Engine::new(8_000.0, seed, Mood::Energize);
-        let b0 = e.track.ostinato.unwrap().bass.unwrap();
-        let bars = b0 + 5;
+        let (b0, b1) = e.track.ostinato.unwrap().bass.unwrap();
+        let bars = b1 + 1;
         let spb = (8_000.0 * 60.0 / e.track.bpm * 4.0) as usize;
         let mut buf = vec![0.0f32; spb * 2 * bars as usize + 4096];
         e.render(&mut buf);
         let window: Vec<_> = e
             .bass_log
             .iter()
-            .filter(|n| (b0..b0 + 4).contains(&n.0))
+            .filter(|n| (b0..b1).contains(&n.0))
             .collect();
-        assert!(window.len() >= 16, "{}", window.len());
+        assert!(window.len() as u32 >= 4 * (b1 - b0), "{}", window.len());
         for &&(_, step, note) in &window {
             assert_eq!(step % 2, 0);
             assert!(
