@@ -1,3 +1,7 @@
+crush/impulse        90320d13a9026181  rms  -56.74  peak   -6.12
+crush/sweep          9f93be2d233b2f7a  rms  -15.27  peak  -10.68
+crush/noise          816d44a34710f49f  rms  -21.51  peak  -12.19
+crush/drums          c84db3669939fc08  rms  -17.86  peak   -7.61
 movinglp/impulse     97f18db4fc92aa2d  rms  -60.76  peak  -13.36
 movinglp/sweep       927588248a95b0c3  rms  -14.22  peak   -5.81
 movinglp/noise       29b69bb31e6c1ca4  rms  -24.92  peak  -11.51
