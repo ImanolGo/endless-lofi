@@ -193,6 +193,20 @@ Nearly the whole loss is the tempo's drift: a loop that comes back 1% slower doe
 
 After the first K3 step (the tempo holds), four more switches for what K2's list left out, 600 s, seeds 1–4: `drummer` (no drummer's template), `variants` (the hook as written on every pass), `perc` (no hand percussion) and `bass-vary` (the riff unvaried, a walking bass on one walk). None costs more than 0.004 in any mood. Every switch off at once scores *lower* (work 0.46–0.52 against 0.49–0.54 as it plays, focus 0.49–0.55 against 0.56–0.60), mostly the classic form's doing: subtraction has done what it can. What keeps work under 0.56 is the form itself, how often layers come and go and how long the sections run.
 
+By form template instead (65 tracks per mood, 20 minutes of seeds 1–8; per-track loop corr, track count in brackets):
+
+| Template | work | energize | focus |
+|---|---|---|---|
+| beat tape (3 sections) | 0.65 (7) | 0.67 (9) | 0.71 (6) |
+| bridge (6) | 0.56 (13) | | 0.56 (9) |
+| cold open (5) | 0.53 (10) | 0.57 (10) | 0.57 (10) |
+| A–B–A (5) | 0.53 (13) | 0.52 (14) | 0.54 (8) |
+| classic (6) | 0.49 (8) | 0.49 (5) | 0.49 (10) |
+| two breakdowns (8) | 0.43 (10) | 0.45 (12) | 0.55 (12) |
+| classic with a B section (7) | 0.33 (4) | 0.44 (5) | 0.57 (2) |
+
+Each section change brings layers in or out, and the loop doesn't line up across it; at work's tempo an 8-bar section lasts about 22 s, under the measure's longest lag (40 s). So work and energize leave out the two breakdowns and the classic B, and work's tracks run 1.6 times as long (`MoodParams::track_length`). Leaving out the classic form from work as well gained nothing (0.516); changing a mood's forms reshuffles its tracks, which moves a 4-seed mean by about ±0.02 on its own.
+
 ## How we judge sound
 
 - **Reference set:** each contributor keeps 5–10 commercial lo-fi tracks as *private* listening references. Never commit them, never train on them.

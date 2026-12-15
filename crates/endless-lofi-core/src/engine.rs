@@ -53,7 +53,8 @@ const OUTRO_DB: f32 = -10.0;
 /// under it). Tracks that end by themselves keep their outro.
 const SWITCH_OUT_S: f32 = 0.6;
 const SWITCH_IN_S: f32 = 0.2;
-/// How long a track lasts (s), rolled per track.
+/// How long a track lasts (s), rolled per track, times the mood's
+/// `track_length`.
 const TRACK_SECONDS: (f32, f32) = (130.0, 170.0);
 const MAX_VOICES: usize = 96;
 /// Release of a sampled drum hit once its gate closes (s).
@@ -2279,7 +2280,7 @@ impl Engine {
             }
         }
         hook.tenth_bar = tenth.then_some(tenth_bar);
-        let seconds = self.rng.range(TRACK_SECONDS.0, TRACK_SECONDS.1);
+        let seconds = self.rng.range(TRACK_SECONDS.0, TRACK_SECONDS.1) * p.track_length;
         let target = (seconds * bpm / 240.0) as u32;
         // The form: a template not among the last three (V1, C3).
         let forms = form::forms_for(bit);
@@ -6072,6 +6073,9 @@ mod tests {
                 continue;
             }
             seen[k] = true;
+            // The first track's riff: `first_track_hits` returns the
+            // engine once the second track has begun.
+            let first_riff = e.bass_riff;
             let (e, hits) = first_track_hits(Mood::Work, seed);
             let kicks: Vec<(u32, u32)> = hits
                 .iter()
@@ -6103,7 +6107,7 @@ mod tests {
                     assert!(near * 10 <= bass.len(), "{seed}: {near} of {}", bass.len());
                 }
                 Lock::Pattern => {
-                    let riff = e.bass_riff.expect("a riff");
+                    let riff = first_riff.expect("a riff");
                     assert!(riff.iter().filter(|&&c| c != b'.').count() >= 7);
                 }
             }
@@ -6928,14 +6932,16 @@ mod tests {
     #[test]
     fn tracks_last_two_to_three_minutes() {
         for mood in Mood::ALL {
+            // Work's run longer (`MoodParams::track_length`, K3).
+            let k = mood.params().track_length;
             for seed in 0..20 {
                 let e = Engine::new(8_000.0, seed, mood);
                 let secs = e.track.song.bars as f32 * 240.0 / e.track.bpm;
                 // A beat tape is about half as long (C3).
                 let range = if form::FORMS[e.track.song.form].name == "beat tape" {
-                    45.0..=110.0
+                    45.0 * k..=110.0 * k
                 } else {
-                    100.0..=200.0
+                    100.0 * k..=200.0 * k
                 };
                 assert!(
                     range.contains(&secs),

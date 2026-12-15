@@ -155,6 +155,7 @@ impl Mood {
                     Inst::MutedBass,
                 ],
                 textures: [0.35, 0.6, 0.5],
+                track_length: 1.0,
             },
             Mood::Work => MoodParams {
                 bpm: (80.0, 92.0),
@@ -247,6 +248,7 @@ impl Mood {
                     Inst::LadderBass,
                 ],
                 textures: [0.2, 0.5, 0.4],
+                track_length: 1.6,
             },
             Mood::Energize => MoodParams {
                 bpm: (90.0, 106.0),
@@ -332,6 +334,7 @@ impl Mood {
                     Inst::LadderBass,
                 ],
                 textures: [0.1, 0.4, 0.2],
+                track_length: 1.0,
             },
             Mood::Relax => MoodParams {
                 bpm: (65.0, 78.0),
@@ -415,6 +418,7 @@ impl Mood {
                     Inst::MutedBass,
                 ],
                 textures: [0.6, 0.5, 0.6],
+                track_length: 1.0,
             },
             Mood::Sleep => MoodParams {
                 bpm: (55.0, 65.0),
@@ -484,6 +488,7 @@ impl Mood {
                 ],
                 basses: &[Inst::SubBass],
                 textures: [0.7, 0.3, 0.7],
+                track_length: 1.0,
             },
         }
     }
@@ -630,4 +635,8 @@ pub struct MoodParams {
     /// Chance (0..1) per track of each background texture, in
     /// `fx::Texture` order: rain, tape hiss, room tone.
     pub textures: [f32; 3],
+    /// Track length, as a share of the engine's 130 to 170 s. Work's
+    /// tracks run longer, so its sections do and the loop comes round
+    /// between changes (PLAN3 K3).
+    pub track_length: f32,
 }
