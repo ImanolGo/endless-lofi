@@ -6,7 +6,7 @@
 
 **Now: round 3, from captivating to released** ([PLAN3.md](PLAN3.md)). The goal is a 1.0 that people other than the owner install, leave on for hours and share. Every sound PR still waits for the owner to listen (AGENTS.md, Workflow).
 
-**In progress: Q6, echo, crush and glue details: the echo first** (15 December 2026; a sound PR, waiting for the owner to listen). `TapeEcho` now: a slow wobble (0.3–1 Hz, 0.4–1.2 ms, rolled per track from its own stream) moves the delay time and the feedback band together; a new time glides with a 0.3 s time constant, so the repeats on the tape bend in pitch when the tempo changes between tracks; it reads its line on the Hermite curve (Q3); `hold` freezes the loop (no input, unity, no filter), used on a quarter of tracks for the breakdown's first bar after the first throw, then let go to fade. The feedback band's filters are `Svf`s (Q2), since they move. Tests `the_echo_holds_and_lets_go`, `the_echo_bends_to_a_new_time`. Audit within 0.1 dB; benchmark within its noise. The parallel drum crush and the glue's check follow, one PR each.
+**In progress: Q6, echo, crush and glue details. The echo is done** (15 December 2026; #148, listened to and merged). `TapeEcho` now: a slow wobble (0.3–1 Hz, 0.4–1.2 ms, rolled per track from its own stream) moves the delay time and the feedback band together; a new time glides with a 0.3 s time constant, so the repeats on the tape bend in pitch when the tempo changes between tracks; it reads its line on the Hermite curve (Q3); `hold` freezes the loop (no input, unity, no filter), used on a quarter of tracks for the breakdown's first bar after the first throw, then let go to fade. The feedback band's filters are `Svf`s (Q2), since they move. Tests `the_echo_holds_and_lets_go`, `the_echo_bends_to_a_new_time`. Audit within 0.1 dB; benchmark within its noise. **Next:** the parallel drum crush, then the glue's check, one PR each.
 
 **Done: Q3, cubic reads from the modulated delays** (15 December 2026; #146, listened to and merged). The delay lines that move (`WowFlutter`, both `Chorus`es, `Azimuth`) read between samples with a 4-point Hermite curve (`fx::hermite`) in place of a straight line; the azimuth's ring grew from 8 to 16 samples to hold the four points. Test `the_cubic_read_keeps_the_level`: a 6 kHz sine through the deepest wow swings 0.65 dB in level with the straight line (it dulls the highs by an amount that moves with the fraction), 0.08 dB with the cubic read. Renders: the audit moves by at most 0.1 dB (a touch brighter at 1–4 kHz); the benchmark within its noise. **Next:** Q6, the echo, crush and glue details (row 6d).
 
@@ -59,7 +59,7 @@ Loop-likeness regressed in round 2: 16 of 20 renders are below target ([PLAN3.md
 - [x] Q3 cubic reads from modulated delays: wow, chorus and azimuth read with a 4-point Hermite (#146)
 - [x] Q4 modulation from the position: the bus LFOs and the wow's drift from the sample position in the track, the azimuth's read fixed (#140)
 - [x] Q5 integer phase: the voices' long-running oscillators on whole-number phase steps, one polynomial sine for every per-sample sine (`sine.rs`, #141)
-- [ ] Q6 echo, crush and glue details (in progress: the echo's wobble, repitch and hold; waiting to be listened to)
+- [ ] Q6 echo, crush and glue details (in progress: the echo's wobble, repitch and hold done, #148; the crush and the glue next)
 - [ ] Q7 grains and slices (optional, only if they win their A/B)
 
 **Sound policy and synthesis:**
