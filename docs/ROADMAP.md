@@ -4,6 +4,8 @@
 
 ## Where we are (15 December 2026)
 
+- [x] Espresso scenes and radio icons for web, desktop and Android (16 December 2026).
+
 Rounds 1 and 2 are done. The engine composes, plays and mixes all five moods; the parametric scenes run on the web, the desktop window and Android, and the terminal player stays for scripts. Round 3's goal is a 1.0 that people other than the owner install, leave on for hours and share ([PLAN3.md](PLAN3.md)).
 
 **Done in round 3** (details in [LOG3.md](LOG3.md)):

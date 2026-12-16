@@ -98,3 +98,11 @@ The core exposes a tiny API: `Engine::new`, `load_samples`, `render`, `apply(Com
 See [SOUND.md](SOUND.md): the hybrid synth/sample strategy for each instrument, synth v2 targets, the sampler, the asset pipeline and how sound changes are judged.
 
 Sources for everything above: [REFERENCES.md](REFERENCES.md).
+
+## Espresso scenes
+
+The shared UI in `crates/endless-lofi-ui` draws the room, train, rooftop, beach and forest in Rust. `view.rs` sizes the scene to the available canvas and reserves space for the desktop controls. On narrow screens the player sits below the picture. The picker uses the same renderer for its thumbnails.
+
+`stage/espresso` paints the landscape, then draws the props on a grid with twice the resolution on each axis. It returns the tap positions with the RGBA frame so a resize moves each control with its drawing. The radio tuner follows the mood and the meter responds to playback energy. `tools/icon.py` runs the UI crate's `icon_rgba` example to export that radio at launcher and tray sizes.
+
+In Auto, Work opens the room, Focus the train, Energize the rooftop, Relax the beach and Sleep the campsite. The graphical player requests the existing cricket ambience for the campsite. Choosing a scene overrides Auto across mood changes until the listener selects Auto again or restarts the player.

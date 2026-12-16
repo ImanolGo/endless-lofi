@@ -279,15 +279,7 @@ impl Host for DesktopHost {
     }
 
     fn present(&self, canvas: &str, rgba: &[u8], w: u32, h: u32) {
-        // As the web build does: a whole number of device pixels per
-        // scene pixel, enough to cover the backdrop both ways.
-        let (vw, vh) = self.screen(canvas);
-        let dpr = window_css().2;
-        let k = (vw * dpr / w as f64)
-            .max(vh * dpr / h as f64)
-            .ceil()
-            .max(1.0);
-        let css = (w as f64 * k / dpr, h as f64 * k / dpr);
+        let css = self.screen(canvas);
         self.canvas_css.set(css);
         put(canvas, rgba, w, h, Some(css));
     }
@@ -297,13 +289,13 @@ impl Host for DesktopHost {
     }
 
     /// The backdrop the scene covers (style.css): the window, or its top
-    /// 58% when the window stands upright.
+    /// 36–58% when the controls sit below the scene.
     fn screen(&self, _canvas: &str) -> (f64, f64) {
         let (w, h, _) = window_css();
         if w <= 0.0 || h <= 0.0 {
             (16.0, 9.0)
-        } else if h >= w {
-            (w, h * 0.58)
+        } else if h >= w || w < 760.0 {
+            (w, (h - 360.).clamp(h * 0.36, h * 0.58))
         } else {
             (w, h)
         }

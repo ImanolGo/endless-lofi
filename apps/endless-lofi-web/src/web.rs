@@ -325,21 +325,12 @@ pub fn screen(id: &str) -> (f64, f64) {
     (size(w.inner_width()), size(w.inner_height()))
 }
 
-/// Put an RGBA frame of `w` × `h` on the canvas with id `id`, and size the
-/// canvas to cover its parent by a whole number of device pixels per scene
-/// pixel (CSS keeps it at the bottom, centred, and crops the rest).
+/// Fit the entire composition to the backdrop, including the foreground.
 pub fn present(id: &str, rgba: &[u8], w: u32, h: u32) {
     let Some(canvas) = paint(id, rgba, w, h) else {
         return;
     };
-    let Some(win) = window() else { return };
-    let dpr = win.device_pixel_ratio().max(1.0);
-    let (vw, vh) = screen(id);
-    // Device pixels per scene pixel: enough to cover both ways.
-    let k = ((vw * dpr / w as f64).max(vh * dpr / h as f64))
-        .ceil()
-        .max(1.0);
-    let css = (w as f64 * k / dpr, h as f64 * k / dpr);
+    let css = screen(id);
     if CANVAS_CSS.with(|c| c.replace(css)) != css {
         let style = canvas.style();
         let _ = style.set_property("width", &format!("{}px", css.0));

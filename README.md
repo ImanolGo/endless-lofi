@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="apps/endless-lofi-web/static/icon-192.png" width="96" height="96" alt="The endless-lofi icon: a pixel-art radio, its meter lit">
+  <img src="apps/endless-lofi-web/static/icon-512.png" width="200" height="200" alt="The endless-lofi icon: a pixel-art radio, its meter lit">
 </p>
 
 # endless-lofi
@@ -12,9 +12,9 @@
 [![Web app](https://github.com/ImanolGo/endless-lofi/actions/workflows/pages.yml/badge.svg)](https://imanolgo.github.io/endless-lofi/)
 [![License: MIT or Apache-2.0](https://img.shields.io/badge/license-MIT%20or%20Apache--2.0-blue)](#license)
 
-[![The app playing four moods, each in its pixel scene: focus in a room over the city, energize on a rooftop at dusk, relax on a beach by day and sleep on it at night](docs/media/demo.gif)](docs/media/demo.mp4)
+[![Espresso radio in five animated scenes — a room, a train, a rooftop, a beach and a forest campsite](docs/media/demo.gif)](docs/media/demo.mp4)
 
-*27 seconds of four moods. [Watch it with sound](docs/media/demo.mp4): the picture is the web app, the sound is what it played.*
+*See all five moods in 28 seconds. [Watch with sound](docs/media/demo.mp4) to hear each track as its scene plays.*
 
 endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, energy, relaxation and sleep. Nothing is streamed: each track is written on your device from music theory rules (chords, bass, a groove and a hook), arranged for two to three minutes, played by built-in synthesizers and sampled CC0 instruments, and run through a tape-and-vinyl effects chain. Then the next one starts.
 

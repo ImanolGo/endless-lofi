@@ -18,6 +18,7 @@
 //! indices and its brightness is the palette alone.
 
 mod draw;
+pub mod espresso;
 mod layout;
 mod palette;
 mod places;

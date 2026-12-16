@@ -5,7 +5,7 @@ use endless_lofi_core::Mood;
 
 const SIZES: [(usize, usize); 4] = [(320, 180), (400, 180), (180, 228), (180, 400)];
 
-fn params(place: Place, view: View) -> Params {
+pub(super) fn params(place: Place, view: View) -> Params {
     Params {
         place,
         view,
