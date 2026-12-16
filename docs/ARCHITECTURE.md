@@ -106,3 +106,5 @@ The shared UI in `crates/endless-lofi-ui` draws the room, train, rooftop, beach 
 `stage/espresso` paints the landscape, then draws the props on a grid with twice the resolution on each axis. It returns the tap positions with the RGBA frame so a resize moves each control with its drawing. The radio tuner follows the mood and the meter responds to playback energy. `tools/icon.py` runs the UI crate's `icon_rgba` example to export that radio at launcher and tray sizes.
 
 In Auto, Work opens the room, Focus the train, Energize the rooftop, Relax the beach and Sleep the campsite. The graphical player requests the existing cricket ambience for the campsite. Choosing a scene overrides Auto across mood changes until the listener selects Auto again or restarts the player.
+
+Espresso weather follows the scene, mood, track seed and arrangement. Some room and train tracks get a shower outside the window during a breakdown or outro. The sky starts dry and clears as the arrangement fills out again. The rain slider controls the audio bed independently.
