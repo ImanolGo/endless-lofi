@@ -37,6 +37,8 @@ All WAVs share a frame origin, sample rate and length. The dry stems are the ste
 
 Add `--score` to export the played notes, half-bar harmony, selected recordings and measured voice releases from the same render. The [score trace guide](SCORE4.md) gives the ranking command and the staged listening files.
 
+Use `--movement MODE` for one-source pitch comparisons and read-head traces. The [movement guide](MOVEMENT4.md) lists the controls and explains the ratio measurements.
+
 ## Blind listening
 
 Use fixture mixes (or other sample-aligned stereo WAVs) with the same frame window and sample rate. The pair tool needs FFmpeg and ffprobe. It measures the exact excerpt and applies fixed gains at a common loudness with peak headroom. It verifies the written pair is within 0.2 LU and at or below −1 dBTP.

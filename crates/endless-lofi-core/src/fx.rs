@@ -910,6 +910,8 @@ pub struct WowFlutter {
     /// and the position (Q4).
     pub drift_seed: u64,
     pub drift_depth_ms: f32,
+    #[cfg(feature = "listening")]
+    pub(crate) last_delay: f32,
     /// The straight-line read it had before Q3, for the test to compare.
     #[cfg(test)]
     linear: bool,
@@ -930,6 +932,8 @@ impl WowFlutter {
             flutter_depth_ms: 0.08,
             drift_seed: 0x000D_21F7,
             drift_depth_ms: 0.0,
+            #[cfg(feature = "listening")]
+            last_delay: 0.0,
             #[cfg(test)]
             linear: false,
         }
@@ -958,6 +962,11 @@ impl WowFlutter {
             + drift
             + self.flutter_depth_ms * sin_turns(flutter);
         let d = delay_ms * 0.001 * sr;
+        #[cfg(feature = "listening")]
+        {
+            self.last_delay = d;
+        }
+
         #[cfg(test)]
         if self.linear {
             let (i, j, frac) = behind(self.w, n, d);
@@ -990,6 +999,8 @@ pub struct Chorus {
     pub depth_ms: f32,
     /// Wet level against the dry signal (0 = off).
     pub mix: f32,
+    #[cfg(feature = "listening")]
+    pub(crate) last_delays: [f32; 2],
     /// The low- and high-pass coefficients, from the sample rate.
     k: Memo<2>,
 }
@@ -1006,6 +1017,8 @@ impl Chorus {
             rate_hz: 0.5,
             depth_ms: 1.75,
             mix: 0.0,
+            #[cfg(feature = "listening")]
+            last_delays: [0.0; 2],
             k: Memo::new(),
         }
     }
@@ -1036,6 +1049,10 @@ impl Chorus {
         let mut out = x;
         for (ch, sign) in [(0, 1.0), (1, -1.0)] {
             let d = (Self::CENTRE_MS + sign * self.depth_ms * tri) * 0.001 * sr;
+            #[cfg(feature = "listening")]
+            {
+                self.last_delays[ch] = d;
+            }
             let wet = self.read(d);
             self.lp[ch] = flush(self.lp[ch] + a * (wet - self.lp[ch]));
             // The high-pass: the low-passed wet minus its own lows.
@@ -1095,6 +1112,10 @@ pub struct Azimuth {
     pub rate_hz: f32,
     /// Largest gap (µs).
     pub max_us: f32,
+    #[cfg(feature = "listening")]
+    pub(crate) fixed_delay: bool,
+    #[cfg(feature = "listening")]
+    pub(crate) last_delay: f32,
 }
 
 impl Azimuth {
@@ -1104,6 +1125,10 @@ impl Azimuth {
             w: 0,
             rate_hz: 0.07,
             max_us: 0.0,
+            #[cfg(feature = "listening")]
+            fixed_delay: false,
+            #[cfg(feature = "listening")]
+            last_delay: 0.0,
         }
     }
 
@@ -1115,7 +1140,18 @@ impl Azimuth {
         self.buf[self.w] = x[1];
         let phase = phase_at(self.rate_hz, sr, pos);
         let gap = self.max_us * 1e-6 * sr * 0.5 * (1.0 - cos_turns(phase));
+        #[cfg(feature = "listening")]
+        let gap = if self.fixed_delay {
+            self.max_us * 1e-6 * sr * 0.5
+        } else {
+            gap
+        };
         let gap = gap.min(6.0);
+        #[cfg(feature = "listening")]
+        {
+            self.last_delay = gap;
+        }
+
         // A cubic read (Q3), from a ring long enough for its four points.
         let (k, t) = behind4(self.w, 16, gap);
         let y = hermite(k.map(|i| self.buf[i]), t);
@@ -1751,6 +1787,12 @@ pub struct TapeEcho {
     pub wobble_hz: f32,
     pub wobble_ms: f32,
     pub hold: bool,
+    #[cfg(feature = "listening")]
+    pub(crate) fixed_time: bool,
+    #[cfg(feature = "listening")]
+    pub(crate) fixed_wobble: bool,
+    #[cfg(feature = "listening")]
+    pub(crate) last_delay: f32,
 }
 
 impl TapeEcho {
@@ -1775,6 +1817,12 @@ impl TapeEcho {
             wobble_hz: 0.0,
             wobble_ms: 0.0,
             hold: false,
+            #[cfg(feature = "listening")]
+            fixed_time: false,
+            #[cfg(feature = "listening")]
+            fixed_wobble: false,
+            #[cfg(feature = "listening")]
+            last_delay: 0.0,
         }
     }
 
@@ -1785,9 +1833,17 @@ impl TapeEcho {
     /// Feed `x` in, `pos` samples into the track, and return the repeats.
     pub fn process(&mut self, sr: f32, pos: u64, x: f32) -> f32 {
         self.time += self.glide * (self.target - self.time);
+        #[cfg(feature = "listening")]
+        if self.fixed_time {
+            self.time = self.target;
+        }
         let (time, swing) = if self.wobble_ms > 0.0 {
             let s = sin_turns(phase_at(self.wobble_hz, sr, pos));
-            (self.time + s * self.wobble_ms * 0.001 * sr, s)
+            let time = self.time + s * self.wobble_ms * 0.001 * sr;
+            // Keep the wobble's filter motion when fixing the read head.
+            #[cfg(feature = "listening")]
+            let time = if self.fixed_wobble { self.time } else { time };
+            (time, s)
         } else {
             (self.time, 0.0)
         };
@@ -1797,7 +1853,12 @@ impl TapeEcho {
             self.hp.set(sr, Self::BAND.0 * m, 0.707);
             self.lp.set(sr, Self::BAND.1 * m, 0.707);
         }
-        let y = self.line.read_cubic(time.max(2.0));
+        let time = time.max(2.0);
+        #[cfg(feature = "listening")]
+        {
+            self.last_delay = time;
+        }
+        let y = self.line.read_cubic(time);
         let f = self.lp.low(self.hp.process(y)[2]);
         if self.hold {
             self.line.push(y);

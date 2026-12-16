@@ -27,6 +27,8 @@ use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
 
 #[cfg(feature = "listening")]
+use crate::movement::{DelayObservation, Movement, PitchSource};
+#[cfg(feature = "listening")]
 use crate::score_trace::{ScoreChord, ScoreEvent, ScoreNote, ScoreSample, ScoreTrace, ScoreVoice};
 
 /// FNV-1a, for `note_hash`.
@@ -1053,6 +1055,8 @@ pub struct Engine {
     listening: ListeningFrame,
     #[cfg(feature = "listening")]
     score: Option<ScoreTrace>,
+    #[cfg(feature = "listening")]
+    movement: Movement,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1296,6 +1300,8 @@ impl Engine {
             listening: ListeningFrame::default(),
             #[cfg(feature = "listening")]
             score: None,
+            #[cfg(feature = "listening")]
+            movement: Movement::Stock,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -1984,6 +1990,38 @@ impl Engine {
         self.score = Some(ScoreTrace::new(MAX_VOICES));
     }
 
+    /// Configure an offline comparison once, before rendering.
+    #[cfg(feature = "listening")]
+    pub fn set_listening_movement(&mut self, movement: Movement) {
+        assert!(self.frames_played == 0 && self.movement == Movement::Stock);
+        self.movement = movement;
+        self.apply_listening_movement();
+    }
+
+    /// Include pitch ratios and read-head positions in the score trace.
+    #[cfg(feature = "listening")]
+    pub fn observe_listening_movement(&mut self) {
+        if let Some(score) = &mut self.score {
+            score.movement = true;
+        }
+    }
+
+    #[cfg(feature = "listening")]
+    fn apply_listening_movement(&mut self) {
+        if !self.movement.enabled(PitchSource::Chorus) {
+            self.keys_chorus.depth_ms = 0.0;
+            self.pad_chorus.depth_ms = 0.0;
+        }
+        self.azimuth.fixed_delay = !self.movement.enabled(PitchSource::Azimuth);
+        if !self.movement.enabled(PitchSource::Wow) {
+            self.wow.wow_depth_ms = 0.0;
+            self.wow.drift_depth_ms = 0.0;
+            self.wow.flutter_depth_ms = 0.0;
+        }
+        self.echo.fixed_time = !self.movement.enabled(PitchSource::EchoGlide);
+        self.echo.fixed_wobble = !self.movement.enabled(PitchSource::EchoWobble);
+    }
+
     /// Events emitted by the last listening frame, and whether the trace overflowed.
     #[cfg(feature = "listening")]
     pub fn score_events(&self) -> (&[ScoreEvent], bool) {
@@ -2636,6 +2674,8 @@ impl Engine {
         self.roll_glue();
         self.roll_tape();
         self.roll_space();
+        #[cfg(feature = "listening")]
+        self.apply_listening_movement();
         self.roll_loops();
         self.roll_freeze();
         self.roll_bass();
@@ -3640,7 +3680,17 @@ impl Engine {
         {
             self.prof.peak_voices = self.prof.peak_voices.max(self.voices.len());
         }
+        #[cfg(feature = "listening")]
+        let movement_interval = (self.sr * 0.005).round().max(1.0) as i64;
         for v in &mut self.voices {
+            #[cfg(feature = "listening")]
+            if LISTEN {
+                if let Some(score) = self.score.as_mut().filter(|score| score.movement) {
+                    if let Some(pitch) = v.score_pitch(self.sr, score.frame, movement_interval) {
+                        score.push(ScoreEvent::Pitch(pitch));
+                    }
+                }
+            }
             let s = match v.kind {
                 Kind::Sample { buf, .. } => v.tick_sample(self.sr, &self.bank.buffers[buf].data),
                 _ => v.tick(self.sr),
@@ -3763,6 +3813,25 @@ impl Engine {
             keys[1] + rev[1] * send + echo,
         ]);
         let keys = self.wow.process(self.sr, self.track_frames, keys);
+        #[cfg(feature = "listening")]
+        if LISTEN {
+            if let Some(score) = self.score.as_mut().filter(|score| score.movement) {
+                if score.frame % movement_interval as u64 == 0 {
+                    score.push(ScoreEvent::Delays(DelayObservation {
+                        frame: score.frame,
+                        track_frame: self.track_frames,
+                        keys_chorus: (self.keys_chorus.mix > 0.0)
+                            .then_some(self.keys_chorus.last_delays),
+                        pad_chorus: (self.pad_chorus.mix > 0.0)
+                            .then_some(self.pad_chorus.last_delays),
+                        azimuth: (self.azimuth.max_us > 0.0).then_some(self.azimuth.last_delay),
+                        wow: self.wow.last_delay,
+                        echo: self.echo.last_delay,
+                    }));
+                }
+            }
+        }
+
         lap!(4);
 
         // Bass: ducked, a little warmth. Drums: sampler crunch, then tape
@@ -4304,6 +4373,13 @@ impl Engine {
             // A little drift per note, from the voice counter: no random
             // stream is touched.
             let drift = (hash01(self.voice_seed ^ 0x5A17) * 2.0 - 1.0) * SAMPLE_DRIFT_CENTS / 100.0;
+            #[cfg(feature = "listening")]
+            let drift = if self.movement.enabled(PitchSource::SampleDrift) {
+                drift
+            } else {
+                0.0
+            };
+
             let b = &self.bank.buffers[buf];
             let release = self.bank.instrument(i).release_s;
             let kind = Kind::recorded_note(buf, b.rate, self.sr, shift + drift, release);
@@ -4332,6 +4408,11 @@ impl Engine {
                         root: selected.root,
                         source_key: note + up,
                         shift: note - selected.root,
+                        nominal_step: Kind::recorded_step(
+                            self.bank.buffers[selected.buffer].rate,
+                            self.sr,
+                            note - selected.root,
+                        ),
                     }));
                 }
             }
@@ -4340,6 +4421,12 @@ impl Engine {
         // Every note a little off, and a little brighter or darker (P2).
         let on = if self.is_off(OFF_DETUNE) { 0.0 } else { 1.0 };
         let detune = on * DETUNE_CENTS * self.perf.detune.sample().clamp(-1.0, 1.0);
+        #[cfg(feature = "listening")]
+        let detune = match self.movement {
+            Movement::CoherentDetune => DETUNE_CENTS,
+            m if m.enabled(PitchSource::Detune) => detune,
+            _ => 0.0,
+        };
         let bright = 1.0 + on * CUTOFF_VAR * self.perf.cutoff.sample().clamp(-1.0, 1.0);
         if let Some(v) = self.voices.last_mut() {
             v.set_detune(detune);
@@ -4351,6 +4438,12 @@ impl Engine {
                 a.range(VIB_HZ.0, VIB_HZ.1),
                 a.range(VIB_DELAY_S.0, VIB_DELAY_S.1),
             );
+            #[cfg(feature = "listening")]
+            let cents = if self.movement.enabled(PitchSource::Vibrato) {
+                cents
+            } else {
+                0.0
+            };
             if let Some(v) = self.voices.last_mut() {
                 v.set_vibrato(cents, hz, after);
             }
@@ -4441,6 +4534,12 @@ impl Engine {
         ));
         #[cfg(feature = "listening")]
         if !matches!(bus, Bus::Drums | Bus::Snare) {
+            if self.movement == Movement::CoherentDetune {
+                self.voices
+                    .last_mut()
+                    .expect("just spawned")
+                    .set_detune(DETUNE_CENTS);
+            }
             if let Some(score) = self.score.as_mut().filter(|score| score.capturing) {
                 let id = score.next_id;
                 score.next_id += 1;
@@ -4867,6 +4966,8 @@ impl Engine {
         let a = &mut self.perf.art;
         let slide = a.chance(BASS_SLIDE);
         let ms = a.range(BASS_SLIDE_MS.0, BASS_SLIDE_MS.1);
+        #[cfg(feature = "listening")]
+        let slide = slide && self.movement.enabled(PitchSource::BassSlide);
         if slide {
             if let Some(v) = self.voices.last_mut() {
                 v.set_bend(-100.0, ms * 0.001);
@@ -5511,6 +5612,8 @@ impl Engine {
             );
         }
         self.play(Role::Lead, note as f32, v, d, gate, pan);
+        #[cfg(feature = "listening")]
+        let scoop = scoop.filter(|_| self.movement.enabled(PitchSource::Scoop));
         if let (Some((cents, over)), Some(voice)) = (scoop, self.voices.last_mut()) {
             voice.set_bend(-cents, over);
         }
@@ -6328,10 +6431,13 @@ mod tests {
         let mut normal = Engine::new(sr as f32, 1, Mood::Work);
         let mut tapped = Engine::new(sr as f32, 1, Mood::Work);
         tapped.start_score_trace();
+        tapped.observe_listening_movement();
         let mut first_bars = Vec::new();
         let mut last_note = None;
         let mut saw_chord = false;
         let mut saw_release = false;
+        let mut saw_pitch = false;
+        let mut saw_delays = false;
         let mut heard_keys = false;
         let mut heard_drums = false;
         let mut heard_plate = false;
@@ -6373,6 +6479,16 @@ mod tests {
                         saw_release |= release;
                     }
                     ScoreEvent::Sample(_) => unreachable!("synthetic bank"),
+                    ScoreEvent::Pitch(pitch) => {
+                        assert_eq!(pitch.frame, frame as u64);
+                        assert!(pitch.ratio.is_finite() && pitch.ratio > 0.0);
+                        saw_pitch = true;
+                    }
+                    ScoreEvent::Delays(delays) => {
+                        assert_eq!(delays.frame, frame as u64);
+                        assert!(delays.wow > 0.0);
+                        saw_delays = true;
+                    }
                 }
             }
             if let Some(marker) = tap.bar_start {
@@ -6391,7 +6507,39 @@ mod tests {
         assert!(first_bars[1].0 > first_bars[1].1 as usize);
         assert!(heard_keys && heard_drums && heard_plate);
         assert!(saw_chord && saw_release && last_note.is_some());
+        assert!(saw_pitch && saw_delays);
         assert_eq!(normal.note_hash(), tapped.note_hash());
+    }
+
+    #[cfg(feature = "listening")]
+    #[test]
+    fn listening_movement_isolates_organ_vibrato() {
+        let measure = |mode| {
+            let sr = 8_000.0;
+            let mut engine = Engine::new(sr, 1, Mood::Work);
+            engine.set_listening_movement(mode);
+            engine.start_score_trace();
+            engine.score.as_mut().unwrap().capturing = true;
+            engine.track.patch[Role::Lead as usize] = Inst::Organ.patch(&mut Rng::new(1));
+            engine.play(Role::Lead, 69.0, 0.5, 0, 1.5, 0.0);
+            let voice = engine.voices.last_mut().unwrap();
+            let mut largest = 0.0f32;
+            for frame in 0..12_000 {
+                if let Some(p) = voice.score_pitch(sr, frame, 40) {
+                    if frame == 0 {
+                        assert_eq!(p.ratio, 1.0);
+                    }
+                    largest = largest.max((p.ratio - 1.0).abs());
+                }
+                voice.tick(sr);
+            }
+            (engine.note_hash(), largest)
+        };
+        let (straight, off) = measure(Movement::Straight);
+        let (vibrato, on) = measure(Movement::Only(PitchSource::Vibrato));
+        assert_eq!(straight, vibrato);
+        assert_eq!(off, 0.0);
+        assert!(on > 0.001);
     }
 
     /// The drum hits of the first track of `mood` from `seed`.

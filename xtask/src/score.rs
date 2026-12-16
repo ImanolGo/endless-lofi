@@ -14,6 +14,8 @@ pub(crate) struct Trace {
     notes: Vec<Value>,
     samples: Vec<Value>,
     activity: Vec<Value>,
+    pitch: Vec<Value>,
+    delays: Vec<Value>,
 }
 
 impl Trace {
@@ -61,9 +63,17 @@ impl Trace {
                         "id": sample.id, "instrument": engine.score_sample_name(sample.instrument),
                         "zone": sample.zone, "buffer": sample.buffer,
                         "root_midi": sample.root, "source_key": sample.source_key,
-                        "shift_semitones": sample.shift,
+                        "shift_semitones": sample.shift, "nominal_step": sample.nominal_step,
                     }));
                 }
+                ScoreEvent::Pitch(p) => self.pitch.push(json!({
+                    "id": p.id, "frame": p.frame, "age_frames": p.age_frames,
+                    "voice_ratio": p.ratio, "source_samples_per_frame": p.source_samples_per_frame,
+                })),
+                ScoreEvent::Delays(d) => self.delays.push(json!({
+                    "frame": d.frame, "track_frame": d.track_frame, "keys_chorus": d.keys_chorus,
+                    "pad_chorus": d.pad_chorus, "azimuth": d.azimuth, "wow": d.wow, "echo": d.echo,
+                })),
                 ScoreEvent::Activity {
                     id,
                     release,
@@ -89,6 +99,7 @@ impl Trace {
             "schema": 1, "sample_rate_hz": rate, "clip_first_frame": start, "clip_end_frame": end,
             "activity_floor": ACTIVITY_FLOOR, "chords": self.chords, "notes": self.notes,
             "samples": self.samples, "activity": self.activity,
+            "pitch": self.pitch, "delays": self.delays,
         });
         let mut out = BufWriter::new(File::create(path)?);
         serde_json::to_writer(&mut out, &report)?;

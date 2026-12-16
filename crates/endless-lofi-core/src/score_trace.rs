@@ -1,5 +1,6 @@
 //! Passive diagnostics for the offline listening renderer.
 
+use crate::movement::{DelayObservation, PitchObservation};
 use crate::synth::Bus;
 use crate::theory::Quality;
 
@@ -43,6 +44,7 @@ pub struct ScoreSample {
     pub root: f32,
     pub source_key: f32,
     pub shift: f32,
+    pub nominal_step: f64,
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -73,6 +75,8 @@ pub enum ScoreEvent {
     Chord(ScoreChord),
     Note(ScoreNote),
     Sample(ScoreSample),
+    Pitch(PitchObservation),
+    Delays(DelayObservation),
     Activity {
         id: u64,
         release: bool,
@@ -122,6 +126,7 @@ pub(crate) struct ScoreTrace {
     pub frame: u64,
     pub next_id: u64,
     pub capturing: bool,
+    pub movement: bool,
     pub chord: Option<(u64, ScoreChord)>,
     pub events: Vec<ScoreEvent>,
     pub overflowed: bool,
@@ -133,6 +138,7 @@ impl ScoreTrace {
             frame: 0,
             next_id: 0,
             capturing: false,
+            movement: false,
             chord: None,
             events: Vec::with_capacity(max_voices * 6 + 1),
             overflowed: false,

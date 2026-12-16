@@ -2,6 +2,7 @@
 
 use endless_lofi_assets::{DRUMS, KEYS};
 use endless_lofi_core::control::Words;
+use endless_lofi_core::movement::{Movement, PitchSource};
 use endless_lofi_core::{Command, Engine, Mood};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use serde::Deserialize;
@@ -15,7 +16,7 @@ use std::process::{Command as Process, Stdio};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub const USAGE: &str = "cargo xtask fixture MOOD SEED OUT [--track N] [--bar N] [--bars N]
-       [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score]";
+       [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score] [--movement MODE]";
 
 const FILES: [&str; 16] = [
     "mix",
@@ -138,6 +139,7 @@ struct Fixture {
     max_seconds: u32,
     commands: Vec<(u64, Command)>,
     score: bool,
+    movement: Option<(String, Movement)>,
 }
 
 pub fn export(args: &[String]) -> Result<()> {
@@ -156,6 +158,7 @@ pub fn export(args: &[String]) -> Result<()> {
         max_seconds: 600,
         commands: Vec::new(),
         score: false,
+        movement: None,
     };
     let mut flags = flags.iter();
     while let Some(flag) = flags.next() {
@@ -165,6 +168,7 @@ pub fn export(args: &[String]) -> Result<()> {
         }
         let value = flags.next().ok_or("missing fixture option value")?;
         match flag.as_str() {
+            "--movement" => config.movement = Some((value.clone(), movement(value)?)),
             "--track" => config.track = value.parse()?,
             "--bar" => config.start_bar = value.parse()?,
             "--bars" => config.bars = value.parse()?,
@@ -205,6 +209,36 @@ pub fn export(args: &[String]) -> Result<()> {
     config.render()
 }
 
+fn movement(mode: &str) -> Result<Movement> {
+    match mode {
+        "stock" => return Ok(Movement::Stock),
+        "straight" => return Ok(Movement::Straight),
+        "coherent-detune" => return Ok(Movement::CoherentDetune),
+        _ => {}
+    }
+    let (choice, source) = mode.split_once(':').ok_or(
+        "movement mode must be stock, straight, coherent-detune, only:SOURCE or without:SOURCE",
+    )?;
+    let source = match source {
+        "sample-drift" => PitchSource::SampleDrift,
+        "detune" => PitchSource::Detune,
+        "bass-slide" => PitchSource::BassSlide,
+        "scoop" => PitchSource::Scoop,
+        "vibrato" => PitchSource::Vibrato,
+        "chorus" => PitchSource::Chorus,
+        "azimuth" => PitchSource::Azimuth,
+        "wow" => PitchSource::Wow,
+        "echo-wobble" => PitchSource::EchoWobble,
+        "echo-glide" => PitchSource::EchoGlide,
+        _ => return Err(format!("unknown pitch source {source}").into()),
+    };
+    match choice {
+        "only" => Ok(Movement::Only(source)),
+        "without" => Ok(Movement::Without(source)),
+        _ => Err(format!("unknown movement selector {choice}").into()),
+    }
+}
+
 impl Fixture {
     fn render(&self) -> Result<()> {
         let end_bar = self
@@ -217,8 +251,13 @@ impl Fixture {
         let hashes = self.bank.hashes()?;
         let mut tapped = self.bank.engine(self.rate, self.seed, self.mood);
         let mut reference = self.bank.engine(self.rate, self.seed, self.mood);
-        let mut score_trace = self.score.then(crate::score::Trace::default);
-        if self.score {
+        let mut score_trace =
+            (self.score || self.movement.is_some()).then(crate::score::Trace::default);
+        if let Some((_, movement)) = self.movement {
+            tapped.set_listening_movement(movement);
+            reference.set_listening_movement(movement);
+        }
+        if score_trace.is_some() {
             tapped.start_score_trace();
         }
 
@@ -286,6 +325,9 @@ impl Fixture {
                         })
                         .collect::<std::result::Result<Vec<_>, _>>()?;
                     first_frame = Some(frame);
+                    if self.movement.is_some() {
+                        tapped.observe_listening_movement();
+                    }
                 }
                 if let Some(first) = first_frame {
                     let instruments: [_; 5] =
@@ -334,9 +376,11 @@ impl Fixture {
             tapped.finish_score_trace();
             trace.collect(&tapped)?;
             trace.write(&self.out.join("score.json"), self.rate, first, end)?;
-            crate::score::previews(&self.out)?;
+            if self.score {
+                crate::score::previews(&self.out)?;
+            }
         }
-        let manifest = json!({
+        let mut manifest = json!({
             "schema": 1, "commit": commit, "tracked_changes": dirty,
             "mood": self.mood.name(), "seed": self.seed, "sample_rate_hz": self.rate,
             "bank": self.bank.name(), "asset_sha256": hashes, "commands": applied,
@@ -344,6 +388,9 @@ impl Fixture {
             "mix_null": {"frames_checked": end + 1, "bit_identical": true},
             "note_hash": format!("{:016x}", tapped.note_hash()),
         });
+        if let Some((ref mode, _)) = self.movement {
+            manifest["movement"] = json!(mode);
+        }
         let mut out = fs::File::create(self.out.join("fixture.json"))?;
         serde_json::to_writer_pretty(&mut out, &manifest)?;
         writeln!(out)?;

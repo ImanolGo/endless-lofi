@@ -1188,6 +1188,10 @@ pub enum Kind {
 }
 
 impl Kind {
+    pub(crate) fn recorded_step(source_rate: f32, sr: f32, semitones: f32) -> f64 {
+        source_rate as f64 / sr as f64 * 2f64.powf((semitones / 12.0) as f64)
+    }
+
     /// A melodic recording shifted by `semitones` at the output rate.
     #[inline]
     pub fn recorded_note(
@@ -1200,7 +1204,7 @@ impl Kind {
         Self::Sample {
             buf,
             pos: 0.0,
-            step: source_rate as f64 / sr as f64 * 2f64.powf((semitones / 12.0) as f64),
+            step: Self::recorded_step(source_rate, sr, semitones),
             open: false,
             release,
         }
@@ -1592,6 +1596,33 @@ impl Voice {
         }
         self.tone_lp += self.tone_a * (x - self.tone_lp);
         self.tone_lp
+    }
+
+    #[cfg(feature = "listening")]
+    pub(crate) fn score_pitch(
+        &self,
+        sr: f32,
+        frame: u64,
+        interval: i64,
+    ) -> Option<crate::movement::PitchObservation> {
+        let id = self.score.as_ref()?.id;
+        // The beginning of a note, sampled every 5 ms, covers the bend
+        // and the fade into vibrato. Use the same factor as the next tick.
+        if self.done || self.t < 0 || self.t > (sr * 1.5) as i64 || self.t % interval != 0 {
+            return None;
+        }
+        let ratio = self.pitch(self.t as f32 / sr);
+        let source_samples_per_frame = match self.kind {
+            Kind::Sample { step, .. } => Some(step * f64::from(ratio)),
+            _ => None,
+        };
+        Some(crate::movement::PitchObservation {
+            id,
+            frame,
+            age_frames: self.t,
+            ratio,
+            source_samples_per_frame,
+        })
     }
 
     // Called after a tick. The first release sample is at gate + 1.
