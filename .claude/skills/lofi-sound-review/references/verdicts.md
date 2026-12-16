@@ -1,0 +1,39 @@
+# The owner's verdicts
+
+What the owner has heard and decided about the sound, newest first. Read it before a sound change: don't reopen these decisions or repeat a rejected change without new evidence. **Append; never rewrite an old entry.** If a decision is reversed, add a new entry that says so.
+
+Entry format:
+
+```markdown
+- **YYYY-MM-DD, #PR (step):** what they listened to → what they heard, in their words where possible → decision.
+```
+
+This file was started on 2026-12-16 from what the docs and commit messages record. The PR threads hold more of the owner's comments: when you read one, add what it says here.
+
+## Decisions
+
+- **2026-12-15 (K3):** work and energize no longer use the two-breakdown form or the classic form with a B section, and work's tracks run 3.5 to 4.5 minutes (`MoodParams::track_length`). The owner chose to change work's forms after K2 and K3 showed that subtraction alone couldn't reach the target.
+- **2026-12-15 (K2):** loop-likeness targets are per mood: focus and work ≥ 0.56, energize ≥ 0.50, relax ≥ 0.40, sleep ≥ 0.27 (per track). Relax and sleep are nearer ambient, so they are held where they are, not pushed.
+- **2026-12-15 (K1):** the listening panel (E1, and the panel's part of E2 and E3) waits until the composition and the sound are finished.
+- **2026-12-15:** the Studio Rhodes LA (CC Sampling+) is out of the default build. A Rhodes comes back only as a synthesized voice or a CC0/CC BY recording. It had been accepted on 2026-12-12 as the one licence exception.
+- **2026-12-15:** the web budget is ≤ 11 MB for a listener (raised from 10 MB), since only the playing place's bed is fetched.
+- **Round 1:** the progressions are interesting; what was wrong was timbre, mix, feel and structure (PLAN.md section 3). Don't fix note choice when the complaint is about sound.
+
+## Listened to and merged
+
+- **2026-12-15, #150 (Q6):** the drums' parallel crush followed by `fx::Restore`, which puts back part of the dry drums' dynamics → merged.
+- **2026-12-15, #148 (Q6):** the tape echo's wobble, time glide and freeze → merged.
+- **2026-12-15, #146 (Q3):** Hermite reads in the moving delays (wow, chorus, azimuth) → merged.
+- **2026-12-15, #144 (Q2):** `fx::Svf` for every filter that moves → merged.
+- **2026-12-15, #140 and #141 (Q4, Q5):** modulation from the sample position, integer phase → merged.
+- **2026-12-15, #134 and #138 (K3):** no tempo drift within a track (the outro still slows); work's and energize's forms and work's longer tracks → merged.
+
+## Rejected or retired after listening
+
+- **The pluck bass:** a saw through a one-pole filter, the same on every note. It sounded like a General MIDI synth bass, so it was retired. Tracks that draw it play the round or the finger bass instead (SOUND.md).
+- **Round 1, issue #2:** tracks felt thin (drums, a piano always playing block chords, one simple melody). This led to the arranger, comping styles, the counter-melody and more instruments (#7 and the Arrangement section of ROADMAP.md).
+
+## Measured and not adopted (engineering, for context)
+
+- **Oversampling (Q1):** it cut aliases by 37 dB on test sines, but on the music the energy at 16–22 kHz was the same at 1× and 8×, and it cost 20–27% of the real-time factor. It's not used. The one real alias, the pickup's tink partial above C7, is born above Nyquist and needs dropping there instead (SOUND.md).
+- **Drum crush on energize:** it narrowed the mix and cost crest, so energize has none.
