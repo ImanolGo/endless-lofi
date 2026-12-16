@@ -6,11 +6,11 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 
 - [x] [Instrument review](PRODUCTION4.md) — local seed-1 solos, sample tuning screen, matched comparisons and two synth studies. These are exploratory results.
 
-**A1 pitch measurements merged in [#158](https://github.com/ImanolGo/endless-lofi/pull/158).** The [pitch guide](PITCH4.md) records the isolated sample flags. **A2 traces the played score and tail activity.** The [score guide](SCORE4.md) documents the Work loop join and the comparison excerpts.
+**A1 pitch measurements merged in [#158](https://github.com/ImanolGo/endless-lofi/pull/158).** The [pitch guide](PITCH4.md) records the isolated sample flags. **A2 score traces and comparisons verified.** The [score guide](SCORE4.md) documents the Work loop join, the exact Focus and Relax source zones, and the blind comparisons. Listening judgments remain open. **Next is A3.** Isolate bass slide and pitch drift in the exposed Focus passage, then compare the Work tails with and without bus movement before changing the sound.
 
 - [x] A0 — reproducible listening fixtures, hidden keys and aligned exports
 - [ ] A1 — sample tuning and zone boundaries measured. Audition the flagged cases.
-- [ ] A2 — inspect sounding notes across chord changes and loop joins
+- [x] A2 — trace sounding notes across chord changes and loop joins, and render the diagnostic comparisons
 - [ ] A3 — isolate modulation and repair confirmed causes individually
 - [ ] B1 — audition a two-bar Work rhythm section
 - [ ] B2 — compare scores and production on an eight-bar performance
