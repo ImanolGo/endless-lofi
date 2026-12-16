@@ -346,7 +346,7 @@ fn git(root: &Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(result.stdout)?.trim().to_owned())
 }
 
-fn sha256(bytes: &[u8]) -> Result<String> {
+pub(crate) fn sha256(bytes: &[u8]) -> Result<String> {
     let mut process = Process::new("sha256sum")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

@@ -4181,18 +4181,9 @@ impl Engine {
             // stream is touched.
             let drift = (hash01(self.voice_seed ^ 0x5A17) * 2.0 - 1.0) * SAMPLE_DRIFT_CENTS / 100.0;
             let b = &self.bank.buffers[buf];
-            let step = b.rate as f64 / self.sr as f64 * 2f64.powf(((shift + drift) / 12.0) as f64);
             let release = self.bank.instrument(i).release_s;
-            Some((
-                Kind::Sample {
-                    buf,
-                    pos: 0.0,
-                    step,
-                    open: false,
-                    release,
-                },
-                b.gain,
-            ))
+            let kind = Kind::recorded_note(buf, b.rate, self.sr, shift + drift, release);
+            Some((kind, b.gain))
         });
         let (kind, gain) = sampled.unwrap_or((kind, patch.gain));
         // Vibrato on sustained lead voices (the flute has its own).

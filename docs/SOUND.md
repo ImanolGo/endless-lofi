@@ -122,6 +122,8 @@ The plan for the rest: extend our own `SampleBank` rather than adopt a SoundFont
 - **Format and decoding:** the in-house `LOFIKIT1` format (16-bit PCM) keeps `endless-lofi-assets` free of dependencies, but melodic sets are 10× larger than the drums. If they need compression, `lewton` (pure-Rust Ogg Vorbis, MIT/Apache) in `endless-lofi-assets` is the candidate; discuss it as rule 2 asks. Decode at load time, never in the audio callback. `symphonia` is an alternative but is MPL-2.0.
 - **Mapping:** SFZ (sfzformat.com) is the reference for zone and velocity mapping (`lokey`/`hikey`, `pitch_keycenter`, `lovel`/`hivel`, round robins). The earlier idea of playing SF2/SF3 through `rustysynth` is dropped: our own sampler already has the round robins, level matching and lo-fi treatment.
 
+The [PLAN4 pitch bench](PITCH4.md) checks tagged source tuning separately from unmodulated sampler playback, including selection across key and velocity boundaries.
+
 ## Asset pipeline
 
 A Rust `xtask` (`cargo xtask assets`), run offline, not shipped. It is done for drums (see [ASSETS.md](ASSETS.md#in-the-app-now)):
