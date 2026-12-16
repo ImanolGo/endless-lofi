@@ -47,3 +47,5 @@ fs.writeFileSync(`${out}/times.json`, JSON.stringify({ offset: (start - t0) / 10
 fs.writeFileSync(`${out}/text.txt`, status.result.result.value);
 console.log(out, times.length, 'frames, offset', (start - t0) / 1000);
 ws.close();
+// Close this player before the next capture so muted tabs stop rendering audio.
+await fetch('http://127.0.0.1:9222/json/close/' + t.id);

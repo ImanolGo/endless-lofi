@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make the README's demo: docs/media/demo.mp4 (with sound) and demo.gif.
 
-Four moods, about 7 s each from the hook of their first track, crossfaded.
+Five moods, about 6 s each from the hook of their first track, crossfaded.
 The picture is the real web app, recorded in headless Chromium through the
 DevTools screencast (record.mjs). The sound is the engine's own render of the
 same mood and seed (render_wav): the engine is deterministic, so it is what
@@ -11,10 +11,11 @@ Needs chromium, node 22 or newer and ffmpeg. Run from the repository root:
 
     python3 tools/demo/make_demo.py [seed]
 
-It builds and serves the web app itself (cargo xtask web serve, port 8080).
+It builds and serves the web app itself (cargo xtask web serve, port 8094).
 """
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -24,12 +25,12 @@ import time
 import urllib.request
 from pathlib import Path
 
-MOODS = ["focus", "energize", "relax", "sleep"]
-CLIP, FADE = 7.4, 0.6  # seconds per mood, crossfade
+MOODS = ["work", "focus", "energize", "relax", "sleep"]
+CLIP, FADE = 6.0, 0.6  # seconds per mood, crossfade
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUT = ROOT / "docs/media"
-PORT = 8080
+PORT = 8094
 
 
 def run(*cmd, **kw):
@@ -48,8 +49,12 @@ def wait_for(url, seconds):
 
 def hook_start(mood, seed, wav):
     """Renders 75 s of the mood and returns when track 1's hook starts."""
+    env = os.environ.copy()
+    # The forest uses the room's crickets.
+    if mood == "sleep":
+        env["ENDLESS_LOFI_PLACE"] = "room"
     log = run("cargo", "run", "-q", "--release", "--example", "render_wav", "--",
-              mood, 75, wav, seed, cwd=ROOT, capture_output=True, text=True)
+              mood, 75, wav, seed, cwd=ROOT, env=env, capture_output=True, text=True)
     text = log.stdout + log.stderr
     m = re.search(r"(\d+):(\d+)\s+hook", text)
     if not m:
@@ -65,6 +70,8 @@ def clip(work, mood, seed):
         frames, start, CLIP + 0.2)
     rec = json.loads((frames / "times.json").read_text())
     t = rec["times"]
+    if len(t) < 2 or t[-1] - t[0] < CLIP or any(b - a > 0.4 for a, b in zip(t, t[1:])):
+        raise RuntimeError(f"{mood} capture dropped frames. Record again with the machine idle.")
     lines = ["ffconcat version 1.0"]
     for i in range(len(t)):
         dur = t[i + 1] - t[i] if i + 1 < len(t) else 0.04
@@ -106,10 +113,11 @@ def assemble(clips):
 def main():
     seed = sys.argv[1] if len(sys.argv) > 1 else "1"
     OUT.mkdir(parents=True, exist_ok=True)
-    work = Path(tempfile.mkdtemp(prefix="endless-lofi-demo-"))
+    (ROOT / "target").mkdir(exist_ok=True)
+    work = Path(tempfile.mkdtemp(prefix="demo-", dir=ROOT / "target"))
     server = subprocess.Popen(["cargo", "run", "-q", "-p", "xtask", "--", "web", "serve", str(PORT)],
                               cwd=ROOT, stdout=subprocess.DEVNULL)
-    chrome = subprocess.Popen(["chromium", "--headless=new", "--remote-debugging-port=9222",
+    chrome = subprocess.Popen(["chromium", "--headless=new", "--disable-gpu", "--remote-debugging-port=9222",
                                f"--user-data-dir={work / 'profile'}", "--hide-scrollbars",
                                "--autoplay-policy=no-user-gesture-required", "--mute-audio", "about:blank"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

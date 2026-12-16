@@ -4,7 +4,7 @@
 //!
 //! `PixelScene` draws a frame when the scene moved on a tick (12 a
 //! second, `Ticker`), when something it shows changed, or while a fade
-//! runs: a mood fades its palette over `FADE_MS`; a new place, view or
+//! runs: a mood, place, view or
 //! seed crossfades from the last picture. Nothing moves while the music
 //! is paused or the platform asks for less motion, and animation frames
 //! stop by themselves while the page is hidden.
@@ -14,9 +14,13 @@ use endless_lofi_core::fx::Place as Sound;
 use endless_lofi_core::Mood;
 
 use crate::app::HostRef;
-use crate::pixels::{Frame, Palette, Ticker, FPS};
+use crate::pixels::{Frame, Ticker, FPS};
 use crate::stage::auto::{self, Auto, Inputs, Overrides};
-use crate::stage::{self, Knob, Layout, Memory, Params, View};
+use crate::stage::{
+    self,
+    espresso::{self, Targets},
+    Knob, Params, View,
+};
 
 /// A scene, as the app and the picker call it: a place of `stage`.
 pub type SceneKind = stage::Place;
@@ -35,17 +39,25 @@ const FADE_MS: f64 = 1500.0;
 const PERK_TICKS: u64 = 30;
 
 impl SceneKind {
-    /// The scene a mood shows when the listener hasn't picked one: the
-    /// engine's place for the mood, so the picture and the room tone
-    /// agree (the night train for focus, the beach for relax, one of the
-    /// two for sleep, the rooftop for energize, the room for work).
+    /// Sleep uses the campsite in the graphical player for every seed.
     pub fn for_mood(mood: Mood, seed: u64) -> SceneKind {
+        if mood == Mood::Sleep {
+            return SceneKind::Forest;
+        }
         match Sound::for_mood(mood, seed) {
             Sound::Room => SceneKind::Bedroom,
             Sound::Train => SceneKind::Train,
             Sound::Beach => SceneKind::Beach,
             Sound::Rooftop => SceneKind::Rooftop,
         }
+    }
+
+    /// Let the engine choose its usual ambience except for the campsite
+    /// and explicit scene choices. Leaving Sleep clears the override.
+    pub fn ambience(choice: Option<Self>, mood: Mood) -> Option<Sound> {
+        choice
+            .or((mood == Mood::Sleep).then_some(Self::Forest))
+            .map(Self::place)
     }
 
     /// The place whose sound plays as the room tone here: the forest
@@ -72,7 +84,7 @@ impl SceneKind {
 
 /// The size of a scene picker thumbnail: a portrait frame, which shows a
 /// whole scene (a landscape one leaves room for the panel).
-pub const THUMB: (usize, usize) = (180, 232);
+pub const THUMB: (usize, usize) = (360, 464);
 
 /// A still of `kind` for `seed` in `mood`, as RGBA, `THUMB` in size.
 pub fn thumbnail(kind: SceneKind, seed: u64, mood: Mood, hour: Option<f32>) -> Vec<u8> {
@@ -91,17 +103,8 @@ pub fn thumbnail(kind: SceneKind, seed: u64, mood: Mood, hour: Option<f32>) -> V
         perk: false,
     };
     let p = auto::settled(&inputs, &Overrides::default());
-    let mut frame = Frame::new(THUMB.0, THUMB.1);
-    // A moment in, so the loops are under way.
-    stage::draw(
-        &p,
-        40,
-        (0, 0, THUMB.0 as i32),
-        &mut Memory::default(),
-        &mut frame,
-    );
     let mut rgba = Vec::new();
-    frame.rgba(&stage::palette(stage::colours(mood), &p), &mut rgba);
+    espresso::render(&p, mood, 40, (THUMB.0 / 2, THUMB.1 / 2), 0, &mut rgba);
     rgba
 }
 
@@ -192,15 +195,15 @@ pub fn PixelScene(
     shown: Option<Signal<Option<Params>>>,
     on_tap: EventHandler<usize>,
 ) -> Element {
-    let mut layout = use_hook(|| CopyValue::new(None::<Layout>));
+    let mut layout = use_hook(|| CopyValue::new(None::<Targets>));
     let tap_host = host.0.clone();
     use_future(move || {
         let host = host.0.clone();
         async move {
             let still = host.reduced_motion();
             let (mut ticker, mut rgba) = (Ticker::default(), Vec::new());
-            let mut frame = Frame::default();
-            let (mut auto, mut mem) = (Auto::default(), Memory::default());
+            let mut size = (0, 0);
+            let mut auto = Auto::default();
             let mut last_section = String::new();
             let mut perk_end = 0;
             let mut clock = (f64::NEG_INFINITY, None, 4);
@@ -208,10 +211,7 @@ pub fn PixelScene(
             // What was drawn last: a key of what it showed, the mood, the
             // scene (place, view, seed) and its palette.
             let mut drawn = None;
-            let mut last_mood = None;
             let mut last_scene = None;
-            let mut palette: Option<Palette> = None;
-            let mut mood_fade: Option<Fade<Palette>> = None;
             let mut scene_fade: Option<Fade<Vec<u8>>> = None;
             loop {
                 let now = host.next_frame().await;
@@ -253,15 +253,14 @@ pub fn PixelScene(
                 };
                 let p = auto.step(&inputs, &debug(), dt);
                 let (sw, sh) = host.screen(CANVAS);
-                let fresh = Frame::for_screen(sw, sh);
-                let resized = (fresh.w, fresh.h) != (frame.w, frame.h);
+                let (fresh, panel) = composition(sw, sh);
+                let resized = fresh != size;
                 if resized {
-                    frame = fresh;
+                    size = fresh;
                     drawn = None;
+                    scene_fade = None;
                 }
-                // A new scene crossfades from the picture on screen; a new
-                // mood fades the palette from the colours on screen.
-                let this_scene = (p.place, p.view, p.seed);
+                let this_scene = (p.place, p.view, p.seed, m);
                 if last_scene.is_some_and(|s| s != this_scene) && !resized && !rgba.is_empty() {
                     scene_fade = Some(Fade {
                         from: rgba.clone(),
@@ -269,28 +268,12 @@ pub fn PixelScene(
                     });
                 }
                 last_scene = Some(this_scene);
-                if last_mood.is_some_and(|l| l != m) {
-                    if let Some(pal) = palette {
-                        mood_fade = Some(Fade {
-                            from: pal,
-                            start: now,
-                        });
-                    }
-                }
-                last_mood = Some(m);
-                let fading = mood_fade.as_ref().and_then(|f| f.at(now)).is_some()
-                    || scene_fade.as_ref().and_then(|f| f.at(now)).is_some();
+                let fading = scene_fade.as_ref().and_then(|f| f.at(now)).is_some();
                 // Knobs in 50 steps and the hour in minutes, so a still
                 // scene is drawn again only when something shows a change.
-                let (cw, ch) = host.canvas_size(CANVAS);
-                let seen = uncovered(
-                    visible(frame.w, frame.h, (cw, ch), (sw, sh)),
-                    frame.w,
-                    (cw, ch),
-                    (sw, sh),
-                );
                 let key = (
-                    seen,
+                    (panel, sw as u32, sh as u32),
+                    p.music,
                     ticker.tick,
                     m,
                     this_scene,
@@ -302,21 +285,11 @@ pub fn PixelScene(
                     show_clock(),
                 );
                 if drawn != Some(key) || fading {
-                    let (left, top, right) = seen;
-                    let l = stage::draw(&p, ticker.tick, seen, &mut mem, &mut frame);
+                    let l = espresso::render(&p, m, ticker.tick, size, panel, &mut rgba);
                     layout.set(Some(l));
                     if let (true, Some(hour)) = (show_clock(), clock.1) {
-                        let x = right - crate::clock::WIDTH - 8;
-                        crate::clock::draw(&mut frame, hour, x.max(left), top + 6);
+                        overlay_clock(&mut rgba, l.w as usize, hour);
                     }
-                    let mut pal = stage::palette(stage::colours(m), &p);
-                    if let Some(k) = mood_fade.as_ref().and_then(|f| f.at(now)) {
-                        pal = stage::blend(&mood_fade.as_ref().unwrap().from, &pal, k);
-                    } else {
-                        mood_fade = None;
-                    }
-                    palette = Some(pal);
-                    frame.rgba(&pal, &mut rgba);
                     let mut out = std::borrow::Cow::Borrowed(&rgba);
                     match scene_fade.as_ref().and_then(|f| f.at(now).map(|k| (f, k))) {
                         Some((f, k)) if f.from.len() == rgba.len() => {
@@ -324,7 +297,7 @@ pub fn PixelScene(
                         }
                         _ => scene_fade = None,
                     }
-                    host.present(CANVAS, &out, frame.w as u32, frame.h as u32);
+                    host.present(CANVAS, &out, l.w as u32, l.h as u32);
                     if let Some(mut s) = shown {
                         s.set(Some(p));
                     }
@@ -423,82 +396,56 @@ pub fn StageDebug(mut pins: Signal<Overrides>, shown: ReadSignal<Option<Params>>
     }
 }
 
-/// The part of a `w` × `h` frame a canvas shown at `canvas` (CSS pixels)
-/// lets the screen see in a `screen`-sized box: centred across, resting on
-/// the bottom. Its left, top and right edges in frame pixels; the whole
-/// frame when the sizes aren't known yet.
-fn visible(w: usize, h: usize, canvas: (f64, f64), screen: (f64, f64)) -> (i32, i32, i32) {
-    let ((cw, ch), (sw, sh)) = (canvas, screen);
-    if cw <= 0.0 || ch <= 0.0 || sw <= 0.0 || sh <= 0.0 {
-        return (0, 0, w as i32);
-    }
-    let seen_w = (sw / cw * w as f64).min(w as f64);
-    let seen_h = (sh / ch * h as f64).min(h as f64);
-    let left = ((w as f64 - seen_w) / 2.0).ceil() as i32;
-    let top = (h as f64 - seen_h).ceil() as i32;
-    (left, top, left + seen_w.floor() as i32)
+/// Reserve room for the controls on wide screens. Keep at least 150
+/// composition pixels free for the props even on a small laptop.
+fn composition(sw: f64, sh: f64) -> ((usize, usize), usize) {
+    let aspect = if sh > 0. {
+        (sw / sh).clamp(0.45, 2.4)
+    } else {
+        16. / 9.
+    };
+    let fraction = if sw >= 760. && sw > sh { 480. / sw } else { 0. };
+    let w = (180. * aspect).max(180.).max(150. / (1. - fraction)).ceil() as usize;
+    let h = (w as f64 / aspect).round() as usize;
+    ((w, h), (fraction * w as f64).floor() as usize)
 }
 
-/// Where the panel's card ends on a wide screen (style.css: 32 px in,
-/// 440 px wide, from 760 px up), with a little air: CSS pixels from the
-/// left.
-const PANEL_EDGE: f64 = 32.0 + 440.0 + 8.0;
-const PANEL_CARD_FROM: f64 = 760.0;
-
-/// `seen` with its left edge moved right of the panel, where the panel is
-/// a card on the left of a wide screen: the props and the window go where
-/// nothing covers them. The canvas is centred on the screen.
-fn uncovered(
-    seen: (i32, i32, i32),
-    w: usize,
-    canvas: (f64, f64),
-    screen: (f64, f64),
-) -> (i32, i32, i32) {
-    let ((cw, _), (sw, sh)) = (canvas, screen);
-    if cw <= 0.0 || sw < PANEL_CARD_FROM || sh >= sw {
-        return seen;
+fn overlay_clock(out: &mut [u8], w: usize, hour: f32) {
+    let mut f = Frame::new(crate::clock::WIDTH as usize + 1, 6);
+    crate::clock::draw(&mut f, hour, 0, 0);
+    for (i, &ink) in f.px.iter().enumerate() {
+        if ink == 0 {
+            continue;
+        }
+        let value = if ink == stage::ink::STEAM { 240 } else { 26 };
+        let x = w - 2 * f.w - 16 + (i % f.w) * 2;
+        let y = 12 + i / f.w * 2;
+        for offset in [0, 1, w, w + 1] {
+            let start = (y * w + x + offset) * 4;
+            out[start..start + 3].fill(value);
+        }
     }
-    let canvas_left = (sw - cw) / 2.0;
-    let edge = ((PANEL_EDGE - canvas_left) * w as f64 / cw).ceil() as i32;
-    (seen.0.max(edge), seen.1, seen.2)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
     #[test]
-    fn the_panel_card_moves_the_seen_edge() {
-        // 960 × 640: a 270 × 180 frame at 4× (1080 × 720), 60 px cut off
-        // each side; the card ends at 480 px, frame column 135.
-        let seen = visible(270, 180, (1080.0, 720.0), (960.0, 640.0));
-        assert_eq!(seen.0, 15);
-        assert_eq!(
-            uncovered(seen, 270, (1080.0, 720.0), (960.0, 640.0)),
-            (135, seen.1, seen.2)
-        );
-        // Narrow or upright: the panel is at the bottom, nothing moves.
-        let seen = visible(180, 232, (540.0, 696.0), (412.0, 531.0));
-        assert_eq!(uncovered(seen, 180, (540.0, 696.0), (412.0, 531.0)), seen);
-        let seen = visible(240, 180, (720.0, 540.0), (700.0, 500.0));
-        assert_eq!(uncovered(seen, 240, (720.0, 540.0), (700.0, 500.0)), seen);
-    }
-
-    #[test]
-    fn the_visible_part_is_what_the_box_shows() {
-        // Unknown sizes: the whole frame.
-        assert_eq!(visible(180, 400, (0.0, 0.0), (400.0, 900.0)), (0, 0, 180));
-        // A 180 × 400 frame shown at 3× (540 × 1200) in a 400 × 900 box:
-        // 70 frame pixels cut off each side, 100 off the top.
-        assert_eq!(
-            visible(180, 400, (540.0, 1200.0), (400.0, 900.0)),
-            (24, 100, 157)
-        );
-        // A box bigger than the canvas sees all of it.
-        assert_eq!(
-            visible(180, 400, (180.0, 400.0), (300.0, 500.0)),
-            (0, 0, 180)
-        );
+    fn the_card_leaves_space_for_every_radio() {
+        for (sw, sh) in [
+            (760., 520.),
+            (960., 640.),
+            (1280., 720.),
+            (412., 531.),
+            (3840., 1080.),
+        ] {
+            let ((w, h), panel) = composition(sw, sh);
+            assert!(w - panel >= 150);
+            assert!(h >= 180);
+            if sw >= 760. {
+                assert!((panel + 1) as f64 * sw / w as f64 >= 480.);
+            }
+        }
     }
 
     #[test]
@@ -527,7 +474,14 @@ mod tests {
         for m in Mood::ALL {
             for seed in 0..4 {
                 let k = SceneKind::for_mood(m, seed);
-                assert_eq!(k.place(), Sound::for_mood(m, seed));
+                let sound =
+                    SceneKind::ambience(None, m).unwrap_or_else(|| Sound::for_mood(m, seed));
+                assert_eq!(k.place(), sound);
+                assert_eq!(k == SceneKind::Forest, m == Mood::Sleep);
+                assert_eq!(
+                    SceneKind::ambience(Some(SceneKind::Train), m),
+                    Some(Sound::Train)
+                );
             }
         }
         assert_eq!(SceneKind::Forest.sound(), "crickets");

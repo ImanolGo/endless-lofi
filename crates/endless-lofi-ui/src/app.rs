@@ -176,6 +176,13 @@ impl Ui {
             .unwrap_or(0.0)
     }
 
+    fn scene_command(&self) -> Command {
+        Command::SetPlace(SceneKind::ambience(
+            *self.scene.peek(),
+            self.link.peek().mood,
+        ))
+    }
+
     fn act(mut self, action: Action) {
         match action {
             Action::Toggle => {
@@ -206,6 +213,7 @@ impl Ui {
                 }
                 self.link.write().mood = mood;
                 self.send(Command::SetMood(mood));
+                self.send(self.scene_command());
                 self.save_link();
             }
             Action::NewSeed => {
@@ -245,11 +253,11 @@ impl Ui {
                         .and_then(|i| all.get(i + 1).copied()),
                 };
                 self.scene.set(next);
-                self.send(Command::SetPlace(next.map(|k| k.place())));
+                self.send(self.scene_command());
             }
             Action::PickScene(k) => {
                 self.scene.set(k);
-                self.send(Command::SetPlace(k.map(|k| k.place())));
+                self.send(self.scene_command());
             }
             Action::Clock => {
                 let on = !*self.show_clock.peek();
@@ -302,6 +310,7 @@ impl Ui {
                 self.one_mood.set(true);
                 if self.running() {
                     self.send(Command::SetMood(tape.mood));
+                    self.send(self.scene_command());
                     if let Some(seed) = tape.seed {
                         self.send(match tape.track {
                             Some(track) => Command::SetTrack { seed, track },
@@ -371,7 +380,7 @@ impl Ui {
                         }
                     }
                     a.send(Command::SetVolume(volume_gain(*self.volume.peek())));
-                    a.send(Command::SetPlace((*self.scene.peek()).map(|k| k.place())));
+                    a.send(self.scene_command());
                     if self.sleep.peek().is_some() {
                         a.send(sleep_command(*self.sleep.peek()));
                     }

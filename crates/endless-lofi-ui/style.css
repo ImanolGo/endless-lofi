@@ -72,8 +72,7 @@ body {
 }
 .backdrop { position: absolute; inset: 0; }
 .backdrop svg { display: block; width: 100%; height: 100%; }
-/* The pixel scene (PLAN2 U1): its size is set from Rust, a whole number of
-   device pixels per scene pixel, covering the backdrop; centred, cropped. */
+/* The pixel scene (PLAN2 U1): its size is set from Rust, fitting the entire backdrop. */
 .backdrop { overflow: hidden; }
 .backdrop canvas.pixels {
   position: absolute; left: 50%; bottom: 0; transform: translateX(-50%);
@@ -104,7 +103,7 @@ body {
   background: linear-gradient(to top, var(--panel) 62%, transparent);
   transition: background 1.5s, opacity 1.2s;
 }
-@media (min-width: 760px) {
+@media (min-width: 760px) and (orientation: landscape) {
   .panel {
     left: 32px;
     right: auto;
@@ -347,3 +346,23 @@ input[type="range"].auto { opacity: 0.55; }
 .stage-debug .dbg-row > span:first-child { width: 56px; color: #aab; }
 .stage-debug .dbg-row input[type=range], .stage-debug select { flex: 1; min-width: 0; }
 .stage-debug .v { width: 30px; text-align: right; font-variant-numeric: tabular-nums; color: #99a; }
+
+/* Keep the controls reachable when Sound or the tape shelf is open. */
+.panel { max-height: calc(100% - 48px); overflow-y: auto; }
+.panel > * { flex-shrink: 0; }
+.panel:has(details[open]) { scrollbar-width: thin; }
+@media (orientation: portrait), (max-width: 759px) {
+  .app:has(.pixel) { --picture: clamp(36%, 100% - 360px, 58%); }
+  .backdrop.pixel { height: calc(var(--picture) - env(safe-area-inset-top)); }
+  .pixel ~ .panel {
+    top: var(--picture); padding: 14px max(14px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+    gap: 9px; max-height: none; background: var(--panel);
+  }
+  .pixel ~ .panel .play { width: 58px; height: 58px; }
+  .pixel ~ .panel .moods { gap: 5px; }
+  .pixel ~ .panel .moods .chip { font-size: 13px; padding: 6px 9px; }
+  .pixel ~ .panel .row { gap: 4px; }
+  .pixel ~ .panel .label { width: 38px; }
+  .pixel ~ .panel .chip.small { padding: 4px 7px; }
+  .pixel ~ .panel .text { padding-inline: 3px; }
+}
