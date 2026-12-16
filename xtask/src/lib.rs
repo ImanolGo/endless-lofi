@@ -8,6 +8,7 @@ pub mod determinism;
 pub mod groove;
 pub mod instruments;
 pub mod kits;
+pub mod listening;
 pub mod sf2;
 pub mod soak;
 pub mod textures;

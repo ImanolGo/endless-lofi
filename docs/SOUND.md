@@ -8,7 +8,7 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 | Instrument | Now | v2 synth target | Sample option | Sample source → license |
 |---|---|---|---|---|
-| Electric piano | Sampled Wurlitzer EP200 or upright piano on 60–80% of tracks (`MoodParams::sampled_keys`); otherwise 3 FM operator pairs (body, tine, detuned), velocity → brightness, key scaling, tremolo, bark | — | **Done (S5 step 1)** | Greg Sullivan E-Pianos → CC BY 3.0 (in use) · own recording → CC0 · jRhodes3c → CC BY-NC(-SA), never in the default build |
+| Electric piano | Sampled Wurlitzer EP200 or upright piano on 60–80% of tracks (`MoodParams::sampled_keys`); otherwise 3 FM operator pairs (body, tine, detuned), velocity → brightness, key scaling, tremolo, bark | — | **Done (S5 step 1)** | Greg Sullivan E-Pianos → CC BY 3.0 (in use) · own recording → CC0 · [jRhodes3d](ASSETS.md) → local comparison only |
 | Vibraphone, bells | FM presets: vibes (partials 1 : 4, motor tremolo), bells (inharmonic 3.5 ratio); sampled VCSL vibraphone (soft mallets) stands in for the vibes on the keys' share of tracks | — | **Vibes done (S5 step 4)** | VCSL → CC0 |
 | Organ, flute | Organ: 3 drawbar sines + percussion + slow tremolo. Flute: sine harmonics + breath noise + delayed vibrato; a sampled tenor sax stands in for it on about one track in twelve (the rare lead, PLAN2 I3), an octave down | — | Optional | VCSL tenor sax → CC0 |
 | Acoustic piano | Sampled Knight upright, as a second stand-in for the e-piano | — (hard to synthesize well) | **Done (S5 step 2)** | VCSL Knight upright → CC0 (in use) · Salamander (trimmed) → CC BY 3.0 · FreePats small piano → CC0 |
@@ -134,11 +134,11 @@ For melodic instruments (S5) it reads the source's SFZ mapping (a subset), keeps
 
 Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 8 MB initial web download.**
 
-## Recording a CC0 Rhodes (closes the biggest gap)
+## Optional recording session for a CC0 Rhodes
 
 - 2 velocity layers (soft and medium-hard), every minor third from E1 to C6 (about 24 zones).
 - 4–5 s per note with natural release. Record DI plus a mic if possible.
-- About an afternoon of work. The result is released as CC0 by the project, and the NC jRhodes3 becomes optional.
+- Capture dampers, soft repetitions and several short comping phrases in the same room. Compare them with [the jRhodes3d audition](PRODUCTION4.md) before packing a bank.
 
 ## Oversampling (Q1): measured, not used
 
@@ -243,6 +243,8 @@ Each section change brings layers in or out, and the loop doesn't line up across
 Then the loop repeats bar for bar within a section (K3's third step). What varied from pass to pass was drawn from a random stream that moves on; now it is drawn from the bar's place in the loop (`Engine::pass_rng`), or decided once in the section's first pass and played again: the bass's fills, ghosts, riff variations and walks; the keys' and pad's voicings (voiced afresh each pass, they drifted into other inversions); the guitar's strokes (down on the 8ths of the beat, up between); the lead's grace notes and scoops; the hook's variant (one per section); the borrowed colour and the reharmonised chord; the B section's slices; the breakdown's thinning and its pedal bass, which now hold all through. The ostinato restarts each pass and its build (octave, held bass) steps at section boundaries. Velocity still varies per pass, and a section's first beat and last bar (fills, walk-ups, the closing line) may differ. Test: `the_loop_repeats_within_a_section`. Per-track loop corr (600 s, seeds 1–4): focus 0.573 → 0.574, work 0.588 → 0.655, energize 0.534 → 0.594, relax 0.490 → 0.491, sleep 0.302 → 0.308.
 
 ## How we judge sound
+
+For PLAN4 diagnosis, [the listening fixture guide](LISTENING4.md) documents bar-aligned stereo exports and blind pairs. The offline taps capture dry buses, effect inputs and returns, ambience and the unaltered full mix from one performance.
 
 - **Reference set:** each contributor keeps 5–10 commercial lo-fi tracks as *private* listening references. Never commit them, never train on them.
 - **Per-instrument blind A/B:** synth v1 vs synth v2 vs sample, rendered with the same seed. The winner becomes the default and the others stay as alternate kits.

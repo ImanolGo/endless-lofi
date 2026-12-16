@@ -31,7 +31,7 @@ Verify each license on the actual download page before adding anything.
   - Versilian Studios and Karoryfer *Virtuosity Drums*: CC0 jazz kit with a "lofi" mic, snares-off articulations and a percussion set (in use: the kit and its shaker).
   - Karoryfer *Growlybass*, *Meatbass* (upright), *Swagbass* (electric, flatwound; in use): CC0.
   - Karoryfer *Emilyguitar*: CC0 electric guitar.
-  - *jRhodes3c / 3d* (1977 Rhodes): CC BY-NC(-SA). The best free Rhodes, but NC.
+  - Jeffrey Learman's 1977 Rhodes Mark I Stage 73. Both [3c](https://raw.githubusercontent.com/sfzinstruments/jlearman.jRhodes3c/master/LICENSE) and [3d](https://github.com/sfzinstruments/jlearman.jRhodes3d/blob/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/LICENSE) state CC BY 4.0 for sample redistribution as checked 16 December 2026. The round-4 local audition used [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d/tree/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0) only, mono E2–A5, truncated to 5 s and decoded at 44.1 kHz. The pinned LICENSE explicitly addresses applications. The SFZ header still mentions share-alike. Resolve that discrepancy with the author before packaging. No samples added to the app.
   - Salamander Grand Piano: CC BY 3.0. Large, so trim it heavily.
 - **FreePats** (https://freepats.zenvoid.org): CC0 pads, synth percussion, small pianos and a Spanish classical (nylon) guitar. Sound banks come as 7z archives.
 
@@ -41,7 +41,7 @@ Verify each license on the actual download page before adding anything.
   - Keep the Freesound URL and author name for `CREDITS.md`.
 
 ### Gaps
-- No good CC0 Rhodes exists. Options: FM synthesis (current approach), jRhodes3 as an NC option, or record one (2 velocity layers, every minor third, about an afternoon). The CC BY Wurlitzer now covers the e-piano role.
+- Compare jRhodes3d with the current Wurlitzer and FM voices and a purpose-recorded release layer. See [the round-4 audition](PRODUCTION4.md).
 
 ## Size budget
 

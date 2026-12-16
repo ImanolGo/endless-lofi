@@ -1,5 +1,7 @@
 # Data and machine learning (optional)
 
+> December 16, 2026. [PLAN4](PLAN4.md) supersedes the earlier priorities and reopens composition and model evaluation. The original decisions below are historical.
+
 The rule-based composer is the product. This document follows [PLAN.md](PLAN.md) section 3, which replaced the earlier plan of a chord-and-melody transformer trained on Hooktheory and run with `tract` (decision 6 in PLAN.md).
 
 ## Why no neural model for now
