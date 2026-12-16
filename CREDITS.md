@@ -44,6 +44,10 @@ The five default drum kits are recordings released under CC0: Big Rusty, Swirly,
 
 When adding assets, add them to the manifest and regenerate this table.
 
+## Local listening experiments
+
+The round-4 Rhodes comparisons use samples from [jRhodes3d](https://github.com/sfzinstruments/jlearman.jRhodes3d) by Jeffrey Learman, 1977 Rhodes Mark I Stage 73. [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) per the [source license](https://github.com/sfzinstruments/jlearman.jRhodes3d/blob/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/LICENSE). Mono recordings were shortened, mapped and mixed for listening. These samples are outside the distributed banks.
+
 ## Models
 
 None. Data the engine learns from (such as the drummers' templates above) comes in as tables, under the same rule as every asset: CC0, public domain or CC BY, nothing non-commercial or share-alike (PLAN decision 4).

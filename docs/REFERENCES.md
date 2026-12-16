@@ -140,3 +140,32 @@ GPU prices change often. These are the comparisons used (Q3–Q4 2026):
 
 - https://www.runpod.io/gpu-cloud/pricing
 - https://www.hostinger.com/my/tutorials/cloud-gpu-pricing/
+
+## Round 4 production research (16 December 2026)
+
+- [ACE-Step 1.5](https://github.com/ACE-Music/ACE-Step-1.5)
+- [Stable Audio Open Small](https://huggingface.co/stabilityai/stable-audio-open-small)
+- [Magenta RealTime 2](https://magenta.withgoogle.com/magenta-realtime-2)
+- [music-composition](https://www.skills.sh/sjy051/music-composition/music-composition)
+- [a production skill](https://www.skills.sh/calesthio/generative-media-skills/audioshake-stem-separation)
+
+### Instrument and production review
+
+- [Larry Heard on making house](https://www.redbullmusicacademy.com/lectures/larry-heard-fingers-inc-lecture/)
+- [Rhythmic placement in Dilla's production](https://mc2.dlib.nyu.edu/imr/content/lagging-erykah-badu-and-j-dillas-temporal-strategies%C2%A0)
+- [Angine de Poitrine on looping](https://www.guitarworld.com/artists/guitarists/angine-de-poitrine-2026-interview)
+- [King Gizzard on modified instruments](https://newnoisemagazine.com/interviews/interview-king-gizzard-flying-banana/)
+- [José Padilla on pacing](https://areweonair.com/awoa-interviews/jose-padilla)
+- [Eno's description of loops](https://www.worldradiohistory.com/Archive-All-Music/Musician/1980/1985/Musician-1985-09.pdf#page=68)
+- [Frost's recordings](https://ethermachines.com/)
+- [SFZ sequencing](https://sfzformat.com/opcodes/seq_position/)
+- [Karoryfer's free libraries](https://shop.karoryfer.com/pages/free-samples)
+- [Plaits' MIT Rust port](https://github.com/sourcebox/mi-plaits-dsp-rs)
+- [Surge XT](https://surge-synthesizer.github.io/)
+- [Vital](https://vital.audio/)
+- [FunDSP](https://github.com/SamiPerttu/fundsp)
+- [MIT notice](https://opensource.org/license/mit)
+- [Mutable Instruments repository](https://github.com/pichenettes/eurorack)
+- [Surge's GPL-3.0 source](https://github.com/surge-synthesizer/surge/blob/main/LICENSE)
+- [EU software directive, articles 5 and 6](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32009L0024)
+- [Jeffrey Learman, jRhodes3d sample terms at the audition revision](https://github.com/sfzinstruments/jlearman.jRhodes3d/blob/4508215a0ec6613a2af19d6f4dc7b329e0e7bba0/LICENSE)

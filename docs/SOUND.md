@@ -8,7 +8,7 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 
 | Instrument | Now | v2 synth target | Sample option | Sample source → license |
 |---|---|---|---|---|
-| Electric piano | Sampled Wurlitzer EP200 or upright piano on 60–80% of tracks (`MoodParams::sampled_keys`); otherwise 3 FM operator pairs (body, tine, detuned), velocity → brightness, key scaling, tremolo, bark | — | **Done (S5 step 1)** | Greg Sullivan E-Pianos → CC BY 3.0 (in use) · own recording → CC0 · jRhodes3c → CC BY-NC(-SA), never in the default build |
+| Electric piano | Sampled Wurlitzer EP200 or upright piano on 60–80% of tracks (`MoodParams::sampled_keys`); otherwise 3 FM operator pairs (body, tine, detuned), velocity → brightness, key scaling, tremolo, bark | — | **Done (S5 step 1)** | Greg Sullivan E-Pianos → CC BY 3.0 (in use) · own recording → CC0 · [jRhodes3d](ASSETS.md) → local comparison only |
 | Vibraphone, bells | FM presets: vibes (partials 1 : 4, motor tremolo), bells (inharmonic 3.5 ratio); sampled VCSL vibraphone (soft mallets) stands in for the vibes on the keys' share of tracks | — | **Vibes done (S5 step 4)** | VCSL → CC0 |
 | Organ, flute | Organ: 3 drawbar sines + percussion + slow tremolo. Flute: sine harmonics + breath noise + delayed vibrato; a sampled tenor sax stands in for it on about one track in twelve (the rare lead, PLAN2 I3), an octave down | — | Optional | VCSL tenor sax → CC0 |
 | Acoustic piano | Sampled Knight upright, as a second stand-in for the e-piano | — (hard to synthesize well) | **Done (S5 step 2)** | VCSL Knight upright → CC0 (in use) · Salamander (trimmed) → CC BY 3.0 · FreePats small piano → CC0 |
@@ -134,11 +134,11 @@ For melodic instruments (S5) it reads the source's SFZ mapping (a subset), keeps
 
 Size targets are in [ASSETS.md](ASSETS.md#size-budget): **≤ 40 MB native, ≤ 8 MB initial web download.**
 
-## Recording a CC0 Rhodes (closes the biggest gap)
+## Optional recording session for a CC0 Rhodes
 
 - 2 velocity layers (soft and medium-hard), every minor third from E1 to C6 (about 24 zones).
 - 4–5 s per note with natural release. Record DI plus a mic if possible.
-- About an afternoon of work. The result is released as CC0 by the project, and the NC jRhodes3 becomes optional.
+- Capture dampers, soft repetitions and several short comping phrases in the same room. Compare them with [the jRhodes3d audition](PRODUCTION4.md) before packing a bank.
 
 ## Oversampling (Q1): measured, not used
 

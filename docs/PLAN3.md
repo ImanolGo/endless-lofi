@@ -1,5 +1,7 @@
 # Plan, round 3: from captivating to released
 
+> December 16, 2026. [PLAN4](PLAN4.md) supersedes the earlier priorities and reopens composition and model evaluation. The original decisions below are historical.
+
 Written 2026-12-13, to start once every step of [PLAN2.md](PLAN2.md) section 6 is done or deliberately dropped. **Started 2026-12-14:** PLAN2 is closed, and its one open step, V2, is carried over here (section 5, V). It is addressed to an agent (or person) who will implement it one PR at a time. Read `AGENTS.md` first: its hard rules and its workflow apply to every step here. Where this plan and PLAN2 disagree, this one wins for anything after PLAN2. PLAN.md and PLAN2.md stay as the record of rounds 1 and 2.
 
 The evidence behind this round is an outside review of the project (December 2026): a survey of similar projects and products, the research on samples against synthesis, and a reading of another open-source Rust audio project, Suhina. Section 8 lists the sources. Claims are tagged as in RESEARCH2: [S] sourced, [I] inferred (a starting point to check), [M] to be measured in the step that needs it.

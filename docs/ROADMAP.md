@@ -1,29 +1,45 @@
 # Roadmap
 
-**This is the status page.** Every piece of work is a checkbox here. The current plan is [PLAN3.md](PLAN3.md) (round 3; its section 6 orders the steps). [PLAN2.md](PLAN2.md) and [PLAN.md](PLAN.md) are the record of rounds 2 and 1. What each round-3 step built and measured, and the owner's decisions, are in [LOG3.md](LOG3.md); the sound work's details in [SOUND.md](SOUND.md), and sources in [REFERENCES.md](REFERENCES.md).
+## Round 4 — production and composition · 16 December 2026
 
-## Where we are (15 December 2026)
+For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLAN4](PLAN4.md) sets the order. The player runs on web, desktop and Android. Release 1.0 remains open. [LOG3](LOG3.md) records the engineering baseline.
+
+- [x] [Instrument review](PRODUCTION4.md) — local seed-1 solos, sample tuning screen, matched comparisons and two synth studies. These are exploratory results.
+
+**Next up is A0.** Capture the owner's problem passages and aligned stems before choosing instruments or changing pitch.
+
+- [ ] A0 — reproducible listening fixtures, hidden keys and aligned exports
+- [ ] A1 — verify sample tuning and zone boundaries
+- [ ] A2 — inspect sounding notes across chord changes and loop joins
+- [ ] A3 — isolate modulation and repair confirmed causes individually
+- [ ] B1 — audition a two-bar Work rhythm section
+- [ ] B2 — compare scores and production on an eight-bar performance
+- [ ] B3 — compare played, printed and recorded phrases (E2, Q7 slices)
+- [ ] B4 — select the chain in context and document S0
+- [ ] B5 — pin assets and test deterministic preparation (S1)
+- [ ] C1 — generalize Work to unseen seeds
+- [ ] C2 — calm deep house for Focus
+- [ ] C3 — beatless Sleep and gradual wind-down (F2)
+- [ ] C4 — Balearic Relax
+- [ ] C5 — modal Energize and controlled microtonal comparison
+- [ ] Compare three arrangements per station in blind pairs and measure perceived variety. Trial a new oscillator only against an identified gap.
+- [ ] C6 — longer forms, transitions, replay compatibility and V2
+- [ ] D — run short comparisons throughout, then E1 and E3 before release
+- [ ] In parallel — D1 credits and D4 privacy
+- [ ] Release — D3 device and distribution checks, then X1 review
+
+Model experiments are optional after B. See PLAN4's final section for deferred and retired items. Follow AGENTS.md sound review and PR rules. Update this list with evidence at each merge.
+
+## Round 3 record ([PLAN3.md](PLAN3.md))
+
+The remaining round-3 checkboxes below record the handoff. Their original order and dependencies are superseded by PLAN4. Unchecked items include retired proposals.
 
 - [x] Espresso scenes and radio icons for web, desktop and Android (16 December 2026).
-
-Rounds 1 and 2 are done. The engine composes, plays and mixes all five moods; the parametric scenes run on the web, the desktop window and Android, and the terminal player stays for scripts. Round 3's goal is a 1.0 that people other than the owner install, leave on for hours and share ([PLAN3.md](PLAN3.md)).
 
 **Done in round 3** (details in [LOG3.md](LOG3.md)):
 - **Readiness (R0–R4):** the benchmark (`cargo xtask bench`, `--web`), long runs (`cargo xtask soak`), determinism across x86-64, ARM64 and WASM (`cargo xtask determinism`), budgets (`cargo xtask budgets --check`: every budget met), golden renders of every effect.
 - **Keep the loop (K1–K3):** loop-likeness measured per track, what costs it measured, and the loop now repeats bar for bar within a section. Every mood meets its per-track target (focus and work ≥ 0.56, energize ≥ 0.50, relax ≥ 0.40, sleep ≥ 0.27).
 - **DSP quality (Q1–Q6):** oversampling measured and left at 1×, a state-variable filter for the cutoffs that move, cubic reads from the delays that move, modulation from the sample position, integer phase with one polynomial sine, and the echo's wobble, repitch and hold, the drum crush's restore and the glue checked against the literature.
-
-**Next** (PLAN3 section 6, the order table's Status column):
-- **Waiting for people, not code:** E2, the instrument tournament (row 5), is a blind listening test by the owner and three panel members. S0 (row 6), S1 (7) and S2 (8) depend on its result. E1, the listening panel (row 4), waits until the composition and sound work is finished (the owner's decision, 15 December 2026). An agent can prepare E2's excerpts (30 s per role, the full chain, levels matched, in random order with a hidden key) but not choose the winners.
-- **Open without them:** S3 vinyl stylus distortion (row 9), S4 brushes (10), V2 the session shape (10a; then F2, sleep that winds down, row 12), Q7 grains and slices (15, optional, only if they win their A/B), and the distribution steps D1 credits and D4 privacy (rows a and b). The owner says which comes first.
-
-**How work goes** (AGENTS.md, Workflow): one PR per step. A sound PR renders before and after into `listening/<topic>/`, puts `cargo xtask audit 600 1` before and after in its body, and waits for the owner to listen before merging; sound PRs are never stacked. Any other PR proves the sound is bit-identical. CI is off until alpha: run fmt, clippy (the workspace and the wasm target) and the tests locally. Once a step is merged, tick it here, add its note to LOG3.md and update the order table in PLAN3.md.
-
-**Open from earlier rounds, now part of round 3:** the listening pass and the Phase 0 exit criterion (→ E1, X1), web on phones (→ D3), Android headset buttons and unplugging (→ D3), Windows media keys (→ D3), the blind panel (→ E1), the focus boost (→ F1), session drift (→ V2).
-
-## Round 3: released ([PLAN3.md](PLAN3.md))
-
-Steps that don't change the sound can run while a sound PR waits. The order is in PLAN3.md section 6.
 
 **Readiness tools (no sound change):**
 - [x] R0 performance benchmark: `cargo xtask bench`, a `?bench` page on the web, an Android debug screen; fix the worst offenders bit-identically (the desktop bench and a per-stage profile in #107; denormals flushed and coefficients cached, bit-identical, in #108; `fract` and `floor` without library calls in #109; ring-buffer indices without division in #110; voice envelopes in #111; `cargo xtask bench --web` in #112; the worklet warmed up before the music in #113; samples kept as 16-bit in #114; garbage-collection pauses told apart in #115; other voices' envelopes tried and dropped; Android measured over adb in #116 and on battery: 3.7% an hour, no underruns. The Node bench stands in for a `?bench` page and adb for an Android screen)

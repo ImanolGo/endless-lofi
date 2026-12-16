@@ -10,15 +10,16 @@ endless-lofi generates never-ending lo-fi music on the device, in pure Rust. It 
 
 | Question | Where |
 |---|---|
+| How do I resume round 4? | `docs/AGENT_PROMPT.md` describes how to verify progress and continue from the current handoff |
 | What is done, and what is next? | `docs/ROADMAP.md`: the status page. Its top lines say what is being worked on now and next |
 | What did each round-3 step find? | `docs/LOG3.md`: the note of every finished round-3 step (what was built, measured and decided), newest first |
-| Why, and in what order? | `docs/PLAN3.md`: the current plan (round 3: readiness tools, a listening panel, DSP quality, a sound policy, the session shape, distribution and a 1.0 release), with its targets and the order-of-work table. `docs/PLAN2.md` is round 2 (tone, width, performance, composition, instruments, scenes) and `docs/PLAN.md` round 1; both are closed, kept as records, and PLAN2's section 4 mix bands still hold |
+| Why, and in what order? | `docs/PLAN4.md`: current production and composition plan. `docs/PLAN3.md`: previous plan (round 3: readiness tools, a listening panel, DSP quality, a sound policy, the session shape, distribution and a 1.0 release), with its targets and the order-of-work table. `docs/PLAN2.md` is round 2 (tone, width, performance, composition, instruments, scenes) and `docs/PLAN.md` round 1; both are closed, kept as records, and PLAN2's section 4 mix bands still hold |
 | What is the evidence? | `docs/RESEARCH2.md`: the engine measured against 40 reference tracks, and the research behind round 2. `docs/RESEARCH.md`: the round-1 baseline. `docs/REFERENCE_TRACKS.md`: the reference tracks per mood |
 | How does it work? | `docs/ARCHITECTURE.md` (pipeline, time structure, API), `docs/MOODS.md` (per-mood parameters), `docs/SOUND.md` (instruments, sampler, mix) |
 | Assets, licences, data | `docs/ASSETS.md`, `CREDITS.md`, `docs/ML.md` |
 | Sources | `docs/REFERENCES.md`. Add to it when you rely on a new paper, dataset or asset source |
 
-Where an older document disagrees with the plans, the plans win (`docs/PLAN3.md` over `docs/PLAN2.md`, and `docs/PLAN2.md` over `docs/PLAN.md`): fix the older document in the same PR.
+Where an older document disagrees with the plans, the plans win (`docs/PLAN4.md` over `docs/PLAN3.md`, `docs/PLAN3.md` over `docs/PLAN2.md`, and `docs/PLAN2.md` over `docs/PLAN.md`): fix the older document in the same PR.
 
 ## Commands
 
@@ -61,12 +62,22 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 
 ## Workflow
 
+### Codex roles
+
+- The main implementation session uses GPT-6.2 Sol (`gpt-6.2-sol`) by default. Sol owns edits, renders, tests and PR preparation. Respect explicit user overrides.
+- For substantial read-only discovery, delegate file searches, call tracing or history checks to `repo_scout` (`gpt-6-luna`). Read small files directly. If Luna is unavailable, Sol can do the lookup.
+- For **every sound PR**, delegate the final listening review to a fresh `audio_auditor` (`gpt-6.3-astra`, high reasoning). Give it independent context. Use the named roles in `.codex/agents/` where available. If the client only supports explicit model selection, request the exact model in a fresh context and supply the matching role instructions. Never substitute another model for Astra without asking the owner.
+
+### Pull requests
+
 - One PR per step, on its own branch, with a Conventional Commit title. Merge with `gh pr merge N --squash --delete-branch`.
-- In the same PR, update what the change makes true: the checkbox in `docs/ROADMAP.md`, the status column of the order-of-work table in `docs/PLAN3.md`, and the docs that describe the changed code (the code map below, ARCHITECTURE, MOODS, SOUND, REFERENCES, CREDITS).
+- In the same PR, update what the change makes true: the checkbox in `docs/ROADMAP.md`, the relevant step in `docs/PLAN4.md`, and the docs that describe the changed code (the code map below, ARCHITECTURE, MOODS, SOUND, REFERENCES, CREDITS).
 - **Sound PRs** (composition, synthesis, mix, samples) follow rule 6 and wait for the owner:
   1. Render before and after with `render_wav`, seed 1, 180 s per mood, into `listening/<topic>/<mood>-seed1-{before,after}.wav` with the printed notes in a `.txt` next to each. `listening/` is gitignored; never commit it.
   2. Put `cargo xtask audit` before and after in the PR body (600 s, seed 1; average a few seeds when one seed is noisy), and say what to listen for.
-  3. Open the PR, wait for CI, and **stop until the owner has listened and says to merge**. Don't stack sound PRs.
+  3. Before marking the PR ready, give Astra randomized, level-matched A/B final mixes for each mood, neutral IDs, listening windows and the station brief. Keep the key, expected change and audit numbers out of its initial context. Keep all audio and the key under gitignored `listening/<topic>/`. After its first listening report, give the same reviewer the key, base and candidate revisions, change summary and both audits. Ask for the final verdict. This is separate from the human panel.
+  4. Record the model, revisions, seed, coverage, timestamps, preference, concerns and PASS / REVISE / INCOMPLETE in the PR and handoff. If Astra or audio playback is unavailable, report INCOMPLETE and surface the blocker. Address REVISE findings or bring them to the owner. Repeat the review on any subsequent change that affects audio. Only reuse a review across unrelated edits after verifying identical renders and recording that evidence.
+  5. Open or update the PR, wait for CI, and **stop until the owner has listened and says to merge**. Don't stack sound PRs. Astra cannot grant owner approval.
 - **Other PRs** must leave the sound alone: show that `render_wav` output for a few moods is byte-identical before and after. The effects' golden renders (`crates/endless-lofi-core/tests/golden_fx.rs`, hashes in `tests/golden/fx.txt`) must stay as they are. A sound PR that changes an effect rewrites them with `GOLDEN=bless cargo test -p endless-lofi-core --test golden_fx` and commits the file, whose RMS and peak columns show what moved. Likewise the composed notes (`tests/determinism.rs`, `tests/golden/notes.txt`): a change to composition rewrites them with `GOLDEN=bless cargo test -p endless-lofi-core --test determinism`, and `cargo xtask determinism` checks them in WebAssembly and, with a phone on adb, on ARM64.
 - **Web PRs:** run `cargo xtask web serve` and try the change in a browser (play, pause, a mood, skip, the drawer), and check the console for errors. Phone browsers (Android Chrome, iOS Safari) behave differently; say in the PR which ones were tried.
 - If a change moves loudness, recalibrate `MoodParams::level_db` over seeds 1–6 (`cargo xtask loudness 300 <seed>`) so the loudness test stays green.
