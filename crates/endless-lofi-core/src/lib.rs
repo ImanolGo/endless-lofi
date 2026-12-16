@@ -25,6 +25,8 @@ pub mod harmony;
 pub mod melody;
 mod memo;
 pub mod mood;
+#[cfg(feature = "listening")]
+pub mod movement;
 #[cfg(feature = "profile")]
 pub mod profile;
 pub mod rng;
