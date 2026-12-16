@@ -16,6 +16,8 @@ Each fixture starts on the listed bar and contains nine bars. This provides eigh
 
 For Work's other reported passage, capture seed 1 from bar 17 (0:48–0:58 within that clip) under `work-1-late`. For A1, start with the actual instruments in the fixtures and keep the sample screening results from PRODUCTION4 separate from pitch heard in the full mix.
 
+At `37e5de0`, 21 fixtures passed the tap-to-render bit comparison over 41,457,173 stereo frames, counting the lead-in to each window. Twelve fixtures contain an uninterrupted loop wrap, and the other nine contain a section reset. The six seed-1 fixture mixes match the corresponding excerpts of the original baseline after 16-bit conversion. The full 90-second `render_wav` files also match byte for byte before and after for all five stations. A 48 kHz fixture on track 2 verified a volume change, pause and resume. Playback was unavailable during this capture pass. The impressions above come from the owner report and the earlier review.
+
 ## Export and verify
 
 ```fish
@@ -31,7 +33,7 @@ Run from a Git checkout with `git` and `sha256sum` available. The output argumen
 - `--commands FILE` takes a JSON array in render-frame order. Each object has `frame`, `op` and optional `a`, `b`, `x` and `y`, defaulting to zero. See [the command encoding](../crates/endless-lofi-core/src/control.rs). For example, `[{"frame":0,"op":7,"x":0.8}]` sets output volume before the first frame. The manifest preserves the commands used, including commands applied before the first exported bar.
 - The exporter runs a reference engine with the same bank and commands from frame zero and compares both output channels bit for bit through the closing bar boundary. It also checks the note hash. Keep the 32-bit stereo WAVs at unity gain for this check.
 
-All WAVs share a frame origin, sample rate and length. The dry stems are the stereo voice buses after voice generation and panning, before bus filtering, saturation, ducking or tape effects. They retain voice-level pitch and envelopes. Solo or mute these files after capture to keep the performance and sidechain triggers fixed. The sends capture the actual effect inputs, with mono sends copied to both channels. The returns carry the pad tail, echo, plate and snare room at their insertion levels. On sampled drum kits, the snare room's return is muted by the engine. The bed includes noise and ambience before the glue compressor. Compare dry, returns and full mix on the same timeline. The mix includes delay from the signal path and shared nonlinear processing, so summing the taps does not reconstruct it.
+All WAVs share a frame origin, sample rate and length. The dry stems are the stereo voice buses after voice generation and panning, before bus filtering, saturation, ducking or tape effects. They retain voice-level pitch and envelopes. Solo or mute these files after capture to keep the performance and sidechain triggers fixed. The sends capture the actual effect inputs, with mono sends copied to both channels. The returns carry the pad tail, echo, plate and snare room at their insertion levels. On sampled drum kits, the snare room's return is muted by the engine. The bed includes noise and ambience before the glue compressor. Compare dry, returns and full mix on the same timeline. The mix includes signal-path delay and shared nonlinear processing. Use `mix.wav` for the final playback signal.
 
 ## Blind listening
 
@@ -39,7 +41,7 @@ Use fixture mixes (or other sample-aligned stereo WAVs) with the same frame wind
 
 ```fish
 python3 tools/listening/blind_pair.py listening/plan4/a0/work-1/mix.wav \
-    listening/plan4/a0/work-1/mix.wav listening/plan4/a0/work-identical \
+    listening/plan4/a0/work-1/mix.wav listening/plan4/a0/pair-01 \
     --start 88200 --frames 529200
 ```
 

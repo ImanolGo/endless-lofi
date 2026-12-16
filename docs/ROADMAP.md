@@ -6,9 +6,9 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 
 - [x] [Instrument review](PRODUCTION4.md) — local seed-1 solos, sample tuning screen, matched comparisons and two synth studies. These are exploratory results.
 
-**A0 is in progress on `feat/plan4-listening-fixtures`.** The [fixture guide](LISTENING4.md) records the station-level owner report and the windows for the baseline and fresh seeds. Verify the stereo exports against the unchanged renderer before starting A1.
+**A0 verified in [#157](https://github.com/ImanolGo/endless-lofi/pull/157).** The [fixture guide](LISTENING4.md) links the owner report to 21 reproducible windows, with Sleep as the relative control. All tap mixes passed the bit comparison and all five 90-second baseline renders were byte-identical. **Next is A1.** Measure decoded and played pitch at the used sample zones, with modulation off and a mistagged sine control.
 
-- [ ] A0 — reproducible listening fixtures, hidden keys and aligned exports
+- [x] A0 — reproducible listening fixtures, hidden keys and aligned exports
 - [ ] A1 — verify sample tuning and zone boundaries
 - [ ] A2 — inspect sounding notes across chord changes and loop joins
 - [ ] A3 — isolate modulation and repair confirmed causes individually
