@@ -10,6 +10,8 @@ pub mod instruments;
 pub mod kits;
 pub mod listening;
 pub mod pitch;
+mod score;
+pub mod score_join;
 pub mod sf2;
 pub mod soak;
 pub mod textures;

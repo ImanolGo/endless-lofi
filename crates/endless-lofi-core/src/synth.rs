@@ -1398,6 +1398,8 @@ fn one_pole(cutoff: f32, sr: f32) -> f32 {
 
 #[derive(Clone)]
 pub struct Voice {
+    #[cfg(feature = "listening")]
+    pub(crate) score: Option<crate::score_trace::ScoreVoice>,
     pub kind: Kind,
     pub bus: Bus,
     /// Samples since note-on. Negative = still waiting (swing/humanize delay).
@@ -1471,6 +1473,8 @@ impl Voice {
         seed: u64,
     ) -> Self {
         Self {
+            #[cfg(feature = "listening")]
+            score: None,
             kind,
             bus,
             t: -delay.max(0),
@@ -1588,6 +1592,12 @@ impl Voice {
         }
         self.tone_lp += self.tone_a * (x - self.tone_lp);
         self.tone_lp
+    }
+
+    // Called after a tick. The first release sample is at gate + 1.
+    #[cfg(feature = "listening")]
+    pub(crate) fn score_releasing(&self) -> bool {
+        self.t - 1 > self.gate
     }
 
     pub fn is_done(&self) -> bool {

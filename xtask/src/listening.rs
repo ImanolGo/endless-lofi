@@ -15,7 +15,7 @@ use std::process::{Command as Process, Stdio};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub const USAGE: &str = "cargo xtask fixture MOOD SEED OUT [--track N] [--bar N] [--bars N]
-       [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N]";
+       [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score]";
 
 const FILES: [&str; 16] = [
     "mix",
@@ -137,6 +137,7 @@ struct Fixture {
     bank: Bank,
     max_seconds: u32,
     commands: Vec<(u64, Command)>,
+    score: bool,
 }
 
 pub fn export(args: &[String]) -> Result<()> {
@@ -154,11 +155,16 @@ pub fn export(args: &[String]) -> Result<()> {
         bank: Bank::RenderWav,
         max_seconds: 600,
         commands: Vec::new(),
+        score: false,
     };
-    let mut pairs = flags.chunks_exact(2);
-    for pair in &mut pairs {
-        let value = &pair[1];
-        match pair[0].as_str() {
+    let mut flags = flags.iter();
+    while let Some(flag) = flags.next() {
+        if flag == "--score" {
+            config.score = true;
+            continue;
+        }
+        let value = flags.next().ok_or("missing fixture option value")?;
+        match flag.as_str() {
             "--track" => config.track = value.parse()?,
             "--bar" => config.start_bar = value.parse()?,
             "--bars" => config.bars = value.parse()?,
@@ -182,9 +188,6 @@ pub fn export(args: &[String]) -> Result<()> {
             }
             flag => return Err(format!("unknown fixture option {flag}").into()),
         }
-    }
-    if !pairs.remainder().is_empty() {
-        return Err("missing fixture option value".into());
     }
     if config.track == 0 || config.start_bar == 0 || config.bars == 0 || config.max_seconds == 0 {
         return Err("track, bar, bars and max-seconds must be positive".into());
@@ -214,6 +217,11 @@ impl Fixture {
         let hashes = self.bank.hashes()?;
         let mut tapped = self.bank.engine(self.rate, self.seed, self.mood);
         let mut reference = self.bank.engine(self.rate, self.seed, self.mood);
+        let mut score_trace = self.score.then(crate::score::Trace::default);
+        if self.score {
+            tapped.start_score_trace();
+        }
+
         let mut commands = self.commands.iter().peekable();
         let mut applied = Vec::new();
         let mut timeline: Vec<Value> = Vec::new();
@@ -228,6 +236,10 @@ impl Fixture {
                 applied.push(json!({"frame": at, "op": op, "a": a, "b": b, "x": x, "y": y}));
             }
             let capture = tapped.render_listening_frame();
+            if let Some(trace) = &mut score_trace {
+                trace.collect(&tapped)?;
+            }
+
             let mut plain = [0.0; 2];
             reference.render(&mut plain);
             if capture.mix.map(f32::to_bits) != plain.map(f32::to_bits) {
@@ -317,6 +329,12 @@ impl Fixture {
         }
         for file in files {
             file.finalize()?;
+        }
+        if let Some(mut trace) = score_trace {
+            tapped.finish_score_trace();
+            trace.collect(&tapped)?;
+            trace.write(&self.out.join("score.json"), self.rate, first, end)?;
+            crate::score::previews(&self.out)?;
         }
         let manifest = json!({
             "schema": 1, "commit": commit, "tracked_changes": dirty,

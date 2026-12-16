@@ -246,6 +246,8 @@ Then the loop repeats bar for bar within a section (K3's third step). What varie
 
 ## How we judge sound
 
+Use the [PLAN4 score trace](SCORE4.md) to compare a note's dry release with the harmony at half-bar and loop joins, and to identify the recording that actually played.
+
 For PLAN4 diagnosis, [the listening fixture guide](LISTENING4.md) documents bar-aligned stereo exports and blind pairs. The offline taps capture dry buses, effect inputs and returns, ambience and the unaltered full mix from one performance.
 
 - **Reference set:** each contributor keeps 5–10 commercial lo-fi tracks as *private* listening references. Never commit them, never train on them.
