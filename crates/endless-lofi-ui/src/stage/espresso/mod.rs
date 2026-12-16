@@ -359,8 +359,16 @@ pub(crate) fn render(
                     let col = mid.mix(ink, 0.44);
                     f.bar(u, v - 12, 23, 14, col);
                     f.bar(u + 4, v - 22, 3, 10, wood);
-                    for k in 0..9 {
-                        f.bar(u + 10 - k * 2, v - 20 + k, 2 + k * 3, 1, ink)
+                    // Center the roof over the wall, with a one-pixel eave on each side.
+                    for row in 0..9 {
+                        let half_width = row * 12 / 8;
+                        f.bar(
+                            u + 11 - half_width,
+                            v - 20 + row,
+                            2 * half_width + 1,
+                            1,
+                            ink,
+                        );
                     }
                     for i in 0..3 {
                         f.bar(u + i * 7 + 2, v - 9, 3, 5, gold)
