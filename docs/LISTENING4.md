@@ -35,6 +35,8 @@ Run from a Git checkout with `git` and `sha256sum` available. The output argumen
 
 All WAVs share a frame origin, sample rate and length. The dry stems are the stereo voice buses after voice generation and panning, before bus filtering, saturation, ducking or tape effects. They retain voice-level pitch and envelopes. Solo or mute these files after capture to keep the performance and sidechain triggers fixed. The sends capture the actual effect inputs, with mono sends copied to both channels. The returns carry the pad tail, echo, plate and snare room at their insertion levels. On sampled drum kits, the snare room's return is muted by the engine. The bed includes noise and ambience before the glue compressor. Compare dry, returns and full mix on the same timeline. The mix includes signal-path delay and shared nonlinear processing. Use `mix.wav` for the final playback signal.
 
+Add `--score` to export the played notes, half-bar harmony, selected recordings and measured voice releases from the same render. The [score trace guide](SCORE4.md) gives the ranking command and the staged listening files.
+
 ## Blind listening
 
 Use fixture mixes (or other sample-aligned stereo WAVs) with the same frame window and sample rate. The pair tool needs FFmpeg and ffprobe. It measures the exact excerpt and applies fixed gains at a common loudness with peak headroom. It verifies the written pair is within 0.2 LU and at or below −1 dBTP.

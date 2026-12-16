@@ -26,6 +26,9 @@ use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
 
+#[cfg(feature = "listening")]
+use crate::score_trace::{ScoreChord, ScoreEvent, ScoreNote, ScoreSample, ScoreTrace, ScoreVoice};
+
 /// FNV-1a, for `note_hash`.
 const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const FNV_PRIME: u64 = 0x0100_0000_01b3;
@@ -1048,6 +1051,8 @@ pub struct Engine {
     note_hash: u64,
     #[cfg(feature = "listening")]
     listening: ListeningFrame,
+    #[cfg(feature = "listening")]
+    score: Option<ScoreTrace>,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1289,6 +1294,8 @@ impl Engine {
             note_hash: FNV_OFFSET,
             #[cfg(feature = "listening")]
             listening: ListeningFrame::default(),
+            #[cfg(feature = "listening")]
+            score: None,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -1548,6 +1555,15 @@ impl Engine {
     /// and start the next track (with the new mood or seed) on its first
     /// step.
     fn switch_now(&mut self) {
+        #[cfg(feature = "listening")]
+        if let Some(score) = &mut self.score {
+            for voice in &mut self.voices {
+                if let Some(voice) = &mut voice.score {
+                    voice.flush(score);
+                }
+            }
+            score.chord = None;
+        }
         self.voices.clear();
         if self.tape_stop.is_stopping() {
             self.tape_stop.reset();
@@ -1962,11 +1978,51 @@ impl Engine {
         }
     }
 
+    /// Initialize score tracing before an offline listening render.
+    #[cfg(feature = "listening")]
+    pub fn start_score_trace(&mut self) {
+        self.score = Some(ScoreTrace::new(MAX_VOICES));
+    }
+
+    /// Events emitted by the last listening frame, and whether the trace overflowed.
+    #[cfg(feature = "listening")]
+    pub fn score_events(&self) -> (&[ScoreEvent], bool) {
+        self.score
+            .as_ref()
+            .map_or((&[], false), |score| (&score.events, score.overflowed))
+    }
+
+    /// Flush the last activity spans after the final listening frame.
+    #[cfg(feature = "listening")]
+    pub fn finish_score_trace(&mut self) {
+        if let Some(score) = &mut self.score {
+            score.events.clear();
+            for voice in &mut self.voices {
+                if let Some(voice) = &mut voice.score {
+                    voice.flush(score);
+                }
+            }
+        }
+    }
+
+    /// The name of a recording indexed by an emitted score event.
+    #[cfg(feature = "listening")]
+    pub fn score_sample_name(&self, index: usize) -> &str {
+        &self.bank.instrument(index).name
+    }
+
     /// Advance playback one frame and read passive listening taps.
     #[cfg(feature = "listening")]
     pub fn render_listening_frame(&mut self) -> ListeningFrame {
         self.listening = ListeningFrame::default();
+        if let Some(score) = &mut self.score {
+            score.events.clear();
+        }
         self.listening.mix = self.output_frame::<true>().0;
+        if let Some(score) = &mut self.score {
+            score.frame += 1;
+            score.capturing = false;
+        }
         self.listening
     }
 
@@ -3533,6 +3589,12 @@ impl Engine {
             }
             None => self.switch_gain = (self.switch_gain + 1.0 / (SWITCH_IN_S * self.sr)).min(1.0),
         }
+        #[cfg(feature = "listening")]
+        if LISTEN {
+            if let Some(score) = &mut self.score {
+                score.capturing = true;
+            }
+        }
         self.samples_to_step -= 1.0;
         if self.samples_to_step <= 0.0 {
             self.on_step();
@@ -3545,6 +3607,23 @@ impl Engine {
                     loop_bar: self.loop_bar(),
                     loop_bars: self.loop_len(),
                 });
+            }
+        }
+        #[cfg(feature = "listening")]
+        if LISTEN {
+            if let Some(score) = &mut self.score {
+                if let Some((_, mut chord)) =
+                    score.chord.filter(|&(at, _)| at <= self.frames_played)
+                {
+                    for voice in &mut self.voices {
+                        if let Some(voice) = &mut voice.score {
+                            voice.flush(score);
+                        }
+                    }
+                    chord.frame = score.frame;
+                    score.push(ScoreEvent::Chord(chord));
+                    score.chord = None;
+                }
             }
         }
         lap!(0);
@@ -3572,6 +3651,19 @@ impl Engine {
                 t = self.prof.voice(v, t);
             }
             let [gl, gr] = v.pan_gains();
+            #[cfg(feature = "listening")]
+            if LISTEN {
+                if let Some(score) = &mut self.score {
+                    let releasing = v.score_releasing();
+                    let done = v.is_done();
+                    if let Some(voice) = &mut v.score {
+                        voice.observe(score.frame, s.abs() * gl.max(gr), releasing);
+                        if done {
+                            voice.flush(score);
+                        }
+                    }
+                }
+            }
             let bus = match v.bus {
                 Bus::Keys => &mut parts[0],
                 Bus::Pad => &mut parts[1],
@@ -3858,6 +3950,12 @@ impl Engine {
             self.plan_bass_bar();
         }
         let s = self.step;
+        #[cfg(feature = "listening")]
+        if s % (STEPS_PER_BAR / 2) == 0 && self.score.as_ref().is_some_and(|score| score.capturing)
+        {
+            self.trace_chord(s);
+        }
+
         if s % 2 == 0 {
             self.perf.step();
         }
@@ -3931,6 +4029,32 @@ impl Engine {
         if self.step == STEPS_PER_BAR {
             self.step = 0;
             self.bar += 1;
+        }
+    }
+
+    #[cfg(feature = "listening")]
+    fn trace_chord(&mut self, step: u32) {
+        let chord = self.current_chord();
+        let loop_bar = self.loop_bar();
+        let loop_bars = self.loop_len();
+        let section = self.track.song.index(self.bar) as u32;
+        let lookahead = (LOOKAHEAD_MS * 0.001 * self.sr).round() as u64;
+        if let Some(score) = &mut self.score {
+            score.chord = Some((
+                self.frames_played + lookahead,
+                ScoreChord {
+                    grid_frame: score.frame,
+                    frame: 0,
+                    track: self.track_count,
+                    section,
+                    bar: self.bar + 1,
+                    loop_bar: loop_bar + 1,
+                    loop_bars,
+                    half: step / (STEPS_PER_BAR / 2) + 1,
+                    root_pc: (self.track.key + chord.root).rem_euclid(12),
+                    quality: chord.quality,
+                },
+            ));
         }
     }
 
@@ -4191,6 +4315,28 @@ impl Engine {
             && matches!(kind, Kind::Organ { .. })
             && gate_s > VIB_MIN_S;
         self.spawn(kind, bus, gain, note, vel, delay, gate_s, pan);
+        #[cfg(feature = "listening")]
+        if self.score.as_ref().is_some_and(|score| score.capturing) {
+            if let Some((instrument, (zone, _))) = self.sampled(role).and_then(|instrument| {
+                self.bank
+                    .probe_note(instrument, note + up, vel)
+                    .map(|p| (instrument, p))
+            }) {
+                let selected = &self.bank.zones(instrument)[zone];
+                if let Some(score) = &mut self.score {
+                    score.push(ScoreEvent::Sample(ScoreSample {
+                        id: score.next_id - 1,
+                        instrument,
+                        zone,
+                        buffer: selected.buffer,
+                        root: selected.root,
+                        source_key: note + up,
+                        shift: note - selected.root,
+                    }));
+                }
+            }
+        }
+
         // Every note a little off, and a little brighter or darker (P2).
         let on = if self.is_off(OFF_DETUNE) { 0.0 } else { 1.0 };
         let detune = on * DETUNE_CENTS * self.perf.detune.sample().clamp(-1.0, 1.0);
@@ -4255,6 +4401,10 @@ impl Engine {
             let level = self.voices[0].level();
             self.stolen.count += 1;
             self.stolen.loudest = self.stolen.loudest.max(level);
+            #[cfg(feature = "listening")]
+            if let (Some(score), Some(voice)) = (&mut self.score, &mut self.voices[0].score) {
+                voice.flush(score);
+            }
             self.voices.remove(0);
         }
         self.voice_seed = self.voice_seed.wrapping_add(0x9E37_79B9);
@@ -4289,6 +4439,26 @@ impl Engine {
             gain,
             self.voice_seed,
         ));
+        #[cfg(feature = "listening")]
+        if !matches!(bus, Bus::Drums | Bus::Snare) {
+            if let Some(score) = self.score.as_mut().filter(|score| score.capturing) {
+                let id = score.next_id;
+                score.next_id += 1;
+                self.voices.last_mut().expect("just spawned").score = Some(ScoreVoice::new(id));
+                score.push(ScoreEvent::Note(ScoreNote {
+                    id,
+                    frame: score.frame,
+                    track: self.track_count,
+                    bar: self.bar + 1,
+                    step: self.step,
+                    bus,
+                    midi: note,
+                    velocity: vel,
+                    delay,
+                    gate,
+                }));
+            }
+        }
     }
 
     fn drums(&mut self, s: u32, layers: Layers) {
@@ -6157,7 +6327,11 @@ mod tests {
         let sr = 8_000;
         let mut normal = Engine::new(sr as f32, 1, Mood::Work);
         let mut tapped = Engine::new(sr as f32, 1, Mood::Work);
+        tapped.start_score_trace();
         let mut first_bars = Vec::new();
+        let mut last_note = None;
+        let mut saw_chord = false;
+        let mut saw_release = false;
         let mut heard_keys = false;
         let mut heard_drums = false;
         let mut heard_plate = false;
@@ -6175,6 +6349,32 @@ mod tests {
             let mut plain = [0.0; 2];
             normal.render(&mut plain);
             assert_eq!(tap.mix.map(f32::to_bits), plain.map(f32::to_bits));
+            let (events, overflowed) = tapped.score_events();
+            assert!(!overflowed);
+            for &event in events {
+                match event {
+                    ScoreEvent::Chord(c) => {
+                        assert_eq!(c.frame, frame as u64);
+                        assert!(c.frame > c.grid_frame);
+                        saw_chord = true;
+                    }
+                    ScoreEvent::Note(note) => {
+                        assert!(last_note.map_or(true, |id| note.id == id + 1));
+                        assert_eq!(note.frame, frame as u64);
+                        last_note = Some(note.id);
+                    }
+                    ScoreEvent::Activity {
+                        id,
+                        release,
+                        activity,
+                    } => {
+                        assert!(Some(id) <= last_note);
+                        assert!(activity.first < activity.end && activity.end <= frame as u64 + 1);
+                        saw_release |= release;
+                    }
+                    ScoreEvent::Sample(_) => unreachable!("synthetic bank"),
+                }
+            }
             if let Some(marker) = tap.bar_start {
                 assert_eq!(marker.bar as usize, first_bars.len());
                 first_bars.push((frame, marker.track_frame));
@@ -6190,6 +6390,7 @@ mod tests {
         assert_eq!(first_bars[0], (0, 0));
         assert!(first_bars[1].0 > first_bars[1].1 as usize);
         assert!(heard_keys && heard_drums && heard_plate);
+        assert!(saw_chord && saw_release && last_note.is_some());
         assert_eq!(normal.note_hash(), tapped.note_hash());
     }
 

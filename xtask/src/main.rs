@@ -33,6 +33,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask variety  [minutes = 90] [seed = 1]
        cargo xtask fixture MOOD SEED OUT [options]
        cargo xtask pitch-bench OUT [options]
+       cargo xtask score-join OUT
        cargo xtask assets
        cargo xtask groove
        cargo xtask android [install]
@@ -83,6 +84,12 @@ fn main() {
         Some("pitch-bench") => {
             if let Err(e) = xtask::pitch::run(&args[1..]) {
                 eprintln!("{e}\n{}", xtask::pitch::USAGE);
+                std::process::exit(1);
+            }
+        }
+        Some("score-join") => {
+            if let Err(e) = xtask::score_join::run(&args[1..]) {
+                eprintln!("{e}");
                 std::process::exit(1);
             }
         }

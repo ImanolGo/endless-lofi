@@ -6,8 +6,7 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 
 - [x] [Instrument review](PRODUCTION4.md) — local seed-1 solos, sample tuning screen, matched comparisons and two synth studies. These are exploratory results.
 
-**A1 bench verified.** The [pitch-bench report](PITCH4.md) covers eight instruments at 44.1 and 48 kHz. Electric bass, nylon guitar and jazz guitar have stable boundary flags to audition. The excerpts and raw report are under `listening/plan4/a1/`. The by-ear check remains open. A2 should trace the sounding notes and selected recordings in the A0 passages before any tuning change. The [fixture guide](LISTENING4.md) records the 21 A0 windows.
-
+**A1 pitch measurements merged in [#158](https://github.com/ImanolGo/endless-lofi/pull/158).** The [pitch guide](PITCH4.md) records the isolated sample flags. **A2 traces the played score and tail activity.** The [score guide](SCORE4.md) documents the Work loop join and the comparison excerpts.
 
 - [x] A0 — reproducible listening fixtures, hidden keys and aligned exports
 - [ ] A1 — sample tuning and zone boundaries measured. Audition the flagged cases.

@@ -564,6 +564,30 @@ mod tests {
     }
 
     #[test]
+    fn local_snapping_keeps_a_held_attack_over_the_next_chord() {
+        let chords = [
+            Chord {
+                root: 7,
+                quality: Quality::Dom13,
+            },
+            Chord {
+                root: 2,
+                quality: Quality::Min9,
+            },
+        ];
+        let mut motif = Motif::EMPTY;
+        motif.push(Note {
+            step: 6,
+            degree: 0,
+            len: 4,
+        });
+        let line = realize(&motif, 3, chords, MAJOR, 62, 55, 82);
+        assert_eq!(line.sounding(8), Some(62));
+        assert!(is_chord_tone(3, chords[0], 62));
+        assert!(!is_chord_tone(3, chords[1], 62));
+    }
+
+    #[test]
     fn realized_lines_stay_in_range_and_on_chord_tones_on_the_beat() {
         let mut rng = Rng::new(9);
         let chords = [
