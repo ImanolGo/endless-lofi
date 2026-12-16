@@ -122,6 +122,8 @@ The plan for the rest: extend our own `SampleBank` rather than adopt a SoundFont
 - **Format and decoding:** the in-house `LOFIKIT1` format (16-bit PCM) keeps `endless-lofi-assets` free of dependencies, but melodic sets are 10× larger than the drums. If they need compression, `lewton` (pure-Rust Ogg Vorbis, MIT/Apache) in `endless-lofi-assets` is the candidate; discuss it as rule 2 asks. Decode at load time, never in the audio callback. `symphonia` is an alternative but is MPL-2.0.
 - **Mapping:** SFZ (sfzformat.com) is the reference for zone and velocity mapping (`lokey`/`hikey`, `pitch_keycenter`, `lovel`/`hivel`, round robins). The earlier idea of playing SF2/SF3 through `rustysynth` is dropped: our own sampler already has the round robins, level matching and lo-fi treatment.
 
+The [PLAN4 pitch bench](PITCH4.md) checks tagged source tuning separately from unmodulated sampler playback, including selection across key and velocity boundaries.
+
 ## Asset pipeline
 
 A Rust `xtask` (`cargo xtask assets`), run offline, not shipped. It is done for drums (see [ASSETS.md](ASSETS.md#in-the-app-now)):
@@ -243,6 +245,8 @@ Each section change brings layers in or out, and the loop doesn't line up across
 Then the loop repeats bar for bar within a section (K3's third step). What varied from pass to pass was drawn from a random stream that moves on; now it is drawn from the bar's place in the loop (`Engine::pass_rng`), or decided once in the section's first pass and played again: the bass's fills, ghosts, riff variations and walks; the keys' and pad's voicings (voiced afresh each pass, they drifted into other inversions); the guitar's strokes (down on the 8ths of the beat, up between); the lead's grace notes and scoops; the hook's variant (one per section); the borrowed colour and the reharmonised chord; the B section's slices; the breakdown's thinning and its pedal bass, which now hold all through. The ostinato restarts each pass and its build (octave, held bass) steps at section boundaries. Velocity still varies per pass, and a section's first beat and last bar (fills, walk-ups, the closing line) may differ. Test: `the_loop_repeats_within_a_section`. Per-track loop corr (600 s, seeds 1–4): focus 0.573 → 0.574, work 0.588 → 0.655, energize 0.534 → 0.594, relax 0.490 → 0.491, sleep 0.302 → 0.308.
 
 ## How we judge sound
+
+For PLAN4 diagnosis, [the listening fixture guide](LISTENING4.md) documents bar-aligned stereo exports and blind pairs. The offline taps capture dry buses, effect inputs and returns, ambience and the unaltered full mix from one performance.
 
 - **Reference set:** each contributor keeps 5–10 commercial lo-fi tracks as *private* listening references. Never commit them, never train on them.
 - **Per-instrument blind A/B:** synth v1 vs synth v2 vs sample, rendered with the same seed. The winner becomes the default and the others stay as alternate kits.

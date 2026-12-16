@@ -762,6 +762,32 @@ impl Stems {
     };
 }
 
+/// One bar boundary on the composition clock, before delays in the audio path.
+#[cfg(feature = "listening")]
+#[derive(Clone, Copy, Debug)]
+pub struct ListeningBar {
+    pub bar: u32,
+    pub track_frame: u64,
+    pub loop_bar: usize,
+    pub loop_bars: usize,
+}
+
+/// Passive stereo taps for offline listening. All channels use one render clock.
+#[cfg(feature = "listening")]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct ListeningFrame {
+    pub mix: [f32; 2],
+    /// Keys, pad, lead, counter, bass and drums before bus effects.
+    pub dry: [[f32; 2]; 6],
+    /// Inputs to the pad tail, echo, plate and snare room, respectively.
+    pub sends: [[f32; 2]; 4],
+    /// Contributions from the same effects at their insertion levels.
+    pub returns: [[f32; 2]; 4],
+    /// Noise and ambience just before the glue compressor.
+    pub bed: [f32; 2],
+    pub bar_start: Option<ListeningBar>,
+}
+
 /// A running sleep timer, counted in frames.
 #[derive(Clone, Copy, Debug)]
 struct Sleep {
@@ -1020,6 +1046,8 @@ pub struct Engine {
     track_frames: u64,
     /// A running hash of every note started (`note_hash`, docs/PLAN3.md R2).
     note_hash: u64,
+    #[cfg(feature = "listening")]
+    listening: ListeningFrame,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1259,6 +1287,8 @@ impl Engine {
             frames_played: 0,
             track_frames: 0,
             note_hash: FNV_OFFSET,
+            #[cfg(feature = "listening")]
+            listening: ListeningFrame::default(),
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -1899,7 +1929,7 @@ impl Engine {
     /// Real-time safe: no allocation, no locks, no I/O.
     pub fn render(&mut self, out: &mut [f32]) {
         for frame in out.chunks_exact_mut(2) {
-            let ([l, r], _) = self.output_frame();
+            let ([l, r], _) = self.output_frame::<false>();
             frame[0] = l;
             frame[1] = r;
         }
@@ -1925,11 +1955,19 @@ impl Engine {
             .zip(music.chunks_exact_mut(2))
             .zip(drums.chunks_exact_mut(2));
         for ((o, m), d) in frames {
-            let (mix, stems) = self.output_frame();
+            let (mix, stems) = self.output_frame::<false>();
             o.copy_from_slice(&mix);
             m.copy_from_slice(&stems.music);
             d.copy_from_slice(&stems.drums);
         }
+    }
+
+    /// Advance playback one frame and read passive listening taps.
+    #[cfg(feature = "listening")]
+    pub fn render_listening_frame(&mut self) -> ListeningFrame {
+        self.listening = ListeningFrame::default();
+        self.listening.mix = self.output_frame::<true>().0;
+        self.listening
     }
 
     /// Where the beat heard at the output is now: 0 on the beat, rising to
@@ -3429,7 +3467,7 @@ impl Engine {
     /// One frame with the transport, sleep timer and volume applied. While
     /// paused (after the fade) the engine holds still and outputs silence;
     /// with no command given, this is exactly `next_frame`.
-    fn output_frame(&mut self) -> ([f32; 2], Stems) {
+    fn output_frame<const LISTEN: bool>(&mut self) -> ([f32; 2], Stems) {
         // The sleep timer counts real time, paused or not.
         let mut sleep_gain = 1.0;
         if let Some(s) = &mut self.sleep {
@@ -3457,7 +3495,7 @@ impl Engine {
             self.meter *= 0.999;
             return ([0.0; 2], Stems::SILENT);
         }
-        let (mut out, stems) = self.next_frame();
+        let (mut out, stems) = self.next_frame::<LISTEN>();
         let g = self.transport * sleep_gain * self.volume;
         if g != 1.0 {
             out = out.map(|x| x * g);
@@ -3470,7 +3508,7 @@ impl Engine {
     }
 
     /// One output frame, and the bus taps for [`render_stems`](Self::render_stems).
-    fn next_frame(&mut self) -> ([f32; 2], Stems) {
+    fn next_frame<const LISTEN: bool>(&mut self) -> ([f32; 2], Stems) {
         #[cfg(feature = "profile")]
         let mut t = self.prof.now();
         // Charge the time since the last lap to a stage (`profile`).
@@ -3499,6 +3537,15 @@ impl Engine {
         if self.samples_to_step <= 0.0 {
             self.on_step();
             self.samples_to_step += self.step_samples();
+            #[cfg(feature = "listening")]
+            if LISTEN && self.step == 1 {
+                self.listening.bar_start = Some(ListeningBar {
+                    bar: self.bar,
+                    track_frame: self.track_frames,
+                    loop_bar: self.loop_bar(),
+                    loop_bars: self.loop_len(),
+                });
+            }
         }
         lap!(0);
 
@@ -3540,6 +3587,11 @@ impl Engine {
             bus[0] += s * gl;
             bus[1] += s * gr;
         }
+        #[cfg(feature = "listening")]
+        if LISTEN {
+            let [keys, pad, lead, counter] = parts;
+            self.listening.dry = [keys, pad, lead, counter, bass, drums];
+        }
         lap!(1);
         self.frame += 1;
         if self.frame % 256 == 0 {
@@ -3569,6 +3621,10 @@ impl Engine {
         let frozen = self.freeze.process(self.sr);
         parts[1] = [parts[1][0] + frozen[0], parts[1][1] + frozen[1]];
         // The pad's long tail (sleep, relax).
+        #[cfg(feature = "listening")]
+        if LISTEN && self.pad_tail_on {
+            self.listening.sends[0] = parts[1];
+        }
         let tail = if self.pad_tail_on {
             self.pad_tail.process(parts[1]).map(|x| x * PAD_TAIL_WET)
         } else {
@@ -3587,9 +3643,8 @@ impl Engine {
             (self.echo_send, self.echo_feedback)
         };
         self.echo.feedback = fb;
-        let echo = self
-            .echo
-            .process(self.sr, pos, 0.5 * (lead[0] + lead[1]) * send);
+        let echo_in = 0.5 * (lead[0] + lead[1]) * send;
+        let echo = self.echo.process(self.sr, pos, echo_in);
 
         // The kick ducks keys, pad and bass, not the melody.
         let duck = self.duck.next(self.sr);
@@ -3597,7 +3652,8 @@ impl Engine {
         // Keys and melody: reverb send, light tape, then wow (the keys are
         // what warbles on a worn tape; the drums and bass stay steady).
         let keys = [music[0] * duck + lead[0], music[1] * duck + lead[1]];
-        let rev = self.reverb.process([keys[0] + echo, keys[1] + echo]);
+        let plate_in = [keys[0] + echo, keys[1] + echo];
+        let rev = self.reverb.process(plate_in);
         // The return dips under a loud dry signal (M5).
         let dry = 0.5 * (keys[0].abs() + keys[1].abs());
         let k = if dry > self.rev_env {
@@ -3648,6 +3704,16 @@ impl Engine {
         let room = self.room.process([x, x]);
         // The 808 snare only: a kit's recordings have their own room.
         let wet = if sampled_kit { 0.0 } else { ROOM_WET };
+        #[cfg(feature = "listening")]
+        if LISTEN {
+            self.listening.sends[1..].copy_from_slice(&[[echo_in; 2], plate_in, [x; 2]]);
+            self.listening.returns = [
+                tail,
+                [echo; 2],
+                rev.map(|v| v * send),
+                room.map(|v| v * wet),
+            ];
+        }
         let drums = [drums[0] + wet * room[0], drums[1] + wet * room[1]];
         // Parallel crush, blended under the dry drums.
         let crush = self.params.drum_crush;
@@ -3701,6 +3767,10 @@ impl Engine {
         let bed = self
             .tex_lpf
             .process([(vin[0] + amb[0]) * tex, (vin[1] + amb[1]) * tex]);
+        #[cfg(feature = "listening")]
+        if LISTEN {
+            self.listening.bed = bed;
+        }
         lap!(6);
         // The glue on everything, the noise inside it.
         let [l, r] = self.glue.process([mix[0] + bed[0], mix[1] + bed[1]]);
@@ -4111,18 +4181,9 @@ impl Engine {
             // stream is touched.
             let drift = (hash01(self.voice_seed ^ 0x5A17) * 2.0 - 1.0) * SAMPLE_DRIFT_CENTS / 100.0;
             let b = &self.bank.buffers[buf];
-            let step = b.rate as f64 / self.sr as f64 * 2f64.powf(((shift + drift) / 12.0) as f64);
             let release = self.bank.instrument(i).release_s;
-            Some((
-                Kind::Sample {
-                    buf,
-                    pos: 0.0,
-                    step,
-                    open: false,
-                    release,
-                },
-                b.gain,
-            ))
+            let kind = Kind::recorded_note(buf, b.rate, self.sr, shift + drift, release);
+            Some((kind, b.gain))
         });
         let (kind, gain) = sampled.unwrap_or((kind, patch.gain));
         // Vibrato on sustained lead voices (the flute has its own).
@@ -6088,6 +6149,48 @@ mod tests {
         let mut s = Engine::new(sr, 3, Mood::Sleep);
         s.render_stems(&mut out, &mut music, &mut drums);
         assert_eq!(energy(&drums), 0.0);
+    }
+
+    #[cfg(feature = "listening")]
+    #[test]
+    fn listening_taps_follow_the_render_clock_through_pause() {
+        let sr = 8_000;
+        let mut normal = Engine::new(sr as f32, 1, Mood::Work);
+        let mut tapped = Engine::new(sr as f32, 1, Mood::Work);
+        let mut first_bars = Vec::new();
+        let mut heard_keys = false;
+        let mut heard_drums = false;
+        let mut heard_plate = false;
+        for frame in 0..sr * 12 {
+            let command = match frame {
+                1_000 => Some(Command::Pause),
+                5_000 => Some(Command::Play),
+                _ => None,
+            };
+            if let Some(command) = command {
+                normal.apply(command);
+                tapped.apply(command);
+            }
+            let tap = tapped.render_listening_frame();
+            let mut plain = [0.0; 2];
+            normal.render(&mut plain);
+            assert_eq!(tap.mix.map(f32::to_bits), plain.map(f32::to_bits));
+            if let Some(marker) = tap.bar_start {
+                assert_eq!(marker.bar as usize, first_bars.len());
+                first_bars.push((frame, marker.track_frame));
+            }
+            if frame == 4_999 {
+                assert_eq!(tap.dry, [[0.0; 2]; 6]);
+                assert_eq!(tap.returns, [[0.0; 2]; 4]);
+            }
+            heard_keys |= tap.dry[0] != [0.0; 2];
+            heard_drums |= tap.dry[5] != [0.0; 2];
+            heard_plate |= tap.returns[2] != [0.0; 2];
+        }
+        assert_eq!(first_bars[0], (0, 0));
+        assert!(first_bars[1].0 > first_bars[1].1 as usize);
+        assert!(heard_keys && heard_drums && heard_plate);
+        assert_eq!(normal.note_hash(), tapped.note_hash());
     }
 
     /// The drum hits of the first track of `mood` from `seed`.

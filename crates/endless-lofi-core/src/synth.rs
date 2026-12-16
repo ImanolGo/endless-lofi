@@ -1188,6 +1188,24 @@ pub enum Kind {
 }
 
 impl Kind {
+    /// A melodic recording shifted by `semitones` at the output rate.
+    #[inline]
+    pub fn recorded_note(
+        buf: usize,
+        source_rate: f32,
+        sr: f32,
+        semitones: f32,
+        release: f32,
+    ) -> Self {
+        Self::Sample {
+            buf,
+            pos: 0.0,
+            step: source_rate as f64 / sr as f64 * 2f64.powf((semitones / 12.0) as f64),
+            open: false,
+            release,
+        }
+    }
+
     /// Fresh voice state for a melodic patch. `rng` sets free-running
     /// oscillator phases (pads), so stacked pad notes don't phase-lock.
     pub fn from_patch(patch: &Patch, rng: &mut Rng) -> Kind {

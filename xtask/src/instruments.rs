@@ -154,6 +154,13 @@ pub struct Region {
     pub sample: String,
 }
 
+impl Region {
+    /// A positive SFZ tune raises playback and lowers the implied source root.
+    pub(crate) fn root_cents(&self) -> i32 {
+        i32::from(self.keycenter) * 100 - self.tune
+    }
+}
+
 /// Read the regions of an SFZ file (the subset described above).
 pub fn parse_sfz(text: &str) -> Result<Vec<Region>, String> {
     let mut defines: Vec<(String, String)> = Vec::new();
@@ -357,9 +364,7 @@ pub fn build(spec: &InstrumentSpec, source: &Source, cache: &Path) -> Result<Ins
             hi: r.hikey,
             layer: layers.iter().position(|&l| l == r.lovel).unwrap() as u8,
             sample: files.iter().position(|f| *f == r.sample).unwrap() as u16,
-            // `tune` raises the played pitch, so the recording itself sits
-            // that much lower than the key centre.
-            root_cents: r.keycenter as i32 * 100 - r.tune,
+            root_cents: r.root_cents(),
             gain_db: r.volume as f32 - boost_db[files.iter().position(|f| *f == r.sample).unwrap()],
         })
         .collect();

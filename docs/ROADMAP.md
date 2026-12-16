@@ -6,10 +6,11 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 
 - [x] [Instrument review](PRODUCTION4.md) — local seed-1 solos, sample tuning screen, matched comparisons and two synth studies. These are exploratory results.
 
-**Next up is A0.** Capture the owner's problem passages and aligned stems before choosing instruments or changing pitch.
+**A1 bench verified.** The [pitch-bench report](PITCH4.md) covers eight instruments at 44.1 and 48 kHz. Electric bass, nylon guitar and jazz guitar have stable boundary flags to audition. The excerpts and raw report are under `listening/plan4/a1/`. The by-ear check remains open. A2 should trace the sounding notes and selected recordings in the A0 passages before any tuning change. The [fixture guide](LISTENING4.md) records the 21 A0 windows.
 
-- [ ] A0 — reproducible listening fixtures, hidden keys and aligned exports
-- [ ] A1 — verify sample tuning and zone boundaries
+
+- [x] A0 — reproducible listening fixtures, hidden keys and aligned exports
+- [ ] A1 — sample tuning and zone boundaries measured. Audition the flagged cases.
 - [ ] A2 — inspect sounding notes across chord changes and loop joins
 - [ ] A3 — isolate modulation and repair confirmed causes individually
 - [ ] B1 — audition a two-bar Work rhythm section

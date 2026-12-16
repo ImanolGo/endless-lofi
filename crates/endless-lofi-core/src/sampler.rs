@@ -326,20 +326,30 @@ impl SampleBank {
         note: f32,
         vel: f32,
     ) -> Option<(usize, f32)> {
+        let (_, zone) = self.note_zone(ins, from, vel)?;
+        Some((zone.buffer, note - zone.root))
+    }
+
+    /// The selected zone index and its decoded recording for offline probes.
+    #[cfg(feature = "listening")]
+    pub fn probe_note(&self, ins: usize, from: f32, vel: f32) -> Option<(usize, &Buffer)> {
+        let (index, zone) = self.note_zone(ins, from, vel)?;
+        Some((index, &self.buffers[zone.buffer]))
+    }
+
+    fn note_zone(&self, ins: usize, from: f32, vel: f32) -> Option<(usize, &Zone)> {
         let inst = &self.instruments[ins];
         let want = self.layer_for(ins, vel) as i32;
         let key = from.round().clamp(0.0, 127.0) as u8;
         // Rank by distance in keys, then by distance in layers.
-        let distance = |z: &Zone| {
+        inst.zones.iter().enumerate().min_by_key(|(_, z)| {
             let off = if key < z.lo {
                 z.lo - key
             } else {
                 key.saturating_sub(z.hi)
             };
             off as u32 * 1000 + (want - z.layer as i32).unsigned_abs()
-        };
-        let z = inst.zones.iter().min_by_key(|z| distance(z))?;
-        Some((z.buffer, note - z.root))
+        })
     }
 
     pub fn kit_count(&self) -> usize {
