@@ -29,6 +29,7 @@ cargo fmt --all                                  # format (CI enforces)
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace --release                 # tests render audio, so use release
 cargo run --release --example render_wav -- focus 60 out.wav [seed]
+cargo xtask fixture <mood> <seed> <out>         # PLAN4 aligned exports, see docs/LISTENING4.md
 cargo xtask audit [seconds] [seed]              # mix measurements per mood, against the targets of docs/PLAN2.md
 cargo xtask loopcost [seconds] [seeds] [variation ...]  # per-track loop corr with each round-2 variation off in turn (PLAN3 K2, docs/SOUND.md)
 cargo xtask variety [minutes] [seed]            # what a long session is made of (instruments, grooves, forms...)

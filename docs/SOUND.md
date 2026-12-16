@@ -244,6 +244,8 @@ Then the loop repeats bar for bar within a section (K3's third step). What varie
 
 ## How we judge sound
 
+For PLAN4 diagnosis, [the listening fixture guide](LISTENING4.md) documents bar-aligned stereo exports and blind pairs. The offline taps capture dry buses, effect inputs and returns, ambience and the unaltered full mix from one performance.
+
 - **Reference set:** each contributor keeps 5–10 commercial lo-fi tracks as *private* listening references. Never commit them, never train on them.
 - **Per-instrument blind A/B:** synth v1 vs synth v2 vs sample, rendered with the same seed. The winner becomes the default and the others stay as alternate kits.
 - **Audit:** `cargo xtask audit [seconds] [seed]` measures every mood: drum-to-music ratio (from `Engine::render_stems`), crest factor, envelope p95/p50, level spread over 3 s, side/mid below 200 Hz, 99% roll-off, centroid, LUFS and loop self-similarity. Put it before and after in every sound PR. The numbers catch regressions; listening still decides.

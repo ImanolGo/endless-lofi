@@ -31,6 +31,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask loopcost [seconds = 600] [seeds = 4] [variation ...]
        cargo xtask bench    [seconds = 60] [seeds = 5] [--check]
        cargo xtask variety  [minutes = 90] [seed = 1]
+       cargo xtask fixture MOOD SEED OUT [options]
        cargo xtask assets
        cargo xtask groove
        cargo xtask android [install]
@@ -71,6 +72,12 @@ fn main() {
         Some("variety") => {
             let minutes = args.get(1).and_then(|s| s.parse().ok()).unwrap_or(90.0);
             variety(minutes, seed);
+        }
+        Some("fixture") => {
+            if let Err(e) = xtask::listening::export(&args[1..]) {
+                eprintln!("{e}\n{}", xtask::listening::USAGE);
+                std::process::exit(1);
+            }
         }
         Some("assets") => {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");

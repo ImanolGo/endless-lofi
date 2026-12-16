@@ -37,5 +37,7 @@ pub mod voicing;
 
 pub use control::Command;
 pub use engine::{Engine, Status, Stolen, VARIATIONS};
+#[cfg(feature = "listening")]
+pub use engine::{ListeningBar, ListeningFrame};
 pub use mood::Mood;
 pub use sampler::SampleBank;
