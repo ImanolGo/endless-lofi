@@ -221,7 +221,7 @@ fn inputs(mood: Mood, hour: f32) -> Inputs {
         place: Place::Bedroom,
         hour: Some(hour),
         moon: 4,
-        rain: 0.0,
+        quiet_section: false,
         rms: 0.08,
         bpm: 80.0,
         music: true,
@@ -250,11 +250,11 @@ fn the_clock_the_mood_and_the_track_drive_the_scene() {
     assert!(late.k(Knob::Steam) < 0.1 && noon.k(Knob::Steam) == 1.0);
     // Rain brings clouds; another track, other weather.
     let wet = auto::settled(
-        &Inputs {
-            rain: 1.0,
-            ..inputs(Mood::Work, 12.0)
+        &inputs(Mood::Work, 12.0),
+        &Overrides {
+            knobs: std::array::from_fn(|k| (k == Knob::Rain as usize).then_some(1.0)),
+            ..o
         },
-        &o,
     );
     assert!(wet.k(Knob::Clouds) > noon.k(Knob::Clouds));
     let next = auto::settled(
@@ -367,7 +367,6 @@ fn dump() {
                 mood,
                 place,
                 hour: Some(hour),
-                rain,
                 ..inputs(mood, hour)
             };
             let mut o = Overrides {
@@ -375,6 +374,7 @@ fn dump() {
                 hour: Some(hour),
                 ..Default::default()
             };
+            o.knobs[Knob::Rain as usize] = Some(rain);
             o.knobs[Knob::Wind as usize] = Some(wind);
             o.knobs[Knob::Fog as usize] = Some(fog);
             let mut p = a.step(&inp, &o, 0.1);
@@ -446,5 +446,44 @@ fn the_meter_stays_inside_its_glass() {
                 assert!(![HOT, METER, SUN].contains(&ink), "tick {tick} ({x}, {y})");
             }
         }
+    }
+}
+
+#[test]
+fn automatic_showers_depend_on_place_and_arrangement() {
+    let o = Overrides::default();
+    let mut i = inputs(Mood::Focus, 21.0);
+    i.place = Place::Train;
+    i.quiet_section = true;
+    i.track_elapsed = 80.0;
+    let rain = |i: &Inputs| auto::settled(i, &o).k(Knob::Rain);
+    let tracks: Vec<_> = (1..=64)
+        .filter(|&track| rain(&Inputs { track, ..i }) > 0.0)
+        .collect();
+    assert!(!tracks.is_empty() && tracks.len() < 64);
+    i.track = tracks[0];
+    assert_eq!(
+        rain(&Inputs {
+            quiet_section: false,
+            ..i
+        }),
+        0.0
+    );
+    assert_eq!(
+        rain(&Inputs {
+            track_elapsed: 0.0,
+            ..i
+        }),
+        0.0
+    );
+    assert_eq!(
+        rain(&Inputs {
+            mood: Mood::Energize,
+            ..i
+        }),
+        0.0
+    );
+    for place in [Place::Beach, Place::Forest, Place::Rooftop] {
+        assert_eq!(rain(&Inputs { place, ..i }), 0.0);
     }
 }

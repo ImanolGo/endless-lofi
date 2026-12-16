@@ -618,13 +618,6 @@ pub fn App(host: HostRef) -> Element {
     let track_no = st.as_ref().map_or(1, |s| s.track);
     let track_elapsed = st.as_ref().map_or(0.0, |s| s.track_elapsed);
     let debug = ui.host().debug();
-    // What the textures play at (the user's, or the mood's), for the scene.
-    let textures: [f32; 3] = std::array::from_fn(|i| {
-        link_now.textures[i]
-            .or_else(|| st.as_ref().map(|s| s.textures[i]))
-            .unwrap_or(0.0)
-            .min(1.0)
-    });
     let pixel_scene = ui.host().pixel_scene();
     let line_is_message = matches!(phase(), Phase::Failed(_) | Phase::Starting);
     let line = match (&phase(), &st) {
@@ -660,7 +653,6 @@ pub fn App(host: HostRef) -> Element {
                         moving: is_playing,
                         bpm,
                         rms,
-                        textures,
                         section,
                         track: track_no,
                         track_elapsed,
