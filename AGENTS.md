@@ -15,6 +15,7 @@ endless-lofi generates never-ending lo-fi music on the device, in pure Rust. It 
 | Why, and in what order? | `docs/PLAN3.md`: the current plan (round 3: readiness tools, a listening panel, DSP quality, a sound policy, the session shape, distribution and a 1.0 release), with its targets and the order-of-work table. `docs/PLAN2.md` is round 2 (tone, width, performance, composition, instruments, scenes) and `docs/PLAN.md` round 1; both are closed, kept as records, and PLAN2's section 4 mix bands still hold |
 | What is the evidence? | `docs/RESEARCH2.md`: the engine measured against 40 reference tracks, and the research behind round 2. `docs/RESEARCH.md`: the round-1 baseline. `docs/REFERENCE_TRACKS.md`: the reference tracks per mood |
 | How does it work? | `docs/ARCHITECTURE.md` (pipeline, time structure, API), `docs/MOODS.md` (per-mood parameters), `docs/SOUND.md` (instruments, sampler, mix) |
+| How do I change and judge the sound? | `.claude/skills/lofi-sound-review/`: the sound-review skill (diagnosis, the before-and-after loop, the self-check before the owner listens, the PR body), with what every audit row means, listener words mapped to causes, every A/B switch, and the owner's verdicts so far |
 | Assets, licences, data | `docs/ASSETS.md`, `CREDITS.md`, `docs/ML.md` |
 | Sources | `docs/REFERENCES.md`. Add to it when you rely on a new paper, dataset or asset source |
 
@@ -63,7 +64,7 @@ The Android app needs the Android SDK and NDK (`ANDROID_HOME`), cargo-ndk (`carg
 
 - One PR per step, on its own branch, with a Conventional Commit title. Merge with `gh pr merge N --squash --delete-branch`.
 - In the same PR, update what the change makes true: the checkbox in `docs/ROADMAP.md`, the status column of the order-of-work table in `docs/PLAN3.md`, and the docs that describe the changed code (the code map below, ARCHITECTURE, MOODS, SOUND, REFERENCES, CREDITS).
-- **Sound PRs** (composition, synthesis, mix, samples) follow rule 6 and wait for the owner:
+- **Sound PRs** (composition, synthesis, mix, samples) follow rule 6 and wait for the owner. The skill `.claude/skills/lofi-sound-review/` walks through the steps below, adds a self-check to run before asking the owner, and keeps their verdicts (`references/verdicts.md`: read it before a sound change, and add to it after each listening round):
   1. Render before and after with `render_wav`, seed 1, 180 s per mood, into `listening/<topic>/<mood>-seed1-{before,after}.wav` with the printed notes in a `.txt` next to each. `listening/` is gitignored; never commit it.
   2. Put `cargo xtask audit` before and after in the PR body (600 s, seed 1; average a few seeds when one seed is noisy), and say what to listen for.
   3. Open the PR, wait for CI, and **stop until the owner has listened and says to merge**. Don't stack sound PRs.
