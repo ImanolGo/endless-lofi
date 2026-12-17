@@ -15,7 +15,7 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 - [x] B1 — straight, template and hand-played drum fixtures verified. Carry the tentatively preferred Groove MIDI take into B2.
 - [x] B2 — render and audition the four eight-bar score and production comparisons
 - [ ] B3 — compare played, printed and recorded phrases (E2, Q7 slices). Live and printed variants available. A played take is pending.
-- [ ] B4 — select the chain in context and document S0. Astra judged the Work alternatives tied and retained B2 as the working reference. Owner audition pending.
+- [ ] B4 — select the chain in context and document S0. The owner preferred dry over room and saturation in isolation. Astra tied the full Work treatments. Full-chain and dynamics choices remain open.
 - [ ] B5 — pin assets and test deterministic preparation (S1)
 - [ ] C1 — generalize Work to unseen seeds
 - [ ] C2 — calm deep house for Focus

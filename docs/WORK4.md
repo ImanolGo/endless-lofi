@@ -249,4 +249,10 @@ remain unverified.
 
 Keep the B2 mix as the Work reference for now. If the high attacks still
 need attention, the next isolated comparison is a 4 dB trim on the same
-six strikes against the unchanged composer. Keep the owner verdict open.
+six strikes against the unchanged composer.
+
+On 17 December the owner preferred A in both Pair 01 and Pair 03. A was
+the dry Work mix in both pairs, compared with the short room in 01 and
+parallel saturation in 03. Keep the dry mix for subsequent Work
+auditions. The owner has yet to select a full treatment or a dynamics
+variant.
