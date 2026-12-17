@@ -172,3 +172,81 @@ the full audition mixes. Listen across the retriggers at 5.71, 11.43 and
 17.14 seconds, and across the end back to the start. Check whether the attack
 and release survive the splice and whether the recording loses impact in
 mono. A complete B3 verdict needs a real played take.
+
+## B4 Work production and dynamics
+
+B3's live and printed playbacks measure within one PCM16 step. An original
+played take is currently unavailable. Use the live score for B4 and keep the
+recorded comparison open.
+
+Use the A2 Work seed 1 late-hook fixture, or recapture its source and render in
+a new directory.
+
+```fish
+cargo xtask fixture work 1 listening/plan4/work-production-source --bar 17 --bars 9 --bank render-wav --score
+cargo xtask work-production listening/plan4/work-production-source listening/plan4/b4
+```
+
+All six Work production prints use the preferred D-minor phrase, common
+kick, snare and sub-bass, and the same 84 BPM timeline. No extra noise bed
+or ducking is applied. The production paths affect only the keys and lead.
+
+| Print | Treatment |
+|---|---|
+| `work-dry` | Bypass |
+| `work-b2` | The B2 shared plate and parallel saturation |
+| `work-room` | One stereo plate with 0.55 s decay, 12 ms predelay and 24% return |
+| `work-throw` | A single eighth-note repeat, band-limited to 350–3,200 Hz. The send opens only during the last two sixteenths of the keys gate in bars 4 and 8. |
+| `work-saturation` | 25% parallel soft clipping of keys and lead, with a fixed loudness compensation on those stems |
+| `work-combined` | Shared plate, ending throw and compensated saturation |
+
+The native stock comparison sums the dry buses in the source capture and
+compares that with the same capture's processed stereo mix. It preserves
+stock track timing, samples, beds, compressor and limiter in the full arm.
+It runs at 88 BPM and serves as a separate matched pair.
+
+The dynamics comparison uses the imported composer score. Its bypass,
+2.5 dB reduction on the strongest high individual hits, and lead-only
+compressor share the same drum, bass and keys parts. The compressor uses
+the existing adaptive peak detector at 2:1, with a 3 ms attack and 65 ms
+release. Check the high pings at 8.67–10.7 and 20.10–22.1 seconds and the
+quieter replies around 11.4–14 seconds. Match full mix loudness and
+listen for quieter notes losing articulation or recoveries that distract
+from the beat. The report lists each selected note onset and the actual
+peak compressor reduction.
+
+The [blind-pair tool](../tools/listening/blind_pair.py) can compare the
+production alternatives against bypass and the B2 treatment. Listen to the
+lead and keys endings at 1.8–2.7 and 7.5–8.4 seconds for space, then 10.9–11.4
+and 22.3–22.9 seconds for the throw. Compare the dry control to the sum of
+the treatments. The local listening index is at
+`listening/plan4/b4/review.md`.
+
+All eleven source clips measured −18.00 LUFS and peaked at or below
+−4.75 dBTP. The saturation compensation was +0.32 dB. The individual
+trim affected six strikes and the lead compressor reached 2.79 dB of
+reduction. Each blind pair measured within 0.01 LU. The two matched
+identical controls are byte-identical.
+
+A repeat run reproduced the clip WAVs and manifest byte for byte. The
+standalone B2 and B3 fixtures also reproduced their previous WAVs. The
+five normal station renders matched the B3 baseline byte for byte.
+
+### B4 listening result
+
+GPT-6.3 Astra gave the offline comparison a **PASS** after a blind review
+and unblinding of candidate `30ce800` against `b3e59af`. It heard short
+24 kHz two-channel excerpts from both sides of all ten pairs. The
+audition covers Work. Stereo presentation and long-session comfort
+remain unverified.
+
+| Pairs | Astra result |
+|---|---|
+| 01–05 | Ties. The room, throw and saturation produced no consistent preference. In Pair 05 the combined treatment and B2 had a similar backbeat and sustain through the bar 8 ending. |
+| 06–08 | Ties. The high accents still stand out at 8.67–10.7 and 20.10–22.1 s. The trim and compressor preserve the quieter 11.4–14 s passage. |
+| 09 | Preferred the dry stock capture. The full chain's hiss, pops and wavering texture compete with the groove around 3–5 and 11–14 s. This pair changes the whole chain. |
+| 10 | Tie on the identical control. |
+
+Keep the B2 mix as the Work reference for now. If the high attacks still
+need attention, the next isolated comparison is a 4 dB trim on the same
+six strikes against the unchanged composer. Keep the owner verdict open.
