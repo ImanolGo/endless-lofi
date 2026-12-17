@@ -256,3 +256,41 @@ the dry Work mix in both pairs, compared with the short room in 01 and
 parallel saturation in 03. Keep the dry mix for subsequent Work
 auditions. The owner has yet to select a full treatment or a dynamics
 variant.
+
+### Lead trim follow-up
+
+Re-run `work-production` in a new directory to include
+`composer-trim-4db.wav`. It applies a 4 dB gain reduction to the same six
+high-velocity upper notes as the 2.5 dB version. Their pitches, attacks
+and articulation use the same voice settings. Individual gain is applied
+before the lead mixes with the other parts. All four dynamics clips share
+a single loudness target after mixing.
+
+The local packet is at `listening/plan4/b4-trim/review.md`. Pair 01 compares
+4 dB with bypass, Pair 02 compares the two trims, and Pair 03 compares
+4 dB with the lead compressor. Pair 04 is an identical control. Check the
+bright notes at 8.67–10.7 and 20.10–22.1 s and the quieter line at
+11.4–14 s.
+
+The new mix measured −18.00 LUFS and peaked at −4.78 dBTP. Each blind
+pair matched to 0.01 LU. With the final loudness gains removed, the 4 dB
+trim's mix difference was about 15 dB below the bypass in the two bright
+windows and 73 dB below it at 11.4–14 s. The eleven earlier B4 WAVs and all
+five normal station renders reproduced byte for byte.
+
+GPT-6.3 Astra reviewed both sides of all four pairs through 22.857 s
+in overlapping 24 kHz two-channel excerpts. Candidate `73a2e2f`
+against `e8d3b73` received a **PASS** for the offline comparison.
+The listening preference remains exploratory.
+
+| Pair | Blind result | Interpretation |
+|---|---|---|
+| 01 | B, moderate | Preferred 4 dB over bypass. The backbeat seemed easier to follow around 8.67 and 20.10 s. |
+| 02 | B, low to moderate | Preferred 4 dB over 2.5 dB. The accents still lifted the phrase around 6.50 and 17.93 s. |
+| 03 | Tie, slight A lean | Could not consistently distinguish the 4 dB trim from lead compression. |
+| 04 | B, moderate to high | False positive. The two WAVs are byte-identical. This lowers confidence in the other preferences. |
+
+The additional high pickup near 22 s remains prominent and is outside
+the six selected notes. Keep the 4 dB trim available for owner audition.
+The review covers the Work fixture. Stereo imaging and long-session
+fatigue remain unverified.

@@ -16,6 +16,7 @@ const THROW_SEND: f32 = 0.30;
 const THROW_HP: f32 = 350.0;
 const THROW_LP: f32 = 3200.0;
 const TRIM_DB: f32 = 2.5;
+const STRONG_TRIM_DB: f32 = 4.0;
 const COMP_RATIO: f32 = 2.0;
 const COMP_TARGET: f32 = 3.0;
 const COMP_ATTACK: f32 = 0.003;
@@ -90,13 +91,13 @@ fn read_stock(source: &Path, name: &str, frames: usize) -> Result<Vec<f32>> {
         .collect::<std::result::Result<_, _>>()?)
 }
 
-fn trimmed_lead(notes: &[super::Note], period: usize) -> (Vec<f32>, Vec<usize>) {
+fn trimmed_lead(notes: &[super::Note], period: usize, trim_db: f32) -> (Vec<f32>, Vec<usize>) {
     let mut lead = vec![0.0; period];
     let mut changed = Vec::new();
     for note in notes.iter().filter(|n| n.part == Part::Lead) {
         let gain = if note.midi >= 79.0 && note.velocity >= 0.55 {
             changed.push(note.start);
-            10.0_f32.powf(-TRIM_DB / 20.0)
+            10.0_f32.powf(-trim_db / 20.0)
         } else {
             1.0
         };
@@ -191,7 +192,8 @@ pub fn run(args: &[String]) -> Result<()> {
 
     let [bass, keys, lead] = render_parts(&composer_notes, &[], period);
     let composer_rhythm = rhythm(&bass);
-    let (trimmed, trimmed_frames) = trimmed_lead(&composer_notes, period);
+    let (trimmed, trimmed_frames) = trimmed_lead(&composer_notes, period, TRIM_DB);
+    let (strong_trim, _) = trimmed_lead(&composer_notes, period, STRONG_TRIM_DB);
     let (compressed, max_comp_db) = compress_lead(&lead);
     let mut dynamics = [
         (
@@ -205,6 +207,10 @@ pub fn run(args: &[String]) -> Result<()> {
         (
             "composer-lead-comp",
             faded_mix(&composer_rhythm, pitched(&keys, &compressed).into_iter()),
+        ),
+        (
+            "composer-trim-4db",
+            faded_mix(&composer_rhythm, pitched(&keys, &strong_trim).into_iter()),
         ),
     ];
     let mut stock = [("stock-dry", stock_dry), ("stock-full", stock_full)];
@@ -225,7 +231,8 @@ pub fn run(args: &[String]) -> Result<()> {
         },
         "dynamics": {
             "target_lufs": dynamics_lufs, "clips": dynamics_clips,
-            "trim_db": TRIM_DB, "trimmed_frames": trimmed_frames,
+            "trim_db": TRIM_DB, "strong_trim_db": STRONG_TRIM_DB,
+            "trimmed_frames": trimmed_frames,
             "lead_compressor": {"ratio": COMP_RATIO, "target_db": COMP_TARGET,
                 "attack_s": COMP_ATTACK, "release_s": COMP_RELEASE, "max_reduction_db": max_comp_db},
         },
@@ -238,7 +245,7 @@ pub fn run(args: &[String]) -> Result<()> {
         serde_json::to_string_pretty(&manifest)? + "\n",
     )?;
     println!(
-        "{}: six Work production, three dynamics and two stock clips",
+        "{}: six Work production, four dynamics and two stock clips",
         out.display()
     );
     Ok(())
@@ -247,6 +254,41 @@ pub fn run(args: &[String]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn both_trims_target_the_same_high_strikes() {
+        let period = frames(2.0);
+        let strong = super::super::Note {
+            part: Part::Lead,
+            midi: 84.0,
+            velocity: 0.65,
+            start: 0,
+            gate: frames(0.1),
+        };
+        let quiet = super::super::Note {
+            velocity: 0.54,
+            start: frames(0.5),
+            ..strong.clone()
+        };
+        let notes = [strong, quiet.clone()];
+        let (mild_mix, mild_frames) = trimmed_lead(&notes, period, TRIM_DB);
+        let (strong_mix, strong_frames) = trimmed_lead(&notes, period, STRONG_TRIM_DB);
+        assert_eq!(mild_frames, [0]);
+        assert_eq!(strong_frames, mild_frames);
+        assert!(
+            strong_mix[..quiet.start]
+                .iter()
+                .map(|x| x.abs())
+                .fold(0.0, f32::max)
+                < mild_mix[..quiet.start]
+                    .iter()
+                    .map(|x| x.abs())
+                    .fold(0.0, f32::max)
+        );
+        let (quiet_mild, _) = trimmed_lead(std::slice::from_ref(&quiet), period, TRIM_DB);
+        let (quiet_strong, _) = trimmed_lead(&[quiet], period, STRONG_TRIM_DB);
+        assert_eq!(quiet_mild, quiet_strong);
+    }
 
     #[test]
     fn throw_is_silent_before_the_late_phrase_reply() {
