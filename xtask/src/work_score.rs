@@ -17,6 +17,8 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+pub mod slice;
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const BARS: usize = 8;
 const TARGET_LUFS: f64 = -18.0;
@@ -243,6 +245,13 @@ fn mixes(
     snare: &[f32],
     period: usize,
 ) -> [Vec<f32>; 2] {
+    let [bass, keys, lead] = render_parts(notes, written_bass, period);
+    mix_pitched(period, kick, snare, &bass, |i| {
+        [keys[i] + lead[i] * 0.82, keys[i] * 0.82 + lead[i]]
+    })
+}
+
+fn render_parts(notes: &[Note], written_bass: &[Bass], period: usize) -> [Vec<f32>; 3] {
     let mut bass = vec![0.0; period];
     let mut keys = vec![0.0; period];
     let mut lead = vec![0.0; period];
@@ -257,7 +266,16 @@ fn mixes(
     for note in written_bass {
         render_bass(note, &mut bass);
     }
-    let pitched = |i| [keys[i] + lead[i] * 0.82, keys[i] * 0.82 + lead[i]];
+    [bass, keys, lead]
+}
+
+fn mix_pitched(
+    period: usize,
+    kick: &[f32],
+    snare: &[f32],
+    bass: &[f32],
+    pitched: impl Fn(usize) -> [f32; 2],
+) -> [Vec<f32>; 2] {
     let mut plate = Plate::new(RATE as f32);
     plate.set_decay(ROOM_DECAY);
     plate.set_predelay(RATE as f32, ROOM_PREDELAY);
@@ -283,14 +301,14 @@ fn mixes(
 
 fn levels(samples: &[f32]) -> Result<(f64, f64)> {
     if samples.iter().any(|x| !x.is_finite()) {
-        return Err("non-finite B2 output".into());
+        return Err("non-finite Work output".into());
     }
     let mut meter = EbuR128::new(2, RATE, Mode::I | Mode::TRUE_PEAK)?;
     meter.add_frames_f32(samples)?;
     let loudness = meter.loudness_global()?;
     let peak = 20.0 * meter.true_peak(0)?.max(meter.true_peak(1)?).log10();
     if !loudness.is_finite() || !peak.is_finite() {
-        return Err("silent B2 output".into());
+        return Err("silent Work output".into());
     }
     Ok((loudness, peak))
 }
@@ -312,6 +330,39 @@ fn write_wav(path: &Path, samples: &[f32]) -> Result<()> {
     Ok(())
 }
 
+fn write_matched(
+    out: &Path,
+    clips: &mut [(&str, Vec<f32>)],
+) -> Result<(f64, Vec<serde_json::Value>)> {
+    let measurements = clips
+        .iter()
+        .map(|(_, samples)| levels(samples))
+        .collect::<Result<Vec<_>>>()?;
+    let target = measurements.iter().fold(TARGET_LUFS, |target, &(lu, tp)| {
+        // Leave 0.1 dB for meter and float-rounding differences.
+        target.min(lu - tp + crate::CEILING_DBTP - 0.1)
+    });
+
+    let mut entries = Vec::new();
+    for ((name, samples), (raw_lu, raw_peak)) in clips.iter_mut().zip(measurements) {
+        let gain_db = target - raw_lu;
+        let gain = 10.0_f64.powf(gain_db / 20.0) as f32;
+        for sample in samples.iter_mut() {
+            *sample *= gain;
+        }
+        let (lu, peak) = levels(samples)?;
+        if (lu - target).abs() > 0.1 || peak > crate::CEILING_DBTP {
+            return Err(format!("{name} failed the loudness or peak check").into());
+        }
+        write_wav(&out.join(format!("{name}.wav")), samples)?;
+        entries.push(json!({
+            "name": name, "raw_lufs": raw_lu, "raw_dbtp": raw_peak, "gain_db": gain_db,
+            "lufs": lu, "dbtp": peak,
+        }));
+    }
+    Ok((target, entries))
+}
+
 pub fn run(args: &[String]) -> Result<()> {
     let (source, out, feel) = match args {
         [source, out] => (source, out, Feel::Template),
@@ -330,47 +381,16 @@ pub fn run(args: &[String]) -> Result<()> {
     let drums = drum_score(feel)?;
     let (kick, snare) = render_drums(&drums, pair_frames)?;
     let (hand_notes, hand_bass) = written_score(bass_score(&drums, pair_frames), pair_frames);
-    let pairs = [
-        mixes(&composer_notes, &[], &kick, &snare, period),
-        mixes(&hand_notes, &hand_bass, &kick, &snare, period),
+    let [composer_dry, composer_produced] = mixes(&composer_notes, &[], &kick, &snare, period);
+    let [hand_dry, hand_produced] = mixes(&hand_notes, &hand_bass, &kick, &snare, period);
+    let mut clips = [
+        ("composer-dry", composer_dry),
+        ("composer-produced", composer_produced),
+        ("hand-dry", hand_dry),
+        ("hand-produced", hand_produced),
     ];
-    let mut clips = pairs.into_iter().flatten().collect::<Vec<_>>();
-    let measurements = clips
-        .iter()
-        .map(|s| levels(s))
-        .collect::<Result<Vec<_>>>()?;
-    let target = measurements.iter().fold(TARGET_LUFS, |target, &(lu, tp)| {
-        // Leave 0.1 dB for meter and float-rounding differences.
-        target.min(lu - tp + crate::CEILING_DBTP - 0.1)
-    });
-
     fs::create_dir(out)?;
-    let mut entries = Vec::new();
-    for ((name, samples), (raw_lu, raw_peak)) in [
-        "composer-dry",
-        "composer-produced",
-        "hand-dry",
-        "hand-produced",
-    ]
-    .into_iter()
-    .zip(&mut clips)
-    .zip(measurements)
-    {
-        let gain_db = target - raw_lu;
-        let gain = 10.0_f64.powf(gain_db / 20.0) as f32;
-        for sample in samples.iter_mut() {
-            *sample *= gain;
-        }
-        let (lu, peak) = levels(samples)?;
-        if (lu - target).abs() > 0.1 || peak > crate::CEILING_DBTP {
-            return Err(format!("{name} failed the loudness or peak check").into());
-        }
-        write_wav(&out.join(format!("{name}.wav")), samples)?;
-        entries.push(json!({
-            "name": name, "raw_lufs": raw_lu, "raw_dbtp": raw_peak, "gain_db": gain_db,
-            "lufs": lu, "dbtp": peak,
-        }));
-    }
+    let (target, entries) = write_matched(out, &mut clips)?;
     let manifest = json!({
         "schema": 1, "bpm": BPM, "sample_rate_hz": RATE, "frames": period,
         "feel": feel.name(), "kit": "virtuosity", "drums_sha256": crate::listening::sha256(DRUMS)?,

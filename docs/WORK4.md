@@ -102,3 +102,73 @@ lead with a take that reduces its loudest high strikes by 2–3 dB. Start with
 the C6 at 8.67 s, match overall loudness and check that quieter replies keep
 their attack. A level-matched lead-bus compressor is a candidate for that
 comparison. B2 auditioned the plate and saturation together.
+
+## B3 live keys and phrase playback
+
+The B3 fixture starts with the hand-written B2 score and its produced mix.
+All takes share the 84 BPM Groove MIDI backing. The kick, snare, sub-bass and
+vibraphone answer play from their scheduled events. Only the comping keys
+change between live and phrase playback.
+
+```fish
+cargo xtask work-slice listening/plan4/b3
+```
+
+- `live.wav` plays the keys as separate notes over eight bars.
+- `printed.wav` plays a 16-bit stereo print of the same two-bar keys phrasing
+  four times. `keys-print.wav` contains the unprocessed PCM print and handles.
+- `live-dry.wav` exposes the B2 production treatment at the live audition's
+  gain. The matched B3 comparison uses the produced mixes.
+- `recording-guide.wav` gives one bar of count-in, two bars of click and a
+  quiet tail. `work-slice.json` records frame counts, peak and loudness
+  measurements, PCM bytes, the live-to-print difference and the mono fold.
+
+There are 252,000 musical frames at 44.1 kHz, with 5,292 pickup frames and
+33,075 release frames retained in the print. Each retrigger blends the two
+adjacent handles across 1,058 frames of the keys' rest at the downbeat.
+The incoming and outgoing weights sum to one throughout the seam. The bench
+uses the D pedal, Dm9 and G13/D at native tempo and pitch. Reperform the score
+to audition another tempo. Choke behavior here is the replacement of the
+outgoing keys phrase at the seam. The kick and sub keep their timing. Since
+the print captures the exact performed notes, including their velocities
+and overlapping releases, differences show up directly in the sample
+comparison against the live keys.
+
+The measured peak difference between the printed and live keys was
+0.00001529 in full-scale units, within one PCM16 step. The printed keys'
+mono fold-down was 0.04 dB quieter. The two full auditions measured −18.00
+LUFS and peaked at −5.99 dBTP. The handled print adds 1,161,468 bytes of
+uncompressed PCM. The live mix matches the preferred B2 WAV byte for byte.
+
+### Record a take
+
+Capture the comping keys only at 84 BPM with the click in headphones or on
+a separate recording track. Retain the natural room, note overlap, pedal
+and release. The click guide's first musical downbeat is frame 126,000.
+If your recording starts with the guide at frame zero, use that number as
+the alignment marker. Otherwise mark the first musical downbeat in the
+exported WAV. Keep at least 120 ms before it and 750 ms after the two bars.
+Export one mono or stereo WAV at 44.1 kHz.
+
+| Time in phrase | Comping keys |
+|---|---|
+| Bar 1, & of beat 1 (0.357 s) | Play F3, A3, C4 and E4 together. Hold F3 and E4 through the chord change. |
+| Bar 1, second sixteenth of beat 4 (2.321 s) | Release A3 and C4. |
+| Bar 2, & of beat 1 (3.214 s) | Play A3 and B3 with the held F3 and E4. |
+| Bar 2, second sixteenth of beat 4 (5.179 s) | Release the held notes and let the room ring. |
+
+Save the raw take with the performer, instrument, source and permission
+details under the local `listening/` directory. The supplied take stays
+local. Any asset proposed for shipping needs credits and a compatible
+license. Render the three-way comparison into another new directory.
+
+```fish
+cargo xtask work-slice listening/plan4/b3-with-take listening/plan4/work-keys-take.wav 126000
+```
+
+This adds `recorded.wav`. The tool matches the recording's keys level to the
+live keys with one static gain before adding the shared backing, then matches
+the full audition mixes. Listen across the retriggers at 5.71, 11.43 and
+17.14 seconds, and across the end back to the start. Check whether the attack
+and release survive the splice and whether the recording loses impact in
+mono. A complete B3 verdict needs a real played take.
