@@ -47,3 +47,5 @@ All rendered variants replay the same note schedule and source selections within
 The measurements, stems and anonymous pairs are under gitignored `listening/plan4/a3/`. Start with Focus at 49–52 s, where the comparison isolates the bass slide in the stock mix. For Work use the first 12 seconds of the bar-17 fixture, covering both joins. There are also paired comparisons of independent and shared detune, and of the active Focus echo at 59–63 s. The organizer keys stay outside `review/`. Peak headroom and the 0.2 LU matching tolerance were checked, including the identical control.
 
 Playback was unavailable in the session. The Focus slide and Work's dry carry and wow are separate, measured candidates. Listening still needs to establish which, if any, warrants a repair. Keep the existing tuning until a specific passage and change meet the sound review gate.
+
+The owner approved the A3 work and continuation on 17 December 2026. A specific production repair still follows the sound review workflow.

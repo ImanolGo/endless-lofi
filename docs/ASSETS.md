@@ -96,6 +96,9 @@ Two recorded texture beds (PLAN2 I4), in the same `keys.lofikit` as two-channel 
 
 58 groove templates (PLAN.md S2, second half) in `crates/endless-lofi-core/src/groove_table.rs`, measured by `cargo xtask groove` (`xtask/src/groove.rs`) from the **Groove MIDI Dataset** (Google Magenta, CC BY 4.0; credited in CREDITS.md). The xtask downloads the MIDI-only archive into `training/data/gmd` (gitignored; pinned SHA-256) and keeps the hip-hop, soul and funk beats in 4/4 at 60–100 bpm that last at least 8 bars (24 hip-hop, 10 soul, 24 funk; five drummers).
 
+The developer-only [Work rhythm fixture](WORK4.md) also uses the timing and velocities of eight kick and snare hits from bars 9–10 of drummer3's `session1/7` take. It omits the other lanes, scales the timing from 105 to 84 BPM, aligns the first kick and plays the hits with Virtuosity samples. The original MIDI stays in the gitignored dataset cache. The fixture records its source digest and the extracted timing values.
+
+
 - **Measured per performance:** times from the performance's own kick (its kicks' median offset from the click; the drummers play 10–40 ms ahead of it). For the kick, the snare (notes 38 and 40) and the hats (closed and open, or the ride where it plays more), each 16th step the drummer plays in at least a quarter of the bars gets its mean velocity, relative to the lane's loudest step, and its median timing, relative to the lane's median on steps of the same parity, capped at ±15 ms.
 - **In the engine:** each track with drums picks one template by a hash of its seed, among the mood's styles (focus, work and relax: hip-hop and soul; energize: all three; sleep has no drums). `drums::Feel` keeps the mood's swing and snare lateness; the template sets each step's velocity ceiling (the kick's narrowed to 0.4–1) and adds its push. Steps the drummer seldom plays fall back to the hand-written rule. `ENDLESS_LOFI_GROOVE=off` in `render_wav` turns it off for A/B.
 
