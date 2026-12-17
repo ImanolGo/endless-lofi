@@ -31,6 +31,7 @@ cargo test --workspace --release                 # tests render audio, so use re
 cargo run --release --example render_wav -- focus 60 out.wav [seed]
 cargo xtask fixture <mood> <seed> <out>         # PLAN4 aligned exports, --score adds a trace (docs/SCORE4.md)
 cargo xtask pitch-bench <out>                   # PLAN4 decoded and played tuning, see docs/PITCH4.md
+cargo xtask work-rhythm <out>                   # PLAN4 two-bar Work rhythm fixture, see docs/WORK4.md
 cargo xtask audit [seconds] [seed]              # mix measurements per mood, against the targets of docs/PLAN2.md
 cargo xtask loopcost [seconds] [seeds] [variation ...]  # per-track loop corr with each round-2 variation off in turn (PLAN3 K2, docs/SOUND.md)
 cargo xtask variety [minutes] [seed]            # what a long session is made of (instruments, grooves, forms...)

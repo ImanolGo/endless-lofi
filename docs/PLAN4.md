@@ -58,7 +58,7 @@ Several exposed pitches sound unsteady against their backing. These clips cannot
 
 ## B — Produce the first record
 
-**B1.** Make a developer-only Rust fixture at 84 BPM. Start with two bars of kick, snare and bass. Try kick on 1 and the & of 3, snare on 2 and 4, bass after the first kick and a short pickup into bar 2. Derive bass releases from the next kick. Keep one drummer's accent and timing relationships. Compare straight, existing Groove MIDI and a hand-played take. Listen at low volume with no chords. A toe-tapping two-bar loop is the first acceptance test.
+**B1.** The [Work rhythm fixture](WORK4.md) prints a fixed two-bar score at 84 BPM in straight, Groove MIDI template and hand-played drum versions. It uses kick, snare and bass through the same sampled kit and synth patch. The bass gates follow each take's kicks and the pickup into bar 2. Listen at low volume before adding chords. A toe-tapping two-bar loop is the first acceptance test.
 
 **B2.** Over a D minor pedal, alternate Dm9 and G13/D, omit low chord roots, let F and E connect the shapes. Make a short A–C–E answer in the gaps. Bars 1–2 state it, 3–4 repeat exactly, 5–6 drop the answer, 7–8 shorten the bass pickup and leave room for the return. Compare this with the current composer on the same dry instruments, then cross both scores with the new production. Four matched clips separate writing, sound and their interaction. Reject a production improvement that only makes the louder version win.
 

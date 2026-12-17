@@ -34,6 +34,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask fixture MOOD SEED OUT [options]
        cargo xtask pitch-bench OUT [options]
        cargo xtask score-join OUT
+       cargo xtask work-rhythm OUT
        cargo xtask assets
        cargo xtask groove
        cargo xtask android [install]
@@ -89,6 +90,12 @@ fn main() {
         }
         Some("score-join") => {
             if let Err(e) = xtask::score_join::run(&args[1..]) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Some("work-rhythm") => {
+            if let Err(e) = xtask::work_rhythm::run(&args[1..]) {
                 eprintln!("{e}");
                 std::process::exit(1);
             }
