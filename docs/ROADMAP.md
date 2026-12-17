@@ -6,13 +6,13 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 
 - [x] [Instrument review](PRODUCTION4.md) — local seed-1 solos, sample tuning screen, matched comparisons and two synth studies. These are exploratory results.
 
-**A3 approved on 17 December.** The [movement guide](MOVEMENT4.md) records the verified comparisons. **B1 fixture verified.** The [Work rhythm fixture](WORK4.md) prints three takes at 84 BPM, with the blind packet at `listening/plan4/b1/review.md`. The audition decides which pocket carries into B2.
+**A3 approved on 17 December.** The [movement guide](MOVEMENT4.md) records the verified comparisons. **B1 fixture verified and auditioned.** The owner heard very little difference between the straight and template takes, with a tentative preference for the template. **Next is B2.** Use the [B1 Groove MIDI take](WORK4.md) under the eight-bar D-minor-pedal score and retain straight timing as a control.
 
 - [x] A0 — reproducible listening fixtures, hidden keys and aligned exports
 - [x] A1 — measured decoded sample tuning and playback across zone boundaries. Listening to the flagged cases remains open before any retune.
 - [x] A2 — trace sounding notes across chord changes and loop joins, and render the diagnostic comparisons
 - [x] A3 — isolated pitch movement and rendered matched comparisons. Choose any repair after listening.
-- [ ] B1 — straight, template and hand-played drum fixtures verified. Low-volume audition pending.
+- [x] B1 — straight, template and hand-played drum fixtures verified. Carry the tentatively preferred Groove MIDI take into B2.
 - [ ] B2 — compare scores and production on an eight-bar performance
 - [ ] B3 — compare played, printed and recorded phrases (E2, Q7 slices)
 - [ ] B4 — select the chain in context and document S0
