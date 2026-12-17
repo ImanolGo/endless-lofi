@@ -14,8 +14,8 @@ use std::path::Path;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-const RATE: u32 = 44_100;
-const BPM: f64 = 84.0;
+pub(crate) const RATE: u32 = 44_100;
+pub(crate) const BPM: f64 = 84.0;
 const STEPS: usize = 32;
 const REPEATS: usize = 4;
 const KIT: &str = "virtuosity";
@@ -48,7 +48,7 @@ const SCORE: [(usize, Lane); 8] = [
 ];
 
 #[derive(Clone, Copy)]
-enum Feel {
+pub(crate) enum Feel {
     Straight,
     Template,
     Played,
@@ -57,7 +57,7 @@ enum Feel {
 impl Feel {
     const ALL: [Self; 3] = [Self::Straight, Self::Template, Self::Played];
 
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             Self::Straight => "straight",
             Self::Template => "groove-midi",
@@ -103,23 +103,23 @@ impl Feel {
     }
 }
 
-fn frames(seconds: f64) -> usize {
+pub(crate) fn frames(seconds: f64) -> usize {
     (seconds * f64::from(RATE)).round() as usize
 }
 
-fn step_time(step: usize) -> f64 {
+pub(crate) fn step_time(step: usize) -> f64 {
     step as f64 * 15.0 / BPM
 }
 
 #[derive(Clone, Copy)]
-struct Drum {
+pub(crate) struct Drum {
     step: usize,
     lane: Lane,
     start: usize,
     accent: f32,
 }
 
-fn drum_score(feel: Feel) -> Result<[Drum; 8]> {
+pub(crate) fn drum_score(feel: Feel) -> Result<[Drum; 8]> {
     let offsets = feel.timing()?;
     // Align the first kick across takes and keep all the relative offsets.
     let origin = offsets[0].0;
@@ -135,16 +135,26 @@ fn drum_score(feel: Feel) -> Result<[Drum; 8]> {
     }))
 }
 
-struct Bass {
-    midi: u8,
-    start: usize,
-    release: usize,
-    end: usize,
+#[derive(Clone, Copy, PartialEq, serde::Serialize)]
+pub(crate) struct Bass {
+    pub(crate) midi: u8,
+    pub(crate) start: usize,
+    pub(crate) release: usize,
+    pub(crate) end: usize,
     next_kick: usize,
     velocity: f32,
 }
 
-fn bass_score(drums: &[Drum; 8], period: usize) -> Vec<Bass> {
+impl Bass {
+    pub(crate) fn offset(&mut self, frames: usize) {
+        self.start += frames;
+        self.release += frames;
+        self.end += frames;
+        self.next_kick += frames;
+    }
+}
+
+pub(crate) fn bass_score(drums: &[Drum; 8], period: usize) -> Vec<Bass> {
     let kicks: Vec<_> = drums
         .iter()
         .filter(|hit| hit.lane == Lane::Kick)
@@ -211,19 +221,27 @@ fn render_drum(kit: &Kit<i16>, hit: Drum, output: &mut [f32]) -> Result<()> {
     Ok(())
 }
 
-fn render_bass(note: &Bass, output: &mut [f32]) {
+pub(crate) fn bass_voice(midi: f32, velocity: f32, gate: usize) -> Voice {
     let patch = Inst::SubBass.patch(&mut Rng::new(1));
     let kind = Kind::from_patch(&patch, &mut Rng::new(2));
-    let mut voice = Voice::new(
+    Voice::new(
         kind,
         Bus::Bass,
-        midi_to_hz(f32::from(note.midi)),
-        note.velocity,
+        midi_to_hz(midi),
+        velocity,
         0,
-        (note.release - note.start) as i64,
+        gate as i64,
         0.0,
         patch.gain * 0.55,
         3,
+    )
+}
+
+pub(crate) fn render_bass(note: &Bass, output: &mut [f32]) {
+    let mut voice = bass_voice(
+        f32::from(note.midi),
+        note.velocity,
+        note.release - note.start,
     );
     let len = output.len();
     let taper = frames(0.018);
@@ -249,13 +267,15 @@ impl Performance {
     }
 }
 
-fn performance(feel: Feel, kit: &Kit<i16>, period: usize) -> Result<Performance> {
-    let drums = drum_score(feel)?;
-    let notes = bass_score(&drums, period);
+pub(crate) fn render_drums(drums: &[Drum; 8], period: usize) -> Result<(Vec<f32>, Vec<f32>)> {
+    let kits = decode_as(DRUMS, |pcm| pcm)?;
+    let kit = kits
+        .iter()
+        .find(|kit| kit.name == KIT)
+        .ok_or("missing B1 drum kit")?;
     let mut kick = vec![0.0; period];
     let mut snare = vec![0.0; period];
-    let mut bass = vec![0.0; period];
-    for hit in drums {
+    for &hit in drums {
         let bus = if hit.lane == Lane::Kick {
             &mut kick
         } else {
@@ -263,6 +283,14 @@ fn performance(feel: Feel, kit: &Kit<i16>, period: usize) -> Result<Performance>
         };
         render_drum(kit, hit, bus)?;
     }
+    Ok((kick, snare))
+}
+
+fn performance(feel: Feel, period: usize) -> Result<Performance> {
+    let drums = drum_score(feel)?;
+    let notes = bass_score(&drums, period);
+    let (kick, snare) = render_drums(&drums, period)?;
+    let mut bass = vec![0.0; period];
     for note in &notes {
         render_bass(note, &mut bass);
     }
@@ -308,15 +336,10 @@ pub fn run(args: &[String]) -> Result<()> {
         return Err("cargo xtask work-rhythm OUT".into());
     };
     let folder = Path::new(out);
-    let kits = decode_as(DRUMS, |pcm| pcm)?;
-    let kit = kits
-        .iter()
-        .find(|kit| kit.name == KIT)
-        .ok_or("missing B1 drum kit")?;
     let period = frames(step_time(STEPS));
     let performances = Feel::ALL
         .into_iter()
-        .map(|feel| performance(feel, kit, period))
+        .map(|feel| performance(feel, period))
         .collect::<Result<Vec<_>>>()?;
     let peak = performances
         .iter()

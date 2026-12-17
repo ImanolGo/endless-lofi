@@ -22,3 +22,52 @@ At low playback volume, compare how the first bass note follows the kick, whethe
 ## Verification and listening result
 
 Two independent fixture runs produced identical WAVs and timing reports. The cached MIDI's SHA-256 matches the manifest, and its selected bars contain the eight scored kick and snare hits. In all three renders, the bass is silent for each kick's first 1,000 output frames. The middle two repetitions in each preview are byte-identical to copies of its two-bar loop. All three pairings and an identical control are available in the local `review.md` listening packet. On 17 December the owner heard very little difference between the template and straight takes in a blind pair, with a tentative preference for the template. Carry `groove-midi` (`drummer3/session2/25`) into the first B2 prototype and retain `straight` as a timing control. This records a working offline choice from one comparison.
+
+## B2 eight-bar comparison
+
+Use the A2 Work seed 1 late-hook fixture, or recapture its source and render in a new directory.
+
+```fish
+cargo xtask fixture work 1 listening/plan4/work-score-source --bar 17 --bars 9 --bank render-wav --score
+cargo xtask work-score listening/plan4/work-score-source listening/plan4/b2
+```
+
+The composer take uses the bass, keys and lead events from bars 17–24 of track 1
+in the Work seed 1 hook. The ninth marker closes the source window. The fixture
+keeps the original pitches, velocities and relative playing offsets, and scales
+onsets and gates from the source window at 88 BPM to the 84 BPM playback grid.
+Each variant uses the same fixed sub-bass and vibraphone patches. The comparison
+reperforms the composer’s score and uses the B1 drums under both takes.
+
+| Bars | Hand-written phrase |
+|---|---|
+| 1–2 | D2 pedal. Dm9 uses F3, A3, C4 and E4. G13/D uses F3, A3, B3 and E4. F3 and E4 sustain across the change. A4–C5–E5 answers before the second kick of bar 1. |
+| 3–4 | Repeat the complete two-bar score, including the bass pickup and reply. |
+| 5–6 | Play the two chords and bass without the reply. |
+| 7–8 | Keep the reply out and end the C2 pickup 80 ms earlier. |
+
+Both scores use the B1 hard Virtuosity kick and snare samples on the Groove
+MIDI template. Add `--straight` to a separate run for the B1 timing control.
+All four clips are stereo, 1,008,000 frames (22.857 s) at 44.1 kHz.
+The production comparison adds a shared stereo plate to the keys and lead
+(0.55 s decay, 12 ms predelay, 24% return) with a 25% parallel soft-clip blend
+on those voices. These settings are provisional. The dry versions use the
+same placements and gains before loudness matching. One constant gain per
+clip matches all four to a shared −18 LUFS target or lower, if needed to
+keep every clip below −1 dBTP. The manifest records the input hashes, scores,
+production settings and measured levels.
+
+Use [blind_pair.py](../tools/listening/blind_pair.py) to compare the writing
+with both mixes dry and again with both produced. Compare dry and produced
+within each score to hear whether the treatment helps the pocket and tail.
+Bars 1–4 (0:00–0:11.4) carry the statement and repeat. Bars 5–8
+(0:11.4–0:22.9) expose the space left by the answer and pickup. Reset playback
+to 0:00 after the end to compare the return. Keep pair keys closed until
+preferences or ties are recorded.
+
+The local packet is at `listening/plan4/b2/review.md`. B2 supplies the
+comparison. Choose the score and mix by ear before selecting the phrase for B3.
+
+The Groove MIDI packet measured −18.00 LUFS for each of the four source WAVs.
+The highest true peak was −5.05 dBTP. Normal 60-second seed 1 renders for all
+five stations matched the B1 baseline byte for byte.
