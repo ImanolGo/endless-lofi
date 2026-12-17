@@ -38,6 +38,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask work-score SOURCE OUT [--straight]
        cargo xtask work-slice OUT [RECORDED_WAV DOWNBEAT_FRAME]
        cargo xtask work-production SOURCE OUT
+       cargo xtask flute-study FIXTURE SAMPLES OUT
        cargo xtask assets
        cargo xtask groove
        cargo xtask android [install]
@@ -117,6 +118,12 @@ fn main() {
         }
         Some("work-production") => {
             if let Err(e) = xtask::work_score::production::run(&args[1..]) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Some("flute-study") => {
+            if let Err(e) = xtask::flute::run(&args[1..]) {
                 eprintln!("{e}");
                 std::process::exit(1);
             }

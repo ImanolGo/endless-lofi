@@ -2,6 +2,8 @@
 
 Listening and instrument notes for [PLAN4](PLAN4.md), 16 December 2026. Baseline `427a8e2`. Local WAVs in `listening/plan4/` are ignored by Git. These are exploratory listening notes. No shipped sound or asset bank changed.
 
+The [lead flute repair proposal](FLUTE4.md) records the focused follow-up on the lead's attacks and connected notes.
+
 ## Listen first
 
 The following two original sketches use the current Rust voices and plate with hand-written parts, envelopes and mixing in a local Rust harness (`studies.rs`). They bypass the song generator. They demonstrate a possible sound, without establishing how often the generator can achieve it.

@@ -5,6 +5,7 @@ pub mod audit;
 pub mod bench;
 pub mod budgets;
 pub mod determinism;
+pub mod flute;
 pub mod groove;
 pub mod instruments;
 pub mod kits;
