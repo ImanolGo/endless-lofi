@@ -51,11 +51,16 @@ The sources behind round 2 (tape and vinyl emulation, chorus and reverb designs,
 - Sonic Pi bundled samples (CC0, from Freesound; considered, not used). https://github.com/sonic-pi-net/sonic-pi/tree/dev/etc/samples
 - E-mu SP-1200 (12-bit, 26.04 kHz: the target of the kit treatment). https://en.wikipedia.org/wiki/E-mu_SP-1200
 - Versilian VCSL (CC0). https://versilian-studios.com/vcsl/
+- Versilian VSCO-2 CE concert flute (CC0). Sam Gossner and Simon Dalzell recorded the library and Elan Hickler edited the samples. The proposal pins the source and SFZ pitch mapping. [Lead flute proposal](FLUTE4.md) · [Library](https://github.com/sgossner/VSCO-2-CE/tree/440300901dfe9275fd84e0b7763af1f8443ae62e)
 - SFZ Instruments: pianos https://sfzinstruments.github.io/pianos/ · drums https://sfzinstruments.github.io/drums/ · basses https://sfzinstruments.github.io/basses/ · guitars https://sfzinstruments.github.io/guitars/
 - jRhodes3c / 3d. https://sfzinstruments.github.io/pianos/jrhodes3c/ · https://sfzinstruments.github.io/pianos/jrhodes3d/
 - FreePats. https://freepats.zenvoid.org/Synthesizer/synth-pad.html · https://freepats.zenvoid.org/Percussion/electric-percussion.html
 - Freesound (filter by CC0 / CC BY). https://freesound.org
 - SF3 compression (MuseScore). https://musescore.org/en/node/20818
+
+## Physical flute modeling
+
+- Gary P. Scavone and Perry R. Cook, *Real-time Computer Modeling of Woodwind Instruments* (1998). The lead flute proposal uses this as background for a possible waveguide prototype. [Paper](https://caml.music.mcgill.ca/lib/exe/fetch.php?media=publications:isma98_rtmodels.pdf) · [STK flute implementation](https://github.com/thestk/stk/blob/master/src/Flute.cpp)
 
 ## Synthesis and DSP techniques used in `synth.rs` / `fx.rs`
 

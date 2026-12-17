@@ -304,16 +304,16 @@ fn mix_pitched(
     [dry, produced]
 }
 
-fn levels(samples: &[f32]) -> Result<(f64, f64)> {
+pub(crate) fn levels(samples: &[f32]) -> Result<(f64, f64)> {
     if samples.iter().any(|x| !x.is_finite()) {
-        return Err("non-finite Work output".into());
+        return Err("non-finite audition output".into());
     }
     let mut meter = EbuR128::new(2, RATE, Mode::I | Mode::TRUE_PEAK)?;
     meter.add_frames_f32(samples)?;
     let loudness = meter.loudness_global()?;
     let peak = 20.0 * meter.true_peak(0)?.max(meter.true_peak(1)?).log10();
     if !loudness.is_finite() || !peak.is_finite() {
-        return Err("silent Work output".into());
+        return Err("silent audition output".into());
     }
     Ok((loudness, peak))
 }
@@ -335,7 +335,7 @@ fn write_wav(path: &Path, samples: &[f32]) -> Result<()> {
     Ok(())
 }
 
-fn write_matched(
+pub(crate) fn write_matched(
     out: &Path,
     clips: &mut [(&str, Vec<f32>)],
 ) -> Result<(f64, Vec<serde_json::Value>)> {
