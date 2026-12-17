@@ -1,12 +1,12 @@
 //! A4 audition through the normal player signal path, with local sample assets.
 
 use super::{load_samples_with_upper_take, smooth, Fixture, Recording, Result, RATE, SR};
-use crate::work_score::write_matched;
+use crate::work_score::{levels, write_matched};
 use endless_lofi_assets::{Instrument, Zone};
 use endless_lofi_core::fx::Biquad;
 use endless_lofi_core::score_trace::{ScoreEvent, ScoreNote};
 use endless_lofi_core::synth::Bus;
-use endless_lofi_core::{Engine, Mood};
+use endless_lofi_core::{Engine, Mood, SampleBank};
 use serde_json::json;
 use std::fs;
 use std::path::Path;
@@ -18,8 +18,9 @@ const KEEP_S: f32 = 3.2;
 const RELEASE_MS: u16 = 135;
 const ATTACK_S: f32 = 0.003;
 const END_FADE_S: f32 = 0.12;
+const LEAD_TRIM_DB: f32 = 2.3;
 
-fn pack(recordings: &[Recording]) -> Result<Vec<u8>> {
+fn make_instrument(recordings: &[Recording]) -> Result<Instrument> {
     let mut instrument = Instrument {
         name: PROTOTYPE.into(),
         replaces: "flute".into(),
@@ -80,17 +81,22 @@ fn pack(recordings: &[Recording]) -> Result<Vec<u8>> {
             gain_db: 0.0,
         });
     }
-    Ok(endless_lofi_assets::ins_format::encode(&[instrument]))
+    Ok(instrument)
 }
 
-fn render(fixture: &Fixture, replaced_lead: &str, pack: &[u8], frames: usize) -> Result<Rendered> {
+fn render(
+    fixture: &Fixture,
+    replaced_lead: &str,
+    flute: Option<&Instrument>,
+    frames: usize,
+) -> Result<Rendered> {
     let mood = Mood::from_name(&fixture.mood).ok_or("unknown production mood")?;
     let mut instruments = endless_lofi_assets::default_instruments();
     if replaced_lead != SAX {
         instruments.retain(|i| i.name != SAX);
     }
-    if replaced_lead == PROTOTYPE {
-        instruments.extend(endless_lofi_assets::ins_format::decode(pack)?);
+    if let Some(flute) = flute {
+        instruments.push(flute.clone());
     }
     let mut bank = endless_lofi_assets::drum_bank();
     endless_lofi_assets::add_instruments(&mut bank, instruments);
@@ -103,6 +109,7 @@ fn render(fixture: &Fixture, replaced_lead: &str, pack: &[u8], frames: usize) ->
         .ok_or("production window overflow")?;
     let fade = (0.008 * SR) as usize;
     let mut output = Vec::with_capacity(frames * 2);
+    let mut lead_stem = Vec::with_capacity(frames * 2);
     let mut notes = Vec::new();
     let mut lead_ids = Vec::new();
     let mut lead_sample_roots = Vec::new();
@@ -136,6 +143,7 @@ fn render(fixture: &Fixture, replaced_lead: &str, pack: &[u8], frames: usize) ->
             let at = frame - start;
             let edge = at.min(frames - 1 - at).min(fade) as f32 / fade as f32;
             output.extend(tap.mix.map(|x| x * edge));
+            lead_stem.extend(tap.dry[Bus::Lead as usize]);
         }
     }
     if engine.instrument_name(1) != replaced_lead
@@ -153,6 +161,7 @@ fn render(fixture: &Fixture, replaced_lead: &str, pack: &[u8], frames: usize) ->
         notes,
         lead_count: lead_ids.len(),
         lead_sample_roots,
+        dry_lead_lufs: levels(&lead_stem)?.0,
     })
 }
 
@@ -175,6 +184,7 @@ struct Rendered {
     notes: Vec<[u64; 9]>,
     lead_count: usize,
     lead_sample_roots: Vec<f32>,
+    dry_lead_lufs: f64,
 }
 
 pub fn run(args: &[String]) -> Result<()> {
@@ -193,11 +203,26 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     let frames = fixture.frames * 2;
     let recordings = load_samples_with_upper_take(Path::new(samples), "v2")?;
-    let pack = pack(&recordings)?;
-    let dry = render(&fixture, "flute", &pack, frames)?;
-    let sax = render(&fixture, SAX, &pack, frames)?;
-    let sampled = render(&fixture, PROTOTYPE, &pack, frames)?;
-    if dry.notes != sax.notes || dry.notes != sampled.notes {
+    let pcm = make_instrument(&recordings)?;
+    let pack = endless_lofi_assets::ins_format::encode(std::slice::from_ref(&pcm));
+    let decoded = endless_lofi_assets::ins_format::decode(&pack)?;
+    let packed = decoded.first().ok_or("missing packed flute instrument")?;
+    let dry = render(&fixture, "flute", None, frames)?;
+    let sax = render(&fixture, SAX, None, frames)?;
+    let sampled = render(&fixture, PROTOTYPE, Some(packed), frames)?;
+    let sampled_pcm = render(&fixture, PROTOTYPE, Some(&pcm), frames)?;
+    let mut matched = packed.clone();
+    let mut level_bank = SampleBank::new();
+    endless_lofi_assets::add_instruments(&mut level_bank, vec![packed.clone()]);
+    let level = endless_lofi_core::sampler::instrument_level(&level_bank, 0, 0);
+    // Store the trimmed level so the loader does not normalize the trim away.
+    matched.levels = vec![level * 10.0_f32.powf(-LEAD_TRIM_DB / 20.0)];
+    let sampled_matched = render(&fixture, PROTOTYPE, Some(&matched), frames)?;
+    if dry.notes != sax.notes
+        || dry.notes != sampled.notes
+        || dry.notes != sampled_pcm.notes
+        || dry.notes != sampled_matched.notes
+    {
         return Err("production takes did not play the same score".into());
     }
 
@@ -210,6 +235,8 @@ pub fn run(args: &[String]) -> Result<()> {
             ("synth", dry.audio),
             ("stock-sax", sax.audio),
             ("sampled", sampled.audio),
+            ("sampled-pcm", sampled_pcm.audio),
+            ("sampled-matched", sampled_matched.audio),
         ],
     )?;
     let report = json!({
@@ -217,6 +244,10 @@ pub fn run(args: &[String]) -> Result<()> {
         "start_frame": fixture.first_frame, "fixture_commit": fixture.commit,
         "sample_rate_hz": RATE, "score_events_matched": dry.notes.len(),
         "lead_notes": sampled.lead_count, "sampled_roots": sampled.lead_sample_roots,
+        "dry_lead_lufs": {"synth":dry.dry_lead_lufs, "stock_sax":sax.dry_lead_lufs,
+            "sampled":sampled.dry_lead_lufs, "sampled_pcm":sampled_pcm.dry_lead_lufs,
+            "sampled_matched":sampled_matched.dry_lead_lufs},
+        "lead_trim_db": LEAD_TRIM_DB,
         "packed_bytes": pack.len(), "packed_gzip_bytes": crate::budgets::gzipped(&pack),
         "bank_sample_rate_hz": BANK_RATE, "sample_window_s": KEEP_S,
         "samples": recordings.iter().map(|r| json!({"file": r.filename, "sha256": r.sha256, "root": r.root})).collect::<Vec<_>>(),

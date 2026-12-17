@@ -222,8 +222,11 @@ The command warms up the regular engine from track start and plays an
 eight-bar comparison. Each arm uses the normal production path and
 complete backing bank. The lead is the instrument selected with the
 sax recording omitted, the shipping tenor sax replacement, or the
-prototype concert flute in the sax audition slot. The command checks
-that all three play the same note events, including timing and velocity.
+prototype concert flute in the sax audition slot. The two prototype
+arms play the same preparation directly from PCM or through the asset
+codec. A separate packed arm trims its lead by 2.3 dB before the mix to
+match the synth's measured dry lead level. All five play the same note events,
+including timing and velocity.
 It lists the actual sample roots used and matches finished mix loudness.
 
 The local five-root bank uses mono 22.05 kHz samples, retained for up to
@@ -241,8 +244,51 @@ measured 10.58 MB gzipped per listener and passed `cargo xtask budgets
 put that estimate at about 10.71 MB against the 11 MB limit. A release
 build would still need its own packaging and platform checks.
 
-The local listening packet is at `listening/plan4/a4-production/review.md`.
+The first listening packet is at `listening/plan4/a4-production/review.md`.
 All seven anonymous pairs matched to the 0.01 LU meter precision, and the
-control files are byte-identical. An independent run reproduced both
-manifests, the six mixes and the packed banks. Normal 60 s seed-1
-playback reproduced byte for byte for all five stations.
+control files are byte-identical. Normal 60 s seed-1 playback reproduced
+byte for byte for all five stations.
+
+### Full-mix listening result
+
+GPT-6.3 Astra heard both sides of all seven pairs end to end through
+24 kHz mono excerpts. The offline fixture at `2f4319b` against
+`c3e0ec2` received a **PASS**. The first six mixes compare the synth, sax
+and packed prototype.
+
+| Pair | Relax | Work |
+|---|---|---|
+| 01, synth and sample | Synth, slight | Synth, slight |
+| 02, stock sax and sample | Stock sax | Sampled flute |
+| 03, synth and stock sax | Stock sax | Synth |
+| Identical Relax control | Tie | |
+
+Both synth-over-sample preferences were low confidence. Relax's glassier
+sample edge became noticeable through the hold around 19.8–22 s. The sax
+left more space for the taps. In Work the sampled flute separated from
+the bass reply around 6.7–8 s, and the synth sat back a little on the
+upper turn. The dry-backing trial favoured the sample more consistently.
+Keep the current lead policy for these two stations while the production
+comparison is open. Stereo balance and extended listening remain open.
+
+The packed and uncompressed sample mixes had dry lead levels within 0.002 LU
+of each other. Their mix differences sat 52.6 dB below PCM in Relax and
+57.7 dB below PCM in Work. Astra tied both codec pairs and heard the same
+glassiness on both sides. The packed lead before trim was about 2.3 LU
+louder than the synth in both stations. Finished mix matching alone left
+that balance difference in place.
+
+The 2.3 dB trim matched the synth's dry lead within 0.02 LU in both hooks.
+Astra tied the two sampled lead levels. In both comparisons of the synth
+against the lead-matched sample, Astra slightly preferred the synth,
+with low confidence in Relax and low to medium confidence in Work. It
+heard a rounder line in Relax at 20.5–25 s and smoother Work turns at
+13.5–15.5 and 18.5–20 s. The sample still had a slightly glassy edge.
+The level comparison is at `listening/plan4/a4-production-level/review.md`.
+
+All ten mixes, both banks and both manifests reproduced byte for byte.
+The original six mix WAVs reproduced after adding the codec and level
+controls. All 13 blind pairs matched within 0.01 LU and peaked at or
+below −4.43 dBTP. The next A4 comparison takes the Rust articulation
+prototype through this production path with the same backing and
+matched lead levels.
