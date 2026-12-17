@@ -6,14 +6,14 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 
 - [x] [Instrument review](PRODUCTION4.md) — local seed-1 solos, sample tuning screen, matched comparisons and two synth studies. These are exploratory results.
 
-**A3 approved on 17 December.** The [movement guide](MOVEMENT4.md) records the verified comparisons. **B1 fixture verified and auditioned.** The owner heard very little difference between the straight and template takes, with a tentative preference for the template. **B2 supplies four level-matched [Work comparisons](WORK4.md#b2-eight-bar-comparison).** Audition the scores and mixes before choosing the phrase for B3.
+**A3 approved on 17 December.** The [movement guide](MOVEMENT4.md) records the verified comparisons. **B1 fixture verified and auditioned.** The owner heard very little difference between the straight and template takes, with a tentative preference for the template. **B2 auditioned.** The [owner and Astra listening notes](WORK4.md#listening-result) identify the hand-written score for B3. Use the produced mix as the working reference and retain the dry control.
 
 - [x] A0 — reproducible listening fixtures, hidden keys and aligned exports
 - [x] A1 — measured decoded sample tuning and playback across zone boundaries. Listening to the flagged cases remains open before any retune.
 - [x] A2 — trace sounding notes across chord changes and loop joins, and render the diagnostic comparisons
 - [x] A3 — isolated pitch movement and rendered matched comparisons. Choose any repair after listening.
 - [x] B1 — straight, template and hand-played drum fixtures verified. Carry the tentatively preferred Groove MIDI take into B2.
-- [x] B2 — render and verify the four eight-bar score and production comparisons. The B3 selection awaits listening.
+- [x] B2 — render and audition the four eight-bar score and production comparisons
 - [ ] B3 — compare played, printed and recorded phrases (E2, Q7 slices)
 - [ ] B4 — select the chain in context and document S0
 - [ ] B5 — pin assets and test deterministic preparation (S1)
