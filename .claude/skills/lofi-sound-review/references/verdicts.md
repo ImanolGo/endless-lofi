@@ -12,6 +12,8 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Decisions
 
+- **2026-12-17, #163 (PLAN4 B2):** dry Pair 01 sounded like two different songs. The owner leaned toward A and heard occasional loud, glockenspiel-like attacks in B. A was the hand-written Work score. Use it as the working B3 score and carry the attack-level concern into B4.
+
 - **2026-12-15 (K3):** work and energize no longer use the two-breakdown form or the classic form with a B section, and work's tracks run 3.5 to 4.5 minutes (`MoodParams::track_length`). The owner chose to change work's forms after K2 and K3 showed that subtraction alone couldn't reach the target.
 - **2026-12-15 (K2):** loop-likeness targets are per mood: focus and work ≥ 0.56, energize ≥ 0.50, relax ≥ 0.40, sleep ≥ 0.27 (per track). Relax and sleep are nearer ambient, so they are held where they are, not pushed.
 - **2026-12-15 (K1):** the listening panel (E1, and the panel's part of E2 and E3) waits until the composition and the sound are finished.

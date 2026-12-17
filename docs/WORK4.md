@@ -71,3 +71,34 @@ comparison. Choose the score and mix by ear before selecting the phrase for B3.
 The Groove MIDI packet measured −18.00 LUFS for each of the four source WAVs.
 The highest true peak was −5.05 dBTP. Normal 60-second seed 1 renders for all
 five stations matched the B1 baseline byte for byte.
+
+### Listening result
+
+On 17 December the owner heard two distinct songs in the dry Pair 01 and
+flagged occasional loud, glockenspiel-like strikes in B. Pair 01 A was the
+hand-written phrase and B was the current composer. Use A as the working
+score preference for B3. Both takes use the vibraphone patch for keys and
+lead. In B, the lead reaches C6 at 8.67 s with its highest note velocity.
+That gives a place to check the attack by ear.
+
+On 17 December GPT-6.3 Astra gave the B2 fixture a **PASS** after a blind
+review and unblinding. It heard all ten clips from all five pairs, with
+overlapping excerpts covering each 22.86 s clip at 24 kHz. Stereo presentation
+and long-session comfort remain unverified. The review covered Work seed 1,
+baseline `1168224`, candidate `58d4c75` (merged as `8495a13`).
+
+| Pair | Astra preference | What stood out |
+|---|---|---|
+| 01, dry scores | A, hand-written | The answer at 0.9–2.1 s and 6.6–7.8 s leaves room for the kick. The composer's high strikes dominate at 8.7–10.7 s and 20.1–22.1 s. |
+| 02, produced scores | A, hand-written | The short tail connects the reply to its gap. The composer's upper notes still pull attention from the beat. |
+| 03, composer mixes | A, produced, slight | The treatment softens the chime a little. The brightest notes still stand out. |
+| 04, hand-written mixes | A, produced, slight | The note endings have a little space. The versions are nearly tied after 11.4 s, where the regular snare stands out. |
+| 05, identical control | Tie | The rising figure, backbeat and decay match. |
+
+Use the hand-written phrase with the produced mix as the B3 reference and
+keep the dry mix as a control. Check the backbeat in the sparse second half
+and the return from bar 8 into bar 1. In B4, compare the untreated composer
+lead with a take that reduces its loudest high strikes by 2–3 dB. Start with
+the C6 at 8.67 s, match overall loudness and check that quieter replies keep
+their attack. A level-matched lead-bus compressor is a candidate for that
+comparison. B2 auditioned the plate and saturation together.
