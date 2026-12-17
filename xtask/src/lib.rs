@@ -18,6 +18,7 @@ pub mod textures;
 pub mod variety;
 pub mod web;
 pub mod work_rhythm;
+pub mod work_score;
 
 use ebur128::{EbuR128, Mode};
 use endless_lofi_core::{Engine, Mood};
