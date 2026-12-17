@@ -1,15 +1,13 @@
 //! Offline PLAN4 A4 comparison on the same captured hook.
 
 use crate::work_score::{levels, write_matched};
-use endless_lofi_core::fx::Biquad;
 use endless_lofi_core::rng::Rng;
-use endless_lofi_core::synth::{Bus, Inst, Kind, Voice};
+use endless_lofi_core::synth::{Bus, FluteArticulation, Inst, Kind, Voice};
 use endless_lofi_core::theory::midi_to_hz;
 use hound::{SampleFormat, WavReader};
 use serde::Deserialize;
 use serde_json::json;
 use std::error::Error;
-use std::f32::consts::TAU;
 use std::fs;
 use std::path::Path;
 
@@ -18,7 +16,6 @@ pub mod production;
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const RATE: u32 = 44_100;
 const SR: f32 = RATE as f32;
-const CONNECT_S: f32 = 0.1;
 const ROOTS: [(u8, &str); 5] = [(69, "A3"), (72, "C4"), (76, "E4"), (81, "A4"), (84, "C5")];
 
 #[derive(Deserialize)]
@@ -209,7 +206,7 @@ fn smooth(t: f32) -> f32 {
 }
 
 fn rendered_frames(note: &Note) -> usize {
-    note.gate + (0.8 * SR) as usize
+    note.gate + (FluteArticulation::TAIL_S * SR) as usize
 }
 
 fn synth_voice(note: &Note, kind: Kind, gain: f32) -> Voice {
@@ -228,31 +225,12 @@ fn synth_voice(note: &Note, kind: Kind, gain: f32) -> Voice {
 
 fn articulate(note: &Note, connected: bool, out: &mut [f32]) {
     let hz = midi_to_hz(note.midi);
-    let mut air_hp = Biquad::highpass(SR, hz * 0.9, 0.707);
-    let mut air_lp = Biquad::lowpass(SR, hz * 3.2, 0.707);
+    let mut flute = FluteArticulation::new(SR, note.midi, connected, 5.0, 0.004);
     let mut rng = Rng::new(note.id + 1);
-    let mut phase = 0.0_f32;
-    let (delay, attack, chiff) = if connected {
-        (0.0, 0.028, 0.24)
-    } else {
-        (0.014, 0.064, 0.72)
-    };
-    let register = ((note.midi - 67.0) / 18.0).clamp(0.0, 1.0);
     for (i, dst) in out.iter_mut().enumerate() {
         let t = i as f32 / SR;
         let release = i.saturating_sub(note.gate) as f32 / SR;
-        let grow = smooth((t - delay) / attack);
-        let hold = (-release / 0.135).exp();
-        let pressure = (0.32 + 0.47 * note.velocity + 0.21 * register) * grow * hold;
-        let tone = (phase * TAU).sin()
-            + (0.085 + 0.26 * pressure) * (2.0 * phase * TAU).sin()
-            + (0.028 + 0.11 * pressure) * (3.0 * phase * TAU).sin();
-        // Keep the nominal baseline vibrato while testing articulation.
-        let vib = ((t - 0.25) / 0.4).clamp(0.0, 1.0);
-        phase = (phase + hz * (1.0 + 0.004 * vib * (TAU * 5.0 * t).sin()) / SR).fract();
-        let air = air_lp.process(air_hp.process(rng.bipolar()));
-        let breath = smooth(t / 0.007) * (0.10 * pressure + chiff * (-t / 0.047).exp());
-        *dst += note.velocity * 0.85 * (tone * grow * hold + air * breath);
+        *dst += note.velocity * 0.85 * flute.next(SR, hz, t, release, note.velocity, rng.bipolar());
     }
 }
 
@@ -262,8 +240,8 @@ fn synthesize(notes: &[Note], samples: &[Recording], frames: usize) -> [Vec<f32>
     let mut previous_end = None;
     for note in notes {
         let last = (note.start + rendered_frames(note)).min(frames);
-        let connected =
-            previous_end.is_some_and(|end| note.start <= end + (SR * CONNECT_S) as usize);
+        let connected = previous_end
+            .is_some_and(|end| note.start <= end + (SR * FluteArticulation::CONNECT_S) as usize);
         previous_end = Some(note.start + note.gate);
         let mut rng = Rng::new(note.id + 1);
         let mut stock = synth_voice(note, Kind::from_patch(&preset, &mut rng), preset.gain);

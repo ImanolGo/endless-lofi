@@ -292,3 +292,66 @@ controls. All 13 blind pairs matched within 0.01 LU and peaked at or
 below −4.43 dBTP. The next A4 comparison takes the Rust articulation
 prototype through this production path with the same backing and
 matched lead levels.
+
+### Rust articulation through the full mix
+
+```fish
+mkdir -p listening/plan4/a4-native
+cargo xtask flute-articulation listening/plan4/flute-review/relax-3-flute listening/plan4/a4-native/relax
+cargo xtask flute-articulation listening/plan4/flute-review/work-21-flute listening/plan4/a4-native/work
+```
+
+The audition uses the original Rust articulation from the dry study in
+the engine's lead voice, with the track's existing vibrato rate and depth.
+The listening-only switch acts on synthesized lead flutes. Other
+instruments, note timing, pitch, velocity, gates, backing and mix
+follow the same engine path. The phrase state uses the scheduled gates
+and resets on the next track. The report counts fresh and connected
+attacks to verify which notes used the prototype.
+
+The baseline and the articulated voice run from the same track start
+through the same eight bars. The fixture measures the isolated dry lead,
+re-renders the prototype with a fixed gain to match the synth, and
+then matches the finished stereo mixes. It checks the complete
+note-event trace and requires the lead levels to agree within 0.02 LU.
+The acoustic samples are unnecessary for this comparison.
+
+| Hook | Fresh attacks | Connected attacks | Prototype lead correction |
+|---|---:|---:|---:|
+| Relax seed 3 | 12 | 18 | −0.129 dB |
+| Work seed 21 | 8 | 4 | −0.111 dB |
+
+The complete 91-event Relax and 159-event Work score traces matched. All
+four mixes measured −18.00 LUFS and peaked below −4.92 dBTP. Both leads
+matched within 0.01 LU. A repeat run produced the same WAVs and manifests.
+Both earlier dry and sampled production fixtures reproduced byte for
+byte, as did newly rebuilt 60-second normal playback for all five
+stations. The identical pair's WAVs are byte-identical. The packet is
+at `listening/plan4/a4-native/review.md`.
+
+GPT-6.3 Astra listened to both sides of all three pairs in full through
+24 kHz mono excerpts. The offline fixture at `948a905` against
+`93746b1` received a **PASS**. Both station pairs tied with medium
+confidence. Astra heard the same regular high returns in Relax around
+16 and 23 s and a clear bass reply in Work around 6–8 and 18–20 s.
+The identical control tied with high confidence. The signal difference
+was about −24 dB relative to the Relax mix and −30 dB relative to the
+Work mix. The production audition established no audible preference.
+
+The command also writes `solo-synth.wav` and `solo-articulated.wav`
+from the dry lead taps in the exact same renders. Their solo loudness is
+matched separately. These files let the short attacks and breath tails
+be judged on the same timeline as the full mix.
+
+The supplemental blind review also received a **PASS** from GPT-6.3
+Astra. It preferred the articulation in both lead solos with medium
+confidence. In Relax (mix 3.25–13.15 s), the turn around 6–8.5 s in the
+mix connects with less sustained breath noise. The higher note around
+9 s can sound too pure. In Work (mix 0–8.5 s), the attacks around 1.5
+and 3 s are clearer, and the reply at 5.9–7.9 s sounds rounded through
+its release. The mono solo excerpts matched within 0.02 LU and adding
+the exports left all four reviewed full mixes byte-identical. The
+packet is at `listening/plan4/a4-native-solos/review.md`.
+
+The two short mono comparisons leave stereo and longer listening
+open. The synth remains the default. A4's release decision is open.
