@@ -6,7 +6,7 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 
 - [x] [Instrument review](PRODUCTION4.md) — local seed-1 solos, sample tuning screen, matched comparisons and two synth studies. These are exploratory results.
 
-**A3 approved on 17 December.** The [movement guide](MOVEMENT4.md) records the verified comparisons. **B1 fixture verified and auditioned.** The owner heard very little difference between the straight and template takes, with a tentative preference for the template. **B2 auditioned.** The [owner and Astra listening notes](WORK4.md#listening-result) identify the hand-written score for B3. Use the produced mix as the working reference and retain the dry control.
+**A3 approved on 17 December.** The [movement guide](MOVEMENT4.md) records the verified comparisons. **B1 fixture verified and auditioned.** The owner heard very little difference between the straight and template takes, with a tentative preference for the template. **B2 auditioned.** The [owner and Astra listening notes](WORK4.md#listening-result) identify the hand-written score for B3. Use the produced mix as the working reference and retain the dry control. **B3 live and printed fixture ready.** The [recording guide](WORK4.md#b3-live-keys-and-phrase-playback) covers the original two-bar take needed to finish the comparison.
 
 - [x] A0 — reproducible listening fixtures, hidden keys and aligned exports
 - [x] A1 — measured decoded sample tuning and playback across zone boundaries. Listening to the flagged cases remains open before any retune.
@@ -14,7 +14,7 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 - [x] A3 — isolated pitch movement and rendered matched comparisons. Choose any repair after listening.
 - [x] B1 — straight, template and hand-played drum fixtures verified. Carry the tentatively preferred Groove MIDI take into B2.
 - [x] B2 — render and audition the four eight-bar score and production comparisons
-- [ ] B3 — compare played, printed and recorded phrases (E2, Q7 slices)
+- [ ] B3 — compare played, printed and recorded phrases (E2, Q7 slices). Live and printed variants available. A played take is pending.
 - [ ] B4 — select the chain in context and document S0
 - [ ] B5 — pin assets and test deterministic preparation (S1)
 - [ ] C1 — generalize Work to unseen seeds
