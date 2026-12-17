@@ -17,6 +17,7 @@ use std::error::Error;
 use std::fs;
 use std::path::Path;
 
+pub mod production;
 pub mod slice;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -206,6 +207,10 @@ fn written_score(mut bass: Vec<Bass>, pair_frames: usize) -> (Vec<Note>, Vec<Bas
 }
 
 fn render_note(output: &mut [f32], note: &Note) {
+    render_note_at_gain(output, note, 1.0);
+}
+
+fn render_note_at_gain(output: &mut [f32], note: &Note, level: f32) {
     let mut voice = match note.part {
         Part::Bass => bass_voice(note.midi, note.velocity, note.gate),
         Part::Keys | Part::Lead => {
@@ -222,7 +227,7 @@ fn render_note(output: &mut [f32], note: &Note) {
                 0,
                 note.gate as i64,
                 0.0,
-                patch.gain * gain,
+                patch.gain * gain * level,
                 6,
             )
         }
