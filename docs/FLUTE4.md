@@ -203,3 +203,46 @@ glassy edge in every arm, including the raw handle. This points to the
 recorded attack. Compare an alternate soft B5 take at matched level,
 first solo and then at the 8.9 s Relax entrance. Stereo presentation and
 long-session fatigue require separate listening.
+
+## Production-mix comparison
+
+The additional B5 audition used the VSCO C5-file v2 sustain at the same
+MIDI 84 root. The two takes measured 1046.45 Hz in the sustain window.
+At matched level Astra preferred the alternate in solo and slightly
+preferred it with backing around the 8.84 and 9.04 s entrances. Carry that
+take into the full production mix. [Alternate take](https://github.com/sgossner/VSCO-2-CE/blob/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Flute/susNV/LDFlute_susNV_C5_v2_1.wav)
+
+```fish
+mkdir -p listening/plan4/a4-production
+cargo xtask flute-production listening/plan4/flute-review/relax-3-flute training/plan4-vsco-flute listening/plan4/a4-production/relax
+cargo xtask flute-production listening/plan4/flute-review/work-21-flute training/plan4-vsco-flute listening/plan4/a4-production/work
+```
+
+The command warms up the regular engine from track start and plays an
+eight-bar comparison. Each arm uses the normal production path and
+complete backing bank. The lead is the instrument selected with the
+sax recording omitted, the shipping tenor sax replacement, or the
+prototype concert flute in the sax audition slot. The command checks
+that all three play the same note events, including timing and velocity.
+It lists the actual sample roots used and matches finished mix loudness.
+
+The local five-root bank uses mono 22.05 kHz samples, retained for up to
+3.2 s, with a 3 ms input fade and a 120 ms fade at the end of the buffer.
+The loader uses the normal engine sampler, tuning, and level calibration.
+The report gives the encoded and gzipped bank sizes. The downloaded
+source audio and the prototype bank stay in the local test folders.
+
+All six mixes measured −18.00 LUFS and peaked at or below −4.52 dBTP.
+Relax played 30 lead events and Work played 12. The complete note traces
+matched across all three versions per station. The prototype bank is
+142,996 bytes encoded and 133,754 bytes gzipped. The current stock site
+measured 10.58 MB gzipped per listener and passed `cargo xtask budgets
+--check`. Adding the prototype as a separate after-start download would
+put that estimate at about 10.71 MB against the 11 MB limit. A release
+build would still need its own packaging and platform checks.
+
+The local listening packet is at `listening/plan4/a4-production/review.md`.
+All seven anonymous pairs matched to the 0.01 LU meter precision, and the
+control files are byte-identical. An independent run reproduced both
+manifests, the six mixes and the packed banks. Normal 60 s seed-1
+playback reproduced byte for byte for all five stations.

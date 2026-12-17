@@ -13,6 +13,8 @@ use std::f32::consts::TAU;
 use std::fs;
 use std::path::Path;
 
+pub mod production;
+
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 const RATE: u32 = 44_100;
 const SR: f32 = RATE as f32;
@@ -142,10 +144,15 @@ struct Recording {
 }
 
 fn load_samples(folder: &Path) -> Result<Vec<Recording>> {
+    load_samples_with_upper_take(folder, "v1")
+}
+
+fn load_samples_with_upper_take(folder: &Path, upper_take: &str) -> Result<Vec<Recording>> {
     ROOTS
         .into_iter()
         .map(|(root, name)| {
-            let filename = format!("LDFlute_susNV_{name}_v1_1.wav");
+            let take = if root == 84 { upper_take } else { "v1" };
+            let filename = format!("LDFlute_susNV_{name}_{take}_1.wav");
             let bytes = fs::read(folder.join(&filename))?;
             let mut wav = WavReader::new(std::io::Cursor::new(&bytes))?;
             let spec = wav.spec();
