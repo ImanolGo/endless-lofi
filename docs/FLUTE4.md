@@ -196,7 +196,10 @@ still heard a glassy chirp around 0.6, 2.2 and 8.9 s in the Relax solo.
 The B5 attacks at 0.481, 2.170 and 8.844 s use the same MIDI 84 recording
 shifted down a semitone. Its first stored sample is nonzero after the
 onset trim. At the audition's level, that introduces a one-sample step at
-about −58 to −55 dBFS on those attacks. Compare the raw breath with an
-isolated native-rate retrigger and a short click-suppressing fade before
-choosing a production treatment. The short mono clips establish neither
-stereo presentation nor long-session fatigue.
+about −58 to −55 dBFS on those attacks. An isolated B5 probe compared that
+trigger with a 3 ms fade and a raw handle starting 30 ms earlier. The
+fade eliminated the measured step. Astra tied both pairs and heard the
+glassy edge in every arm, including the raw handle. This points to the
+recorded attack. Compare an alternate soft B5 take at matched level,
+first solo and then at the 8.9 s Relax entrance. Stereo presentation and
+long-session fatigue require separate listening.
