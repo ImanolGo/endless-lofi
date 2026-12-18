@@ -15,7 +15,7 @@ use std::process::{Command as Process, Stdio};
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-pub const USAGE: &str = "cargo xtask fixture MOOD SEED OUT [--track N] [--bar N] [--bars N]
+pub const USAGE: &str = "cargo xtask fixture MOOD SEED OUT [--track N] [--bar N --bars N | --whole-track]
        [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score] [--movement MODE] [--mute-bed]";
 
 const FILES: [&str; 16] = [
@@ -134,6 +134,7 @@ struct Fixture {
     track: u64,
     start_bar: u32,
     bars: u32,
+    whole_track: bool,
     rate: u32,
     bank: Bank,
     max_seconds: u32,
@@ -154,6 +155,7 @@ pub fn export(args: &[String]) -> Result<()> {
         track: 1,
         start_bar: 1,
         bars: 9,
+        whole_track: false,
         rate: 44_100,
         bank: Bank::RenderWav,
         max_seconds: 600,
@@ -163,10 +165,15 @@ pub fn export(args: &[String]) -> Result<()> {
         movement: None,
     };
     let mut flags = flags.iter();
+    let mut explicit_range = false;
     while let Some(flag) = flags.next() {
         match flag.as_str() {
             "--score" => {
                 config.score = true;
+                continue;
+            }
+            "--whole-track" => {
+                config.whole_track = true;
                 continue;
             }
             "--mute-bed" => {
@@ -179,8 +186,14 @@ pub fn export(args: &[String]) -> Result<()> {
         match flag.as_str() {
             "--movement" => config.movement = Some((value.clone(), movement(value)?)),
             "--track" => config.track = value.parse()?,
-            "--bar" => config.start_bar = value.parse()?,
-            "--bars" => config.bars = value.parse()?,
+            "--bar" => {
+                config.start_bar = value.parse()?;
+                explicit_range = true;
+            }
+            "--bars" => {
+                config.bars = value.parse()?;
+                explicit_range = true;
+            }
             "--rate" => config.rate = value.parse()?,
             "--max-seconds" => config.max_seconds = value.parse()?,
             "--bank" => {
@@ -201,6 +214,9 @@ pub fn export(args: &[String]) -> Result<()> {
             }
             flag => return Err(format!("unknown fixture option {flag}").into()),
         }
+    }
+    if config.whole_track && explicit_range {
+        return Err("--whole-track cannot be combined with --bar or --bars".into());
     }
     if config.track == 0 || config.start_bar == 0 || config.bars == 0 || config.max_seconds == 0 {
         return Err("track, bar, bars and max-seconds must be positive".into());
@@ -250,7 +266,7 @@ fn movement(mode: &str) -> Result<Movement> {
 
 impl Fixture {
     fn render(&self) -> Result<()> {
-        let end_bar = self
+        let mut end_bar = self
             .start_bar
             .checked_add(self.bars)
             .ok_or("bar range overflow")?;
@@ -322,6 +338,9 @@ impl Fixture {
                     }
                     debug_assert!(first < frame);
                 } else if status.track == self.track && bar == self.start_bar {
+                    if self.whole_track {
+                        end_bar = status.bars.checked_add(1).ok_or("bar range overflow")?;
+                    }
                     fs::create_dir(&self.out)?;
                     files = FILES
                         .iter()
@@ -389,7 +408,7 @@ impl Fixture {
             tapped.finish_score_trace();
             trace.collect(&tapped)?;
             trace.write(&self.out.join("score.json"), self.rate, first, end)?;
-            if self.score {
+            if self.score && !self.whole_track {
                 crate::score::previews(&self.out)?;
             }
         }
@@ -406,6 +425,9 @@ impl Fixture {
         }
         if self.mute_bed {
             manifest["mute_bed"] = json!(true);
+        }
+        if self.whole_track {
+            manifest["whole_track"] = json!(true);
         }
         let mut out = fs::File::create(self.out.join("fixture.json"))?;
         serde_json::to_writer_pretty(&mut out, &manifest)?;
