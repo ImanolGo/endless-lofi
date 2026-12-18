@@ -1476,8 +1476,6 @@ fn one_pole(cutoff: f32, sr: f32) -> f32 {
 pub struct Voice {
     #[cfg(feature = "listening")]
     pub(crate) score: Option<crate::score_trace::ScoreVoice>,
-    #[cfg(feature = "listening")]
-    pub(crate) listening_muted: bool,
     pub kind: Kind,
     pub bus: Bus,
     /// Samples since note-on. Negative = still waiting (swing/humanize delay).
@@ -1553,8 +1551,6 @@ impl Voice {
         Self {
             #[cfg(feature = "listening")]
             score: None,
-            #[cfg(feature = "listening")]
-            listening_muted: false,
             kind,
             bus,
             t: -delay.max(0),

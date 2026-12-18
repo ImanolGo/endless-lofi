@@ -16,7 +16,8 @@ use std::process::{Command as Process, Stdio};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub const USAGE: &str = "cargo xtask fixture MOOD SEED OUT [--track N] [--bar N --bars N | --whole-track]
-       [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score] [--movement MODE] [--mute-bed] [--sparse-work-hook]";
+       [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score] [--movement MODE] [--mute-bed]
+       [--sparse-work-hook | --stock-work-hook]";
 
 const FILES: [&str; 16] = [
     "mix",
@@ -141,7 +142,7 @@ struct Fixture {
     commands: Vec<(u64, Command)>,
     score: bool,
     mute_bed: bool,
-    sparse_work_hook: bool,
+    sparse_work_hook: Option<bool>,
     movement: Option<(String, Movement)>,
 }
 
@@ -163,7 +164,7 @@ pub fn export(args: &[String]) -> Result<()> {
         commands: Vec::new(),
         score: false,
         mute_bed: false,
-        sparse_work_hook: false,
+        sparse_work_hook: None,
         movement: None,
     };
     let mut flags = flags.iter();
@@ -182,8 +183,14 @@ pub fn export(args: &[String]) -> Result<()> {
                 config.mute_bed = true;
                 continue;
             }
-            "--sparse-work-hook" => {
-                config.sparse_work_hook = true;
+            "--sparse-work-hook" | "--stock-work-hook" => {
+                if config
+                    .sparse_work_hook
+                    .replace(flag == "--sparse-work-hook")
+                    .is_some()
+                {
+                    return Err("select only one Work hook override".into());
+                }
                 continue;
             }
             _ => {}
@@ -224,8 +231,8 @@ pub fn export(args: &[String]) -> Result<()> {
     if config.whole_track && explicit_range {
         return Err("--whole-track cannot be combined with --bar or --bars".into());
     }
-    if config.sparse_work_hook && config.mood != Mood::Work {
-        return Err("--sparse-work-hook requires Work".into());
+    if config.sparse_work_hook.is_some() && config.mood != Mood::Work {
+        return Err("a Work hook override requires Work".into());
     }
     if config.track == 0 || config.start_bar == 0 || config.bars == 0 || config.max_seconds == 0 {
         return Err("track, bar, bars and max-seconds must be positive".into());
@@ -289,9 +296,9 @@ impl Fixture {
             tapped.mute_listening_bed();
             reference.mute_listening_bed();
         }
-        if self.sparse_work_hook {
-            tapped.set_listening_sparse_work_hook();
-            reference.set_listening_sparse_work_hook();
+        if let Some(enabled) = self.sparse_work_hook {
+            tapped.set_listening_sparse_work_hook(enabled);
+            reference.set_listening_sparse_work_hook(enabled);
         }
         let mut score_trace =
             (self.score || self.movement.is_some()).then(crate::score::Trace::default);
@@ -442,8 +449,10 @@ impl Fixture {
         if self.whole_track {
             manifest["whole_track"] = json!(true);
         }
-        if self.sparse_work_hook {
-            manifest["sparse_work_hook"] = json!(true);
+        if self.mood == Mood::Work {
+            manifest["sparse_work_hook"] = json!(self
+                .sparse_work_hook
+                .unwrap_or(self.mood.params().alternate_hook_rests));
         }
         let mut out = fs::File::create(self.out.join("fixture.json"))?;
         serde_json::to_writer_pretty(&mut out, &manifest)?;
