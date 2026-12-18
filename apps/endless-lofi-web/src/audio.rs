@@ -18,7 +18,7 @@
 use std::cell::Cell;
 
 use endless_lofi_core::fx::Place;
-use endless_lofi_core::{Command, Mood};
+use endless_lofi_core::{Command, Mood, ReplayVersion};
 use futures_channel::mpsc::UnboundedSender;
 use js_sys::{Array, ArrayBuffer, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::prelude::*;
@@ -83,6 +83,7 @@ impl Opening {
         wasm: ArrayBuffer,
         seed: u64,
         mood: Mood,
+        version: ReplayVersion,
         events: UnboundedSender<Event>,
     ) -> Result<Audio, JsValue> {
         let Opening { ctx, media } = self;
@@ -94,6 +95,7 @@ impl Opening {
         Reflect::set(&processor, &"seedLo".into(), &(seed as u32).into())?;
         let mood_index = Mood::ALL.iter().position(|m| *m == mood).unwrap_or(0) as u32;
         Reflect::set(&processor, &"mood".into(), &mood_index.into())?;
+        Reflect::set(&processor, &"version".into(), &(version as u32).into())?;
         let options = AudioWorkletNodeOptions::new();
         options.set_number_of_inputs(0);
         options.set_number_of_outputs(1);
@@ -146,7 +148,9 @@ impl Audio {
     pub fn send(&self, command: Command) {
         match command {
             Command::SetMood(m) => self.mood.set(m),
-            Command::SetSeed(s) => self.seed.set(s),
+            Command::SetSeed(s)
+            | Command::SetTrack { seed: s, .. }
+            | Command::SetReplay { seed: s, .. } => self.seed.set(s),
             Command::SetPlace(p) => self.chosen.set(p),
             _ => {}
         }

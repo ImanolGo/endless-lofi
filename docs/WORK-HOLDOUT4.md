@@ -299,5 +299,7 @@ cut or pitch drift at those joins.
 
 The local index is `listening/plan4/c1-long/review.md` and includes
 the complete shorter and longer renders for both listening seeds.
-The review covers the sampled transitions. Stereo, full-track
-fatigue and the playback decision remain open.
+The review covers the sampled transitions. The owner approved
+the longer form. Stereo and full-track fatigue remain open.
+[Replay versioning](ARCHITECTURE.md#seed-replay-versions) preserves
+the pre-extension Work layout for existing links before promotion.

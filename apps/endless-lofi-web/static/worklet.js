@@ -26,10 +26,12 @@ class EndlessLofi extends AudioWorkletProcessor {
     this.x = new WebAssembly.Instance(module, {}).exports;
     // Warm up on a scratch player of the same seed and mood, then free it:
     // the real one starts on compiled code, in the memory the scratch used.
-    const scratch = this.x.lofi_new(sampleRate, o.seedHi >>> 0, o.seedLo >>> 0, o.mood >>> 0);
+    const create = this.x.lofi_new_versioned || this.x.lofi_new;
+    const args = [sampleRate, o.seedHi >>> 0, o.seedLo >>> 0, o.mood >>> 0, o.version >>> 0];
+    const scratch = create(...args);
     for (let i = 0; i < WARM_BLOCKS; i++) this.x.lofi_render(scratch, BLOCK);
     this.x.lofi_free(scratch);
-    this.player = this.x.lofi_new(sampleRate, o.seedHi >>> 0, o.seedLo >>> 0, o.mood >>> 0);
+    this.player = create(...args);
     this.every = STATUS_EVERY;
     // Files to load (the instruments, then places' beds), one at a time.
     this.queue = [];

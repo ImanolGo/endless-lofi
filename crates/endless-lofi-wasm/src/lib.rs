@@ -23,7 +23,7 @@
 use core::fmt::Write;
 use endless_lofi_core::control::Words;
 use endless_lofi_core::fx::Texture;
-use endless_lofi_core::{Engine, Mood, Status};
+use endless_lofi_core::{Engine, Mood, ReplayVersion, Status};
 
 /// Frames per render call. The Web Audio render quantum is 128 frames.
 pub const BLOCK_FRAMES: usize = 128;
@@ -52,9 +52,28 @@ enum Keys {
 /// docs). It allocates; call it before playback.
 #[no_mangle]
 pub extern "C" fn lofi_new(sample_rate: f32, seed_hi: u32, seed_lo: u32, mood: u32) -> *mut Player {
+    lofi_new_versioned(
+        sample_rate,
+        seed_hi,
+        seed_lo,
+        mood,
+        ReplayVersion::V1 as u32,
+    )
+}
+
+/// Open the engine with the version stored in the seed link.
+#[no_mangle]
+pub extern "C" fn lofi_new_versioned(
+    sample_rate: f32,
+    seed_hi: u32,
+    seed_lo: u32,
+    mood: u32,
+    version: u32,
+) -> *mut Player {
     let mood = Mood::ALL.get(mood as usize).copied().unwrap_or(Mood::Focus);
     let seed = (u64::from(seed_hi) << 32) | u64::from(seed_lo);
-    let mut engine = Engine::new(sample_rate, seed, mood);
+    let version = ReplayVersion::from_number(version).unwrap_or(ReplayVersion::V1);
+    let mut engine = Engine::new_versioned(sample_rate, seed, mood, version);
     engine.load_samples(endless_lofi_assets::drum_bank());
     Box::into_raw(Box::new(Player {
         engine,
@@ -345,6 +364,24 @@ mod tests {
             json.contains(&format!("\"seed\":\"{}\"", (1u64 << 32) | 2)),
             "{json}"
         );
+        unsafe { lofi_free(p) };
+    }
+
+    #[test]
+    fn versioned_start_and_replay_reach_the_engine() {
+        let p = lofi_new_versioned(8000.0, 0, 5, Mood::Work as u32, 2);
+        assert_eq!(unsafe { (*p).engine.replay_version() }, ReplayVersion::V2);
+        let words = Command::SetReplay {
+            seed: 5,
+            track: 3,
+            version: ReplayVersion::V1,
+        }
+        .encode();
+        assert_eq!(
+            unsafe { lofi_apply(p, words.op, words.a, words.b, words.x, words.y) },
+            1
+        );
+        assert_eq!(unsafe { (*p).engine.replay_version() }, ReplayVersion::V1);
         unsafe { lofi_free(p) };
     }
 

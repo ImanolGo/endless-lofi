@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use dioxus::desktop::trayicon::menu::MenuId;
 use dioxus::desktop::WindowCloseBehaviour;
-use endless_lofi_core::Mood;
+use endless_lofi_core::{Mood, ReplayVersion};
 use endless_lofi_ui::status::Status;
 use endless_lofi_ui::{Event, Host, Later, Sound, Started};
 use futures_channel::mpsc::UnboundedSender;
@@ -126,9 +126,10 @@ impl Host for DesktopHost {
         &self,
         seed: u64,
         mood: Mood,
+        version: ReplayVersion,
         events: UnboundedSender<Event>,
     ) -> Result<Started, String> {
-        let player = endless_lofi_player::start(seed, mood, move |json| {
+        let player = endless_lofi_player::start_versioned(seed, mood, version, move |json| {
             events.unbounded_send(Event::Status(json)).is_ok()
         })
         .map_err(|e| format!("Could not start the sound: {e}"))?;

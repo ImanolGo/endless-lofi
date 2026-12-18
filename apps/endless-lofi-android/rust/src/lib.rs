@@ -10,7 +10,7 @@ use std::sync::mpsc::{channel, Sender};
 use std::sync::Mutex;
 
 use endless_lofi_core::control::Words;
-use endless_lofi_core::Mood;
+use endless_lofi_core::{Mood, ReplayVersion};
 
 enum Message {
     Apply(Words),
@@ -26,7 +26,7 @@ static STATUS: Mutex<String> = Mutex::new(String::new());
 
 /// Start playing `mood` (an index into `Mood::ALL`) at `seed`, stopping
 /// whatever played before. An error message, or `None`.
-pub fn start(seed: u64, mood: usize) -> Option<String> {
+pub fn start(seed: u64, mood: usize, version: ReplayVersion) -> Option<String> {
     stop();
     let mood = *Mood::ALL.get(mood).unwrap_or(&Mood::Focus);
     let (tx, rx) = channel();
@@ -34,7 +34,7 @@ pub fn start(seed: u64, mood: usize) -> Option<String> {
     let spawned = std::thread::Builder::new()
         .name("lofi-player".into())
         .spawn(move || {
-            let player = endless_lofi_player::start(seed, mood, |json| {
+            let player = endless_lofi_player::start_versioned(seed, mood, version, |json| {
                 if let Ok(mut s) = STATUS.lock() {
                     *s = json;
                 }
@@ -152,14 +152,17 @@ mod jni_api {
 
     /// `null`, or why the sound could not start.
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_io_github_imanolgo_endlesslofi_Native_start<'a>(
+    pub extern "system" fn Java_io_github_imanolgo_endlesslofi_Native_startVersioned<'a>(
         mut env: EnvUnowned<'a>,
         _class: JClass<'a>,
         seed: jlong,
         mood: jint,
+        version: jint,
     ) -> JString<'a> {
         env.with_env(|env| -> jni::errors::Result<JString<'a>> {
-            match super::start(seed as u64, mood.max(0) as usize) {
+            let version = super::ReplayVersion::from_number(version as u32)
+                .unwrap_or(super::ReplayVersion::V1);
+            match super::start(seed as u64, mood.max(0) as usize, version) {
                 None => Ok(JString::default()),
                 Some(e) => JString::from_str(env, e),
             }

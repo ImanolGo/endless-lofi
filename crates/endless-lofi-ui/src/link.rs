@@ -4,7 +4,7 @@
 //! track), with the same texture settings.
 //! The fragment never reaches a server.
 
-use endless_lofi_core::Mood;
+use endless_lofi_core::{Mood, ReplayVersion};
 
 /// Short names of the textures in links, in `Texture::ALL` order.
 pub const TEXTURE_KEYS: [&str; 3] = ["rain", "hiss", "room"];
@@ -13,6 +13,7 @@ pub const TEXTURE_KEYS: [&str; 3] = ["rain", "hiss", "room"];
 pub struct Link {
     pub mood: Mood,
     pub seed: Option<u64>,
+    pub version: ReplayVersion,
     /// The seed's track to start from (`Command::SetTrack`): `None` for
     /// its first.
     pub track: Option<u64>,
@@ -25,6 +26,7 @@ impl Default for Link {
         Link {
             mood: Mood::Focus,
             seed: None,
+            version: ReplayVersion::CURRENT,
             track: None,
             textures: [None; 3],
         }
@@ -36,6 +38,7 @@ impl Link {
     /// values are skipped, so an old or mangled link still plays.
     pub fn parse(fragment: &str) -> Link {
         let mut link = Link::default();
+        let mut version = None;
         for pair in fragment.trim_start_matches('#').split('&') {
             let Some((key, value)) = pair.split_once('=') else {
                 continue;
@@ -43,6 +46,12 @@ impl Link {
             match key {
                 "mood" => link.mood = Mood::from_name(value).unwrap_or(link.mood),
                 "seed" => link.seed = value.parse().ok().or(link.seed),
+                "v" => {
+                    if let Some(selected) = value.parse().ok().and_then(ReplayVersion::from_number)
+                    {
+                        version = Some(selected);
+                    }
+                }
                 "track" => link.track = value.parse().ok().filter(|t| *t > 1),
                 _ => {
                     if let Some(i) = TEXTURE_KEYS.iter().position(|k| *k == key) {
@@ -55,6 +64,9 @@ impl Link {
                 }
             }
         }
+        if link.seed.is_some() {
+            link.version = version.unwrap_or(ReplayVersion::V1);
+        }
         link
     }
 
@@ -63,6 +75,9 @@ impl Link {
         let mut s = format!("#mood={}", self.mood.name());
         if let Some(seed) = self.seed {
             s += &format!("&seed={seed}");
+            if self.version != ReplayVersion::V1 {
+                s += &format!("&v={}", self.version as u32);
+            }
             if let Some(t) = self.track.filter(|t| *t > 1) {
                 s += &format!("&track={t}");
             }
@@ -88,6 +103,7 @@ mod tests {
         let link = Link {
             mood: Mood::Relax,
             seed: Some(u64::MAX),
+            version: ReplayVersion::V1,
             track: None,
             textures: [Some(0.3), None, Some(0.0)],
         };
@@ -114,6 +130,23 @@ mod tests {
             ..saved
         };
         assert!(!no_seed.fragment().contains("track"));
+    }
+
+    #[test]
+    fn replay_version_preserves_old_links_and_round_trips_new_ones() {
+        let old = Link::parse("#mood=work&seed=2&track=7");
+        assert_eq!(old.version, ReplayVersion::V1);
+        assert_eq!(old.fragment(), "#mood=work&seed=2&track=7");
+        let latest = Link {
+            version: ReplayVersion::V2,
+            ..old
+        };
+        assert_eq!(latest.fragment(), "#mood=work&seed=2&v=2&track=7");
+        assert_eq!(Link::parse(&latest.fragment()), latest);
+        assert_eq!(
+            Link::parse("#mood=work&seed=2&v=999").version,
+            ReplayVersion::V1
+        );
     }
 
     #[test]

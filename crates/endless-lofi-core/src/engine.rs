@@ -7,7 +7,7 @@
 
 use crate::arrange::{self, Comp, Layers, Pick, COMPS};
 use crate::bassline::{self, Approach, Lock, Touch, WalkUp, WALK_NOTES};
-use crate::control::{Command, PAUSE_FADE_S};
+use crate::control::{Command, ReplayVersion, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS, PERCUSSION};
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
@@ -1039,6 +1039,8 @@ pub struct Engine {
     /// played, at the next bar), and start over from a new seed.
     skip: bool,
     pending_seed: Option<u64>,
+    replay_version: ReplayVersion,
+    pending_replay_version: Option<ReplayVersion>,
     seed: u64,
     /// The track to reach after a new seed (`Command::SetTrack`): the
     /// engine composes up to it, silent, a few steps per frame.
@@ -1245,6 +1247,18 @@ impl Engine {
         Self::with_off(sample_rate, seed, mood, 0)
     }
 
+    /// Start a saved seed using its arrangement version from the first note.
+    pub fn new_versioned(sample_rate: f32, seed: u64, mood: Mood, version: ReplayVersion) -> Self {
+        let mut engine = Self::unplanned(sample_rate, seed, mood, 0);
+        engine.replay_version = version;
+        engine.new_track();
+        engine
+    }
+
+    pub fn replay_version(&self) -> ReplayVersion {
+        self.replay_version
+    }
+
     /// `new` with round-2 variations switched off from the first track,
     /// to measure what each costs (PLAN3 K2): `off` names some of
     /// `VARIATIONS`. Each still draws its random numbers, so only what
@@ -1314,6 +1328,8 @@ impl Engine {
             pending_mood: None,
             skip: false,
             pending_seed: None,
+            replay_version: ReplayVersion::CURRENT,
+            pending_replay_version: None,
             seed,
             seek: None,
             place: None,
@@ -1538,23 +1554,23 @@ impl Engine {
                 self.begin_switch();
             }
             Command::SetSeed(seed) => {
-                self.pending_seed = Some(seed);
-                self.seek = None;
-                self.begin_switch();
+                self.pending_replay_version = None;
+                self.queue_seed(seed);
             }
             Command::SetTrack { seed, track } => {
-                self.pending_seed = Some(seed);
-                self.seek = (track > 1).then_some(track);
-                if self.track_count <= 1 && self.bar == 0 {
-                    // Sent as the music starts (opening a saved track):
-                    // start over now, as `Engine::new` would with the
-                    // seed, rather than after a bar and a transition.
-                    self.new_track();
-                    self.step = 0;
-                    self.samples_to_step = 0.0;
-                    self.track_frames = 0;
+                self.pending_replay_version = None;
+                self.seek_track(seed, track);
+            }
+            Command::SetReplay {
+                seed,
+                track,
+                version,
+            } => {
+                self.pending_replay_version = Some(version);
+                if track > 1 {
+                    self.seek_track(seed, track);
                 } else {
-                    self.begin_switch();
+                    self.queue_seed(seed);
                 }
             }
             Command::SleepTimer {
@@ -1577,10 +1593,27 @@ impl Engine {
         }
     }
 
-    /// Start a listener's change: fade the music out, then the next track
-    /// (`switch_now`). Paused, it happens on the first frame played.
-    /// Before anything has played the change waits for the first bar, as
-    /// it always has, so a session starts with its intro.
+    fn queue_seed(&mut self, seed: u64) {
+        self.pending_seed = Some(seed);
+        self.seek = None;
+        self.begin_switch();
+    }
+
+    fn seek_track(&mut self, seed: u64, track: u64) {
+        self.pending_seed = Some(seed);
+        self.seek = (track > 1).then_some(track);
+        if self.track_count <= 1 && self.bar == 0 {
+            // Opening a saved track at startup can seek immediately.
+            self.new_track();
+            self.step = 0;
+            self.samples_to_step = 0.0;
+            self.track_frames = 0;
+        } else {
+            self.begin_switch();
+        }
+    }
+
+    /// Fade into the next track. While paused, switch on the first played frame.
     fn begin_switch(&mut self) {
         if self.frames_played == 0 || self.switching.is_some() {
             return;
@@ -2370,6 +2403,9 @@ impl Engine {
         self.skip = false;
         self.track_frames = 0;
         if let Some(seed) = self.pending_seed.take() {
+            if let Some(version) = self.pending_replay_version.take() {
+                self.replay_version = version;
+            }
             // Start over as `Engine::new` does with this seed.
             self.seed = seed;
             self.rng = Rng::new(seed);
@@ -6367,7 +6403,12 @@ mod tests {
             (Mood::Work, false),
         ] {
             // Played: one frame at a time, to the start of track 4.
-            let mut played = Engine::new(sr, 3, mood);
+            let version = if mood == Mood::Work {
+                ReplayVersion::V2
+            } else {
+                ReplayVersion::V1
+            };
+            let mut played = Engine::new_versioned(sr, 3, mood, version);
             while played.status().track < 4 {
                 played.advance(1);
             }
@@ -6378,7 +6419,15 @@ mod tests {
             let mut buf = vec![0.0f32; 2 * if late { 120_000 } else { 100 }];
             saved.render(&mut buf);
             buf.truncate(2);
-            saved.apply(Command::SetTrack { seed: 3, track: 4 });
+            if mood == Mood::Work {
+                saved.apply(Command::SetReplay {
+                    seed: 3,
+                    track: 4,
+                    version,
+                });
+            } else {
+                saved.apply(Command::SetTrack { seed: 3, track: 4 });
+            }
             let mut silent_frames = 0;
             while saved.seek.is_some() || saved.pending_seed.is_some() {
                 let waiting = saved.pending_seed.is_some();
@@ -6404,6 +6453,7 @@ mod tests {
                 (c.instruments, c.melody, c.drums)
             );
             assert_eq!(played.rng.f32(), saved.rng.f32());
+            assert_eq!(saved.replay_version(), version);
             // And the music comes back.
             let mut out = vec![0.0f32; 2 * 4_000];
             saved.render(&mut out);

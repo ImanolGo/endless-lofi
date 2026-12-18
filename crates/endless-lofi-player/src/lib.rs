@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::time::Duration;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use endless_lofi_core::{Command, Engine, Mood, Status};
+use endless_lofi_core::{Command, Engine, Mood, ReplayVersion, Status};
 
 /// Frames rendered at a time: host buffers can be any size.
 const CHUNK_FRAMES: usize = 512;
@@ -50,6 +50,15 @@ pub fn start(
     mood: Mood,
     on_status: impl FnMut(String) -> bool + Send + 'static,
 ) -> Result<Player, String> {
+    start_versioned(seed, mood, ReplayVersion::CURRENT, on_status)
+}
+
+pub fn start_versioned(
+    seed: u64,
+    mood: Mood,
+    version: ReplayVersion,
+    on_status: impl FnMut(String) -> bool + Send + 'static,
+) -> Result<Player, String> {
     let device = cpal::default_host()
         .default_output_device()
         .ok_or("no audio output device")?;
@@ -66,7 +75,7 @@ pub fn start(
     let instruments: Vec<String> = (0..bank.instrument_count())
         .map(|i| bank.instrument(i).name.clone())
         .collect();
-    let mut engine = Engine::new(sample_rate, seed, mood);
+    let mut engine = Engine::new_versioned(sample_rate, seed, mood, version);
     engine.load_samples(bank);
 
     let (commands, mut rx) = rtrb::RingBuffer::<Command>::new(64);

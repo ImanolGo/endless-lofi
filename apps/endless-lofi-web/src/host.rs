@@ -5,7 +5,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use endless_lofi_core::Mood;
+use endless_lofi_core::{Mood, ReplayVersion};
 use endless_lofi_ui::status::Status;
 use endless_lofi_ui::{Event, Host, Later, Sound, Started};
 use futures_channel::mpsc::UnboundedSender;
@@ -25,6 +25,7 @@ impl Host for WebHost {
         &self,
         seed: u64,
         mood: Mood,
+        version: ReplayVersion,
         events: UnboundedSender<Event>,
     ) -> Result<Started, String> {
         // The audio context, inside the tap.
@@ -39,7 +40,7 @@ impl Host for WebHost {
             };
             let a = Rc::new(
                 opening
-                    .connect(wasm, seed, mood, events)
+                    .connect(wasm, seed, mood, version, events)
                     .await
                     .map_err(|e| describe(&e))?,
             );

@@ -2,6 +2,7 @@
 //! "keep", newest first, one per line where the host stores them.
 
 use crate::link::Link;
+use endless_lofi_core::ReplayVersion;
 
 /// The most tapes on the shelf; keeping one more drops the oldest.
 pub const MOST: usize = 8;
@@ -26,14 +27,16 @@ pub fn write(tapes: &[Link]) -> String {
         .join("\n")
 }
 
-/// The shelf with `link` first: the same mood, seed and track kept once, with
-/// the textures it has now.
+/// The shelf with `link` first. Keep each version of a saved track once.
 pub fn keep(tapes: &[Link], link: Link) -> Vec<Link> {
     let mut out = vec![link];
     out.extend(
         tapes
             .iter()
-            .filter(|t| (t.mood, t.seed, t.track) != (link.mood, link.seed, link.track))
+            .filter(|t| {
+                (t.mood, t.seed, t.track, t.version)
+                    != (link.mood, link.seed, link.track, link.version)
+            })
             .copied(),
     );
     out.truncate(MOST);
@@ -42,11 +45,15 @@ pub fn keep(tapes: &[Link], link: Link) -> Vec<Link> {
 
 /// What a tape's spine says: the mood, the seed and a saved track.
 pub fn spine(tape: &Link) -> String {
-    match (tape.seed, tape.track) {
+    let mut label = match (tape.seed, tape.track) {
         (Some(s), Some(t)) => format!("{} {s} · {t}", tape.mood.name()),
         (Some(s), None) => format!("{} {s}", tape.mood.name()),
         _ => tape.mood.name().to_string(),
+    };
+    if tape.seed.is_some() && tape.version != ReplayVersion::V1 {
+        label.push_str(&format!(" · v{}", tape.version as u32));
     }
+    label
 }
 
 #[cfg(test)]
@@ -58,8 +65,21 @@ mod tests {
         Link {
             mood,
             seed: Some(seed),
+            version: ReplayVersion::V1,
             ..Link::default()
         }
+    }
+
+    #[test]
+    fn shelf_keeps_each_replay_version() {
+        let old = tape(Mood::Work, 42);
+        let new = Link {
+            version: ReplayVersion::V2,
+            ..old
+        };
+        let shelf = keep(&[old], new);
+        assert_eq!(parse(&write(&shelf)), vec![new, old]);
+        assert_eq!(spine(&new), "work 42 · v2");
     }
 
     #[test]
