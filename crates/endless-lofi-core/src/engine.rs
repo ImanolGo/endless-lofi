@@ -1069,7 +1069,7 @@ pub struct Engine {
     #[cfg(feature = "listening")]
     mute_listening_bed: bool,
     #[cfg(feature = "listening")]
-    sparse_work_hook: bool,
+    sparse_work_hook: Option<bool>,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1320,7 +1320,7 @@ impl Engine {
             #[cfg(feature = "listening")]
             mute_listening_bed: false,
             #[cfg(feature = "listening")]
-            sparse_work_hook: false,
+            sparse_work_hook: None,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -2016,11 +2016,11 @@ impl Engine {
         self.mute_listening_bed = true;
     }
 
-    /// Leave alternate Work hook and return passes open in offline renders.
+    /// Choose the sparse or original Work hook for offline comparison.
     #[cfg(feature = "listening")]
-    pub fn set_listening_sparse_work_hook(&mut self) {
+    pub fn set_listening_sparse_work_hook(&mut self, enabled: bool) {
         assert_eq!(self.frames_played, 0);
-        self.sparse_work_hook = true;
+        self.sparse_work_hook = Some(enabled);
     }
 
     /// Select the A4 articulation prototype before an offline render.
@@ -3753,9 +3753,6 @@ impl Engine {
             if timing {
                 t = self.prof.voice(v, t);
             }
-            // Keep the original voice lifecycle and stealing decisions.
-            #[cfg(feature = "listening")]
-            let s = if v.listening_muted { 0.0 } else { s };
             let [gl, gr] = v.pan_gains();
             #[cfg(feature = "listening")]
             if LISTEN {
@@ -4607,6 +4604,20 @@ impl Engine {
                 self.note_hash = (self.note_hash ^ u64::from(b)).wrapping_mul(FNV_PRIME);
             }
         }
+        let rests = self.params.alternate_hook_rests;
+        #[cfg(feature = "listening")]
+        let rests = if self.mood == Mood::Work {
+            self.sparse_work_hook.unwrap_or(rests)
+        } else {
+            rests
+        };
+        let muted = rests && bus == Bus::Lead && {
+            let section = self.section();
+            matches!(section.part, Part::Hook | Part::Return)
+                && (self.bar - section.start) as usize / self.loop_len() % 2 == 1
+        };
+        // The silent voice has the same lifetime and seed as its old
+        // counterpart. Earlier voices and effect tails keep playing.
         self.voices.push(Voice::new(
             kind,
             bus,
@@ -4615,18 +4626,12 @@ impl Engine {
             delay,
             gate,
             pan,
-            gain,
+            if muted { 0.0 } else { gain },
             self.voice_seed,
         ));
         #[cfg(feature = "listening")]
         if !matches!(bus, Bus::Drums | Bus::Snare) {
-            let muted = self.sparse_work_hook && bus == Bus::Lead && self.mood == Mood::Work && {
-                let section = self.section();
-                matches!(section.part, Part::Hook | Part::Return)
-                    && (self.bar - section.start) as usize / self.loop_len() % 2 == 1
-            };
             let voice = self.voices.last_mut().expect("just spawned");
-            voice.listening_muted = muted;
             if self.movement == Movement::CoherentDetune {
                 voice.set_detune(DETUNE_CENTS);
             }
@@ -6512,6 +6517,26 @@ mod tests {
         a.render(&mut ba);
         b.render(&mut bb);
         assert_eq!(ba, bb);
+    }
+
+    #[cfg(feature = "listening")]
+    #[test]
+    fn work_hook_rests_keep_the_score_and_backing() {
+        let rate = 8_000;
+        let mut sparse = Engine::new(rate as f32, 1, Mood::Work);
+        let mut stock = Engine::new(rate as f32, 1, Mood::Work);
+        stock.set_listening_sparse_work_hook(false);
+        let mut lead_changed = false;
+        for _ in 0..rate * 40 {
+            let a = sparse.render_listening_frame();
+            let b = stock.render_listening_frame();
+            for bus in [Bus::Keys, Bus::Pad, Bus::Bass, Bus::Counter, Bus::Drums] {
+                assert_eq!(a.dry[bus as usize], b.dry[bus as usize]);
+            }
+            lead_changed |= a.dry[Bus::Lead as usize] != b.dry[Bus::Lead as usize];
+        }
+        assert!(lead_changed);
+        assert_eq!(sparse.note_hash(), stock.note_hash());
     }
 
     #[test]

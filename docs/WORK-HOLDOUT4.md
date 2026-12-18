@@ -107,8 +107,9 @@ For each seed, add `--sparse-work-hook` to the stock render command and
 put the resulting directory under `$out/sparse` with the same basename.
 Run `tools/analysis/work_holdout.py --against $out` with the sparse
 directories. The comparison checks the note schedule, mute flags, note
-hash, bar timing, asset hashes and all five non-lead dry buses. The
-audition switch is available only in the listening build.
+hash, bar timing, asset hashes and all five non-lead dry buses. Use
+`--stock-work-hook` to recreate the continuous lead with the playback
+candidate installed.
 
 The spectral comparison samples a short mono FFT window at the
 centre of each of the same 16 bins. It compares octave-band shapes
@@ -166,5 +167,51 @@ Pair 03's middle came closest to sounding bare. No abrupt
 cutoff or pitch slip was heard within the excerpts.
 
 The short clips leave stereo, complete transitions and
-long-session fatigue open. The owner's listening verdict,
-the four- to six-minute form and playback adoption remain open.
+long-session fatigue open.
+
+### Playback candidate
+
+The owner approved carrying forward the alternate Work hook rests.
+The playback candidate applies the same rests when spawning each
+voice, while keeping the original note schedule and voice lifetime.
+The playback phase leaves earlier releases and the rest of the mix
+in place.
+
+The playback build reproduced the sparse mix, stems and score byte for
+byte on seeds 534896362, 3633368423, 1813544768 and 1823934106. The
+stock override also reproduced the original B4 control. Focus,
+Energize, Relax and Sleep matched their seed-1 180-second baselines.
+The demonstration soundtrack's Work excerpt ends before the first
+rest and is sample-identical.
+
+On the 600-second seed-1 audit, Work measured −16.2 → −16.5 LUFS
+with the same −2.6 dBTP ceiling observed in both runs. Per-track loop
+correlation was 0.70 → 0.67. The strongest whole-render recurrence
+moved from 11.0 s to 21.8 s as lead and rest passes alternated.
+Drums-to-music moved from −0.8 to −0.4 dB. The upper stereo band
+narrowed from −13.8 to −14.9 dB side-to-mid above 2 kHz.
+
+GPT-6.3 Astra gave `90d24ba` against `798fdf0` a **PASS**.
+It preferred the candidate on the two fresh Work passages,
+slightly on seed 1813544768 and strongly on seed 1823934106,
+and tied the identical control and the other four stations.
+In the matched pairs the bass and snare came through more clearly
+around 4.1 and 10.1–11.1 s in the first clip. In the second,
+the clipped chords carried the gap at 9.8–14.2 s, and the lead
+returned around 15.6 s. The Work clips were 18 s, and the other
+stations were 12 s. The reviewer heard both sides at 24 kHz mono
+and replayed short two-channel excerpts. Stereo imaging and
+long-session fatigue remain unverified. The local pair index is
+`listening/plan4/c1-playback/review.md`.
+
+The owner approved using their earlier audition verdict and
+Astra’s independent listening review for this Work release,
+in place of the four-person panel for this one change.
+
+The four- to six-minute form is a separate arrangement change. The
+current Work planner starts with a 208–272 s target before rounding
+to musical time. The beat-tape template halves that target and
+other templates cap the number of bars they add to a section.
+Those form choices account for the short tracks in the holdout,
+including the two 37-bar beat tapes. The playback candidate keeps
+these forms and durations so the rests can be heard in isolation.

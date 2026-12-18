@@ -20,7 +20,9 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [x] Document the [S0 recording and synthesis policy](SOUND.md#recording-and-synthesis-policy-s0).
   - [x] Choose the [Work noise bed](WORK4.md#stock-work-noise-bed). The owner and Astra preferred the muted bed on both seeds. The owner also preferred dry over room and saturation in isolation.
 - [ ] B5 — pin assets and test deterministic preparation (S1). Deferred while live keys are the reference.
-- [ ] C1 — generalize Work to unseen seeds. The [ten-seed alternate-hook audition](WORK-HOLDOUT4.md#alternate-hook-passes) is verified. Astra preferred the sparse variant on three sampled seeds. Owner listening, longer form and playback adoption remain open.
+- [ ] C1 — generalize Work to unseen seeds and audition the four- to six-minute form.
+  - [x] Verify the [ten-seed Work control set](WORK-HOLDOUT4.md).
+  - [x] Carry the approved [alternate hook rests](WORK-HOLDOUT4.md#playback-candidate) into Work playback.
 - [ ] C2 — calm deep house for Focus
 - [ ] C3 — beatless Sleep and gradual wind-down (F2)
 - [ ] C4 — Balearic Relax

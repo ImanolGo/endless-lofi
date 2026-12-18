@@ -81,6 +81,7 @@ impl Mood {
                 groove: HIP_HOP | SOUL,
                 hat_density: 0.8,
                 melody_density: 0.30,
+                alternate_hook_rests: false,
                 harmonic_rhythm: &[1, 1, 2],
                 pad: 0.25,
                 reverb: 0.25,
@@ -181,6 +182,7 @@ impl Mood {
                 groove: HIP_HOP | SOUL,
                 hat_density: 0.9,
                 melody_density: 0.45,
+                alternate_hook_rests: true,
                 harmonic_rhythm: &[1],
                 pad: 0.15,
                 reverb: 0.2,
@@ -275,6 +277,7 @@ impl Mood {
                 groove: HIP_HOP | SOUL | FUNK,
                 hat_density: 1.0,
                 melody_density: 0.55,
+                alternate_hook_rests: false,
                 harmonic_rhythm: &[1],
                 pad: 0.0,
                 reverb: 0.15,
@@ -362,6 +365,7 @@ impl Mood {
                 groove: HIP_HOP | SOUL,
                 hat_density: 0.55,
                 melody_density: 0.22,
+                alternate_hook_rests: false,
                 harmonic_rhythm: &[1, 2],
                 pad: 0.6,
                 reverb: 0.4,
@@ -439,6 +443,7 @@ impl Mood {
                 groove: 0,
                 hat_density: 0.0,
                 melody_density: 0.10,
+                alternate_hook_rests: false,
                 harmonic_rhythm: &[2],
                 pad: 1.0,
                 reverb: 0.55,
@@ -541,6 +546,8 @@ pub struct MoodParams {
     pub groove: u8,
     pub hat_density: f32,
     pub melody_density: f32,
+    /// Leave alternate hook and return loop passes without new lead attacks.
+    pub alternate_hook_rests: bool,
     /// How long each written chord lasts, picked per track: 1 = as
     /// written in the progression, 2 = twice as long.
     pub harmonic_rhythm: &'static [u32],

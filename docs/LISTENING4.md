@@ -45,10 +45,12 @@ compressor. The exported bed stem is silent and the manifest records
 `mute_bed: true`. The reference engine uses the same switch. See the
 [Work bed comparison](WORK4.md#stock-work-noise-bed).
 
-Use `--sparse-work-hook` to audition every other Work hook and return
-pass with no new lead attacks. Existing lead releases and effect tails
-continue. The score marks silent lead notes with `muted: true`, and the
-manifest identifies the comparison. See the [C1 Work comparison](WORK-HOLDOUT4.md#alternate-hook-passes).
+Use `--stock-work-hook` for the continuous lead from the B4 Work
+reference, or `--sparse-work-hook` to explicitly select alternate
+hook and return passes with no new lead attacks. Existing releases
+and effect tails continue. The score marks silent lead notes with
+`muted: true`, and the manifest identifies the setting.
+See the [C1 Work comparison](WORK-HOLDOUT4.md#alternate-hook-passes).
 
 ## Blind listening
 

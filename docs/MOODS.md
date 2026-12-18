@@ -106,6 +106,8 @@ Listeners can override any texture with `Engine::set_texture` (0 = off, up to 1.
 | relax | 60% | 50% | 60% |
 | sleep | 70% | 30% | 70% |
 
+Work gives the keys and bass a full loop without new lead attacks on
+every other hook or return pass. Existing lead releases still ring.
 Muted guitar can't hold a chord for a bar, so a track that uses it for keys always gets a rhythmic comping style.
 
 Every track arranges its loop into sections (`song.rs`) on one of the form templates (`song::FORMS`, PLAN2 C3), never one of the last three tracks':
