@@ -51,12 +51,16 @@ impl Trace {
                             return Err("unexpected percussion in score trace")
                         }
                     };
-                    self.notes.push(json!({
+                    let mut entry = json!({
                         "id": note.id, "frame": note.frame, "track": note.track,
                         "bar": note.bar, "step": note.step, "part": part,
                         "midi": note.midi, "velocity": note.velocity,
                         "delay_frames": note.delay, "gate_frames": note.gate,
-                    }));
+                    });
+                    if note.muted {
+                        entry["muted"] = json!(true);
+                    }
+                    self.notes.push(entry);
                 }
                 ScoreEvent::Sample(sample) => {
                     self.samples.push(json!({

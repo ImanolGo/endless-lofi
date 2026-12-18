@@ -1,6 +1,7 @@
 """Measure complete Work listening fixtures. Usage: work_holdout.py FIXTURE ..."""
 
 import argparse
+import filecmp
 import json
 from pathlib import Path
 import subprocess
@@ -10,6 +11,46 @@ import numpy as np
 
 def read_json(folder, name):
     return json.loads((folder / name).read_text())
+
+
+def verify_sparse(stock, candidate):
+    baseline = read_json(stock, "fixture.json")
+    trial = read_json(candidate, "fixture.json")
+    if not trial.get("sparse_work_hook"):
+        raise ValueError(f"{candidate}: expected an alternate-pass hook fixture")
+    capture_fields = (
+        "seed", "bank", "asset_sha256", "first_frame", "frames", "note_hash", "bars", "commands"
+    )
+    if any(baseline[key] != trial[key] for key in capture_fields):
+        raise ValueError(f"{candidate}: stock and candidate capture metadata differ")
+
+    section_start = {}
+    rests = set()
+    for bar in trial["bars"]:
+        first = section_start.setdefault(bar["section_index"], bar["bar"])
+        if bar["section"] in ("hook", "return") and (bar["bar"] - first) // bar["loop_bars"] % 2:
+            rests.add(bar["bar"])
+    track = trial["bars"][0]["track"]
+    reference = read_json(stock, "score.json")["notes"]
+    score = read_json(candidate, "score.json")["notes"]
+    muted = []
+    for original, note in zip(reference, score, strict=True):
+        should_mute = note["track"] == track and note["part"] == "lead" and note["bar"] in rests
+        # A boundary event may have been collected for the following track.
+        if note["track"] == track and note.get("muted", False) != should_mute:
+            raise ValueError(f"{candidate}: unexpected muted flag for note {note['id']}")
+        if note.get("muted") and note["track"] == track:
+            muted.append(note["id"])
+        if {key: value for key, value in note.items() if key != "muted"} != original:
+            raise ValueError(f"{candidate}: the underlying note schedule changed")
+    for stem in ("keys", "pad", "counter", "bass", "drums"):
+        wav = f"dry-{stem}.wav"
+        if not filecmp.cmp(stock / wav, candidate / wav, shallow=False):
+            raise ValueError(f"{candidate}: {stem} dry audio changed")
+    mix_changed = not filecmp.cmp(stock / "mix.wav", candidate / "mix.wav", shallow=False)
+    if bool(muted) != mix_changed:
+        raise ValueError(f"{candidate}: final audio change does not match the saved rests")
+    return len(muted)
 
 
 def measure(folder):
@@ -33,7 +74,7 @@ def measure(folder):
         note for note in score["notes"]
         if note["track"] == track and bars[0]["bar"] <= note["bar"] <= bars[-1]["bar"]
     ]
-    lead = [n for n in notes if n["part"] == "lead"]
+    lead = [n for n in notes if n["part"] == "lead" and not n.get("muted")]
     high = [n for n in lead if n["midi"] >= 79 and n["velocity"] >= 0.55]
     lead_bars = len({n["bar"] for n in lead})
     audio = subprocess.check_output(
@@ -120,8 +161,15 @@ def measure(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixtures", type=Path, nargs="+")
+    parser.add_argument("--against", type=Path, help="directory with the corresponding stock fixtures")
     args = parser.parse_args()
-    print(json.dumps([measure(path) for path in args.fixtures], indent=2, allow_nan=False))
+    rows = []
+    for path in args.fixtures:
+        row = measure(path)
+        if args.against:
+            row["muted_lead_notes"] = verify_sparse(args.against / path.name, path)
+        rows.append(row)
+    print(json.dumps(rows, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":
