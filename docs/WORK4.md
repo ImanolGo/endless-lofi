@@ -151,9 +151,9 @@ mix in overlapping 24 kHz mono excerpts. The live/print difference was
 89.5 dB below the live mix by RMS. Within 100 ms of all three joins, the
 peak difference stayed below 0.000009 in full-scale units.
 
-The live keys remain the working choice. The print reproduced the live
-take in this fixture and adds about 1.16 MB of uncompressed PCM. The
-recorded comparison remains pending. The local review pairs are under
+The owner approved B3 with live keys as the Work reference. The print
+reproduced the live take in this fixture and adds about 1.16 MB of
+uncompressed PCM. An original played take was unavailable. The local review pairs are under
 `listening/plan4/b3-seam-review/`.
 
 ### Record a take
@@ -192,8 +192,7 @@ mono. A complete B3 verdict needs a real played take.
 ## B4 Work production and dynamics
 
 B3's live and printed playbacks measure within one PCM16 step. An original
-played take is currently unavailable. Use the live score for B4 and keep the
-recorded comparison open.
+played take was unavailable. Use the approved live score for B4.
 
 Use the A2 Work seed 1 late-hook fixture, or recapture its source and render in
 a new directory.
