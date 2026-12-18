@@ -45,6 +45,11 @@ compressor. The exported bed stem is silent and the manifest records
 `mute_bed: true`. The reference engine uses the same switch. See the
 [Work bed comparison](WORK4.md#stock-work-noise-bed).
 
+Use `--sparse-work-hook` to audition every other Work hook and return
+pass with no new lead attacks. Existing lead releases and effect tails
+continue. The score marks silent lead notes with `muted: true`, and the
+manifest identifies the comparison. See the [C1 Work comparison](WORK-HOLDOUT4.md#alternate-hook-passes).
+
 ## Blind listening
 
 Use fixture mixes (or other sample-aligned stereo WAVs) with the same frame window and sample rate. The pair tool needs FFmpeg and ffprobe. It measures the exact excerpt and applies fixed gains at a common loudness with peak headroom. It verifies the written pair is within 0.2 LU and at or below −1 dBTP.

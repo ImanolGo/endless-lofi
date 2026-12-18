@@ -1,6 +1,7 @@
 """Measure complete Work listening fixtures. Usage: work_holdout.py FIXTURE ..."""
 
 import argparse
+import filecmp
 import json
 from pathlib import Path
 import subprocess
@@ -10,6 +11,75 @@ import numpy as np
 
 def read_json(folder, name):
     return json.loads((folder / name).read_text())
+
+
+def correlation(previous, current):
+    a = previous.ravel()
+    b = current.ravel()
+    norms = np.linalg.norm(a) * np.linalg.norm(b)
+    if norms > 0:
+        return float(np.clip(np.dot(a, b) / norms, -1.0, 1.0))
+    return None
+
+
+def spectral_shape(mono, step_edges, rate):
+    """Relative octave-band levels, with overall step level removed."""
+    spectrum_size = 2048
+    windows = np.lib.stride_tricks.sliding_window_view(mono, spectrum_size)
+    starts = (step_edges[:-1] + step_edges[1:] - spectrum_size) // 2
+    starts = np.clip(starts, 0, len(windows) - 1)
+    frames = windows[starts] * np.hanning(spectrum_size)
+    power = np.abs(np.fft.rfft(frames, axis=1)) ** 2
+    freqs = np.fft.rfftfreq(spectrum_size, d=1 / rate)
+    bands = np.searchsorted(freqs, [25, 50, 100, 200, 400, 800, 1600, 3200, 6400, 12800])
+    energy = np.array([
+        power[:, lo:hi].sum(axis=1)
+        for lo, hi in zip(bands[:-1], bands[1:], strict=True)
+    ])
+    db = 10 * np.log10(np.maximum(energy, 1e-12))
+    # Remove each step's level, then the bar's average spectral colour.
+    db -= db.mean(axis=0, keepdims=True)
+    return db - db.mean(axis=1, keepdims=True)
+
+
+def verify_sparse(stock, candidate):
+    baseline = read_json(stock, "fixture.json")
+    trial = read_json(candidate, "fixture.json")
+    if not trial.get("sparse_work_hook"):
+        raise ValueError(f"{candidate}: expected an alternate-pass hook fixture")
+    capture_fields = (
+        "seed", "bank", "asset_sha256", "first_frame", "frames", "note_hash", "bars", "commands"
+    )
+    if any(baseline[key] != trial[key] for key in capture_fields):
+        raise ValueError(f"{candidate}: stock and candidate capture metadata differ")
+
+    section_start = {}
+    rests = set()
+    for bar in trial["bars"]:
+        first = section_start.setdefault(bar["section_index"], bar["bar"])
+        if bar["section"] in ("hook", "return") and (bar["bar"] - first) // bar["loop_bars"] % 2:
+            rests.add(bar["bar"])
+    track = trial["bars"][0]["track"]
+    reference = read_json(stock, "score.json")["notes"]
+    score = read_json(candidate, "score.json")["notes"]
+    muted = []
+    for original, note in zip(reference, score, strict=True):
+        should_mute = note["track"] == track and note["part"] == "lead" and note["bar"] in rests
+        # A boundary event may have been collected for the following track.
+        if note["track"] == track and note.get("muted", False) != should_mute:
+            raise ValueError(f"{candidate}: unexpected muted flag for note {note['id']}")
+        if note.get("muted") and note["track"] == track:
+            muted.append(note["id"])
+        if {key: value for key, value in note.items() if key != "muted"} != original:
+            raise ValueError(f"{candidate}: the underlying note schedule changed")
+    for stem in ("keys", "pad", "counter", "bass", "drums"):
+        wav = f"dry-{stem}.wav"
+        if not filecmp.cmp(stock / wav, candidate / wav, shallow=False):
+            raise ValueError(f"{candidate}: {stem} dry audio changed")
+    mix_changed = not filecmp.cmp(stock / "mix.wav", candidate / "mix.wav", shallow=False)
+    if bool(muted) != mix_changed:
+        raise ValueError(f"{candidate}: final audio change does not match the saved rests")
+    return len(muted)
 
 
 def measure(folder):
@@ -33,7 +103,7 @@ def measure(folder):
         note for note in score["notes"]
         if note["track"] == track and bars[0]["bar"] <= note["bar"] <= bars[-1]["bar"]
     ]
-    lead = [n for n in notes if n["part"] == "lead"]
+    lead = [n for n in notes if n["part"] == "lead" and not n.get("muted")]
     high = [n for n in lead if n["midi"] >= 79 and n["velocity"] >= 0.55]
     lead_bars = len({n["bar"] for n in lead})
     audio = subprocess.check_output(
@@ -43,10 +113,12 @@ def measure(folder):
     if len(mix) != frames or not np.isfinite(mix).all():
         raise ValueError(f"{folder}: mix frames differ from manifest or contain nonfinite samples")
     power = np.einsum("ij,ij->i", mix, mix) * 0.5
+    mono = mix.mean(axis=1)
     edges = [bar["clip_frame"] for bar in bars] + [frames]
     sections = {}
     repeats = {}
     recurrence = []
+    spectral_recurrence = []
     for bar, start, end in zip(bars, edges[:-1], edges[1:], strict=True):
         section = (bar["section_index"], bar["section"])
         sections.setdefault(section, []).append((start, end))
@@ -60,13 +132,17 @@ def measure(folder):
             ]
         )
         envelope -= envelope.mean()
+        spectrum = spectral_shape(mono, step_edges, rate)
         key = (section, bar["loop_bar"])
         if key in repeats:
-            previous = repeats[key]
-            norms = np.linalg.norm(previous) * np.linalg.norm(envelope)
-            if norms > 0:
-                recurrence.append(float(np.dot(previous, envelope) / norms))
-        repeats[key] = envelope
+            previous_envelope, previous_spectrum = repeats[key]
+            envelope_corr = correlation(previous_envelope, envelope)
+            spectral_corr = correlation(previous_spectrum, spectrum)
+            if envelope_corr is not None:
+                recurrence.append(envelope_corr)
+            if spectral_corr is not None:
+                spectral_recurrence.append(spectral_corr)
+        repeats[key] = (envelope, spectrum)
 
     section_levels = []
     for (_, label), rows in sections.items():
@@ -110,6 +186,10 @@ def measure(folder):
         "first_high_attack_s": round(min(high_onsets) / rate, 3) if high_onsets else None,
         "envelope_loop_correlation": round(float(np.median(recurrence)), 3) if recurrence else None,
         "envelope_loop_bar_pairs": len(recurrence),
+        "spectral_loop_correlation": (
+            round(float(np.median(spectral_recurrence)), 3) if spectral_recurrence else None
+        ),
+        "spectral_loop_bar_pairs": len(spectral_recurrence),
         "rise_p99_db": round(float(np.percentile(rises, 99)), 2) if len(rises) else None,
         "peak_sample_dbfs": round(20 * np.log10(peak_level), 2),
         "peak_sample_s": round(peak_frame / rate, 3),
@@ -120,8 +200,15 @@ def measure(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixtures", type=Path, nargs="+")
+    parser.add_argument("--against", type=Path, help="directory with the corresponding stock fixtures")
     args = parser.parse_args()
-    print(json.dumps([measure(path) for path in args.fixtures], indent=2, allow_nan=False))
+    rows = []
+    for path in args.fixtures:
+        row = measure(path)
+        if args.against:
+            row["muted_lead_notes"] = verify_sparse(args.against / path.name, path)
+        rows.append(row)
+    print(json.dumps(rows, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

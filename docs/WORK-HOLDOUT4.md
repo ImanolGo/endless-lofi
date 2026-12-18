@@ -91,3 +91,80 @@ candidate. Develop the first sparse Work arrangement on the known
 diagnostic seeds, then compare it against these frozen controls. Exact
 kick-relative timing, bass overlap, audible release cutoffs and
 spectral recurrence still need to be measured for that comparison.
+
+## Alternate hook passes
+
+The owner approved using the frozen stock baseline for C1. The first
+arrangement audition keeps all notes in the first hook and return passes,
+then silences new lead attacks on alternating passes of the section's
+actual four- or eight-bar loop. The next pass brings the lead back.
+Earlier lead notes and their effect tails ring through the boundary. The
+keys, bass, drums, pad and counterline keep playing their original notes.
+This tests the foreground space heard in the hand-written Work phrase.
+It uses the approved B4 mix and retains each track's duration and form.
+
+For each seed, add `--sparse-work-hook` to the stock render command and
+put the resulting directory under `$out/sparse` with the same basename.
+Run `tools/analysis/work_holdout.py --against $out` with the sparse
+directories. The comparison checks the note schedule, mute flags, note
+hash, bar timing, asset hashes and all five non-lead dry buses. The
+audition switch is available only in the listening build.
+
+The spectral comparison samples a short mono FFT window at the
+centre of each of the same 16 bins. It compares octave-band shapes
+from 25 Hz to 12.8 kHz after removing the overall level of each bin
+and each band's average within the bar. Both recurrence measures
+report a median over adjacent loop passes within each section.
+
+
+### Matched results
+
+All ten candidates passed the mixer null. They match stock byte for
+byte in the full mix before the first muted onset and in the five
+non-lead dry buses throughout. The score events match when the mute
+flags are excluded. This preserves the kick and bass timing and their
+overlap. The trial leaves section durations unchanged.
+
+| Seed | Played lead notes, stock → sparse | Lead-active bars, stock → sparse | Envelope corr. | Spectral corr. |
+|---:|---:|---:|---:|---:|
+| 534896362 | 64 → 32 | 16 → 8 | 0.963 → 0.932 | 0.963 → 0.929 |
+| 3633368423 | 83 → 40 | 21 → 10 | 0.975 → 0.976 | 0.900 → 0.861 |
+| 2468327280 | 139 → 75 | 52 → 28 | 0.918 → 0.913 | 0.890 → 0.890 |
+| 1813544768 | 132 → 76 | 33 → 20 | 0.908 → 0.905 | 0.888 → 0.874 |
+| 3434614724 | 148 → 70 | 25 → 12 | 0.948 → 0.940 | 0.904 → 0.881 |
+| 1637719383 | 91 → 45 | 27 → 14 | 0.985 → 0.979 | 0.937 → 0.931 |
+| 3669511507 | 364 → 188 | 51 → 27 | 0.979 → 0.973 | 0.928 → 0.744 |
+| 2099266986 | 66 → 33 | 23 → 12 | 0.942 → 0.928 | 0.943 → 0.929 |
+| 1823934106 | 138 → 75 | 33 → 18 | 0.963 → 0.930 | 0.944 → 0.789 |
+| 2145564227 | 56 → 28 | 16 → 8 | 0.968 → 0.933 | 0.901 → 0.858 |
+
+
+The trial leaves 662 of 1,281 scheduled lead notes unmuted, a 48%
+reduction in scheduled lead attacks. The median number of
+lead-active bars halves from 26 to 13. Seed 2468327280 retains three
+of the six high strikes. The median envelope correlation moves from
+0.963 to 0.933. Spectral correlation drops from 0.916 to 0.878, with
+the biggest spectral change in seed 3669511507. The fairly stable
+envelope recurrence reflects repeated backing and does not
+describe how much the upper arrangement changes.
+
+The local packet at `listening/plan4/c1-sparse/review.md` compares the
+first two frozen seeds and the stock track with the busiest lead.
+The excerpts span 17.57–33.57, 17.82–33.82, and 6.79–22.79 seconds
+of the respective tracks. Each pair is matched to −18.00 LUFS and
+peaks below −4.8 dBTP. Pair 04 is an identical control.
+
+GPT-6.3 Astra gave the listening-only comparison a **PASS** at
+`d1941fe` against `176c90e`. It heard both sides of all four
+pairs in overlapping 24 kHz mono windows from start to finish.
+It preferred the sparse version in Pairs 01 and 02 with high
+confidence and in Pair 03 with moderate to high confidence.
+It tied Pair 04 with high confidence. At 4–12 seconds in the
+changed pairs, the quieter keys and bass replies had space
+between the lead phrases. The lead returned around 15 seconds.
+Pair 03's middle came closest to sounding bare. No abrupt
+cutoff or pitch slip was heard within the excerpts.
+
+The short clips leave stereo, complete transitions and
+long-session fatigue open. The owner's listening verdict,
+the four- to six-minute form and playback adoption remain open.

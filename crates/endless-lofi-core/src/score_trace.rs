@@ -33,6 +33,7 @@ pub struct ScoreNote {
     pub velocity: f32,
     pub delay: i64,
     pub gate: i64,
+    pub muted: bool,
 }
 
 #[derive(Clone, Copy, Debug)]

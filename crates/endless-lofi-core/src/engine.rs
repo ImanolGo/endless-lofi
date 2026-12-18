@@ -1068,6 +1068,8 @@ pub struct Engine {
     flute_study: Option<FluteStudy>,
     #[cfg(feature = "listening")]
     mute_listening_bed: bool,
+    #[cfg(feature = "listening")]
+    sparse_work_hook: bool,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1317,6 +1319,8 @@ impl Engine {
             flute_study: None,
             #[cfg(feature = "listening")]
             mute_listening_bed: false,
+            #[cfg(feature = "listening")]
+            sparse_work_hook: false,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -2010,6 +2014,13 @@ impl Engine {
     pub fn mute_listening_bed(&mut self) {
         assert_eq!(self.frames_played, 0);
         self.mute_listening_bed = true;
+    }
+
+    /// Leave alternate Work hook and return passes open in offline renders.
+    #[cfg(feature = "listening")]
+    pub fn set_listening_sparse_work_hook(&mut self) {
+        assert_eq!(self.frames_played, 0);
+        self.sparse_work_hook = true;
     }
 
     /// Select the A4 articulation prototype before an offline render.
@@ -3742,6 +3753,9 @@ impl Engine {
             if timing {
                 t = self.prof.voice(v, t);
             }
+            // Keep the original voice lifecycle and stealing decisions.
+            #[cfg(feature = "listening")]
+            let s = if v.listening_muted { 0.0 } else { s };
             let [gl, gr] = v.pan_gains();
             #[cfg(feature = "listening")]
             if LISTEN {
@@ -4606,16 +4620,20 @@ impl Engine {
         ));
         #[cfg(feature = "listening")]
         if !matches!(bus, Bus::Drums | Bus::Snare) {
+            let muted = self.sparse_work_hook && bus == Bus::Lead && self.mood == Mood::Work && {
+                let section = self.section();
+                matches!(section.part, Part::Hook | Part::Return)
+                    && (self.bar - section.start) as usize / self.loop_len() % 2 == 1
+            };
+            let voice = self.voices.last_mut().expect("just spawned");
+            voice.listening_muted = muted;
             if self.movement == Movement::CoherentDetune {
-                self.voices
-                    .last_mut()
-                    .expect("just spawned")
-                    .set_detune(DETUNE_CENTS);
+                voice.set_detune(DETUNE_CENTS);
             }
             if let Some(score) = self.score.as_mut().filter(|score| score.capturing) {
                 let id = score.next_id;
                 score.next_id += 1;
-                self.voices.last_mut().expect("just spawned").score = Some(ScoreVoice::new(id));
+                voice.score = Some(ScoreVoice::new(id));
                 score.push(ScoreEvent::Note(ScoreNote {
                     id,
                     frame: score.frame,
@@ -4627,6 +4645,7 @@ impl Engine {
                     velocity: vel,
                     delay,
                     gate,
+                    muted,
                 }));
             }
         }
