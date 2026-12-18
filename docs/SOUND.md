@@ -29,6 +29,8 @@ electric bass, rare wind leads, and other exposed roles against the synth
 in the intended station. Review existing recordings before removing them.
 Keep the lead, kick and bass clear. A station can use a quiet or silent
 bed if added texture obscures the groove or makes repeated listening tiring.
+Work starts with a silent bed. Listeners can still turn on rain, tape
+hiss or room tone. The tape treatment on the music remains part of Work's mix.
 
 A recording proposed for the default build needs a matched listening
 comparison, a measured download and memory cost, and a compatible

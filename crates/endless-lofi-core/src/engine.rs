@@ -2728,6 +2728,7 @@ impl Engine {
         self.ambience
             .set_place(self.place.unwrap_or(Place::for_mood(self.mood, self.seed)));
         let levels = self.ambience.auto_levels();
+        self.ambience.set_auto_enabled(p.auto_textures);
         self.ambience.new_track(p.textures);
         if self.is_off(OFF_TEXTURES) && self.track_count > 0 {
             self.ambience.set_auto_levels(levels);
@@ -6460,6 +6461,27 @@ mod tests {
         // Out-of-range levels are clamped.
         a.set_texture(Texture::TapeHiss, Some(9.0));
         assert_eq!(a.texture(Texture::TapeHiss), Some(Ambience::MAX_LEVEL));
+    }
+
+    #[cfg(feature = "listening")]
+    #[test]
+    fn work_bed_is_silent_until_a_listener_enables_a_texture() {
+        let mut engine = Engine::new(8_000.0, 1, Mood::Work);
+        engine.ambience.set_auto_levels([1.0; 3]);
+        assert_eq!(engine.status().textures, [0.0; 3]);
+        for _ in 0..400 {
+            assert_eq!(engine.render_listening_frame().bed, [0.0; 2]);
+        }
+
+        engine.set_texture(Texture::TapeHiss, Some(1.0));
+        assert_eq!(engine.status().textures, [0.0, 1.0, 0.0]);
+        assert!((0..400).any(|_| engine.render_listening_frame().bed != [0.0; 2]));
+        engine.set_texture(Texture::TapeHiss, None);
+        assert_eq!(engine.status().textures, [0.0; 3]);
+
+        engine.set_mood(Mood::Focus);
+        engine.new_track();
+        assert_eq!(engine.status().textures, engine.ambience.auto_levels());
     }
 
     #[test]
