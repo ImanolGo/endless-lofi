@@ -16,7 +16,7 @@ use std::process::{Command as Process, Stdio};
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub const USAGE: &str = "cargo xtask fixture MOOD SEED OUT [--track N] [--bar N] [--bars N]
-       [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score] [--movement MODE]";
+       [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score] [--movement MODE] [--mute-bed]";
 
 const FILES: [&str; 16] = [
     "mix",
@@ -139,6 +139,7 @@ struct Fixture {
     max_seconds: u32,
     commands: Vec<(u64, Command)>,
     score: bool,
+    mute_bed: bool,
     movement: Option<(String, Movement)>,
 }
 
@@ -158,13 +159,21 @@ pub fn export(args: &[String]) -> Result<()> {
         max_seconds: 600,
         commands: Vec::new(),
         score: false,
+        mute_bed: false,
         movement: None,
     };
     let mut flags = flags.iter();
     while let Some(flag) = flags.next() {
-        if flag == "--score" {
-            config.score = true;
-            continue;
+        match flag.as_str() {
+            "--score" => {
+                config.score = true;
+                continue;
+            }
+            "--mute-bed" => {
+                config.mute_bed = true;
+                continue;
+            }
+            _ => {}
         }
         let value = flags.next().ok_or("missing fixture option value")?;
         match flag.as_str() {
@@ -251,6 +260,10 @@ impl Fixture {
         let hashes = self.bank.hashes()?;
         let mut tapped = self.bank.engine(self.rate, self.seed, self.mood);
         let mut reference = self.bank.engine(self.rate, self.seed, self.mood);
+        if self.mute_bed {
+            tapped.mute_listening_bed();
+            reference.mute_listening_bed();
+        }
         let mut score_trace =
             (self.score || self.movement.is_some()).then(crate::score::Trace::default);
         if let Some((_, movement)) = self.movement {
@@ -390,6 +403,9 @@ impl Fixture {
         });
         if let Some((ref mode, _)) = self.movement {
             manifest["movement"] = json!(mode);
+        }
+        if self.mute_bed {
+            manifest["mute_bed"] = json!(true);
         }
         let mut out = fs::File::create(self.out.join("fixture.json"))?;
         serde_json::to_writer_pretty(&mut out, &manifest)?;

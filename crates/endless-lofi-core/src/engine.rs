@@ -1066,6 +1066,8 @@ pub struct Engine {
     movement: Movement,
     #[cfg(feature = "listening")]
     flute_study: Option<FluteStudy>,
+    #[cfg(feature = "listening")]
+    mute_listening_bed: bool,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1313,6 +1315,8 @@ impl Engine {
             movement: Movement::Stock,
             #[cfg(feature = "listening")]
             flute_study: None,
+            #[cfg(feature = "listening")]
+            mute_listening_bed: false,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -1999,6 +2003,13 @@ impl Engine {
     #[cfg(feature = "listening")]
     pub fn start_score_trace(&mut self) {
         self.score = Some(ScoreTrace::new(MAX_VOICES));
+    }
+
+    /// Mute the additive vinyl and ambience bed before an offline render.
+    #[cfg(feature = "listening")]
+    pub fn mute_listening_bed(&mut self) {
+        assert_eq!(self.frames_played, 0);
+        self.mute_listening_bed = true;
     }
 
     /// Select the A4 articulation prototype before an offline render.
@@ -3958,6 +3969,12 @@ impl Engine {
         let bed = self
             .tex_lpf
             .process([(vin[0] + amb[0]) * tex, (vin[1] + amb[1]) * tex]);
+        #[cfg(feature = "listening")]
+        let bed = if self.mute_listening_bed {
+            [0.0; 2]
+        } else {
+            bed
+        };
         #[cfg(feature = "listening")]
         if LISTEN {
             self.listening.bed = bed;
