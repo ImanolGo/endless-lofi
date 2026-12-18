@@ -997,6 +997,76 @@ impl Inst {
     }
 }
 
+/// A4 prototype shared by the dry study and the production audition.
+#[cfg(feature = "listening")]
+#[derive(Clone)]
+pub struct FluteArticulation {
+    air_hp: crate::fx::Biquad,
+    air_lp: crate::fx::Biquad,
+    phase: f32,
+    register: f32,
+    delay: f32,
+    attack: f32,
+    chiff: f32,
+    vib_hz: f32,
+    vib_depth: f32,
+}
+
+#[cfg(feature = "listening")]
+impl FluteArticulation {
+    pub const CONNECT_S: f32 = 0.1;
+    pub const TAIL_S: f32 = 0.8;
+
+    pub fn new(sr: f32, midi: f32, connected: bool, vib_hz: f32, vib_depth: f32) -> Self {
+        let hz = crate::theory::midi_to_hz(midi);
+        let (delay, attack, chiff) = if connected {
+            (0.0, 0.028, 0.24)
+        } else {
+            (0.014, 0.064, 0.72)
+        };
+        Self {
+            air_hp: crate::fx::Biquad::highpass(sr, hz * 0.9, 0.707),
+            air_lp: crate::fx::Biquad::lowpass(sr, hz * 3.2, 0.707),
+            phase: 0.0,
+            register: ((midi - 67.0) / 18.0).clamp(0.0, 1.0),
+            delay,
+            attack,
+            chiff,
+            vib_hz,
+            vib_depth,
+        }
+    }
+
+    /// Render at the performed frequency. The caller applies voice gain.
+    pub fn next(
+        &mut self,
+        sr: f32,
+        hz: f32,
+        t: f32,
+        release: f32,
+        velocity: f32,
+        noise: f32,
+    ) -> f32 {
+        let smooth = |x: f32| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        let grow = smooth((t - self.delay) / self.attack);
+        let hold = (-release / 0.135).exp();
+        let pressure = (0.32 + 0.47 * velocity + 0.21 * self.register) * grow * hold;
+        let tone = (self.phase * TAU).sin()
+            + (0.085 + 0.26 * pressure) * (2.0 * self.phase * TAU).sin()
+            + (0.028 + 0.11 * pressure) * (3.0 * self.phase * TAU).sin();
+        let vib = ((t - 0.25) / 0.4).clamp(0.0, 1.0);
+        self.phase = (self.phase
+            + hz * (1.0 + self.vib_depth * vib * (TAU * self.vib_hz * t).sin()) / sr)
+            .fract();
+        let air = self.air_lp.process(self.air_hp.process(noise));
+        let breath = smooth(t / 0.007) * (0.10 * pressure + self.chiff * (-t / 0.047).exp());
+        tone * grow * hold + air * breath
+    }
+}
+
 // Intentionally unboxed: a fixed-size buffer avoids heap allocation per note.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
@@ -1055,6 +1125,8 @@ pub enum Kind {
         phase: f32,
         breath_lp: f32,
     },
+    #[cfg(feature = "listening")]
+    ArticulatedFlute(FluteArticulation),
     /// Four resonators (state `y`, coefficients `c` = [a1, a2, b0] set on
     /// the first sample) struck by a pulse `w` samples wide.
     Modal {
@@ -2275,6 +2347,15 @@ impl Voice {
                     self.done = true;
                 }
                 (tone + p.breath * chiff * *breath_lp * 4.0) * attack * rel * vel
+            }
+            #[cfg(feature = "listening")]
+            Kind::ArticulatedFlute(flute) => {
+                if rel_t >= FluteArticulation::TAIL_S {
+                    self.done = true;
+                    0.0
+                } else {
+                    flute.next(sr, f, ts, rel_t, vel, self.noise.bipolar()) * vel
+                }
             }
             Kind::Kick { k, phase, hp, prev } => {
                 let pitch = k.kick_hz * (1.0 + k.kick_sweep * (-ts * 30.0).exp());

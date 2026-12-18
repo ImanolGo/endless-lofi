@@ -89,6 +89,7 @@ fn render(
     replaced_lead: &str,
     flute: Option<&Instrument>,
     frames: usize,
+    articulation_gain: Option<f32>,
 ) -> Result<Rendered> {
     let mood = Mood::from_name(&fixture.mood).ok_or("unknown production mood")?;
     let mut instruments = endless_lofi_assets::default_instruments();
@@ -103,6 +104,9 @@ fn render(
     let mut engine = Engine::new(SR, fixture.seed, mood);
     engine.load_samples(bank);
     engine.start_score_trace();
+    if let Some(gain) = articulation_gain {
+        engine.set_listening_flute_articulation(gain);
+    }
     let start = fixture.first_frame as usize;
     let end = start
         .checked_add(frames)
@@ -113,7 +117,11 @@ fn render(
     let mut notes = Vec::new();
     let mut lead_ids = Vec::new();
     let mut lead_sample_roots = Vec::new();
+    let mut attacks_before_window = [0; 2];
     for frame in 0..end {
+        if frame == start {
+            attacks_before_window = engine.listening_flute_attacks();
+        }
         let tap = engine.render_listening_frame();
         let (events, overflow) = engine.score_events();
         if overflow {
@@ -146,9 +154,12 @@ fn render(
             lead_stem.extend(tap.dry[Bus::Lead as usize]);
         }
     }
+    let total_attacks = engine.listening_flute_attacks();
+    let attacks = std::array::from_fn(|i| total_attacks[i] - attacks_before_window[i]);
     if engine.instrument_name(1) != replaced_lead
         || lead_ids.is_empty()
         || (replaced_lead != "flute" && lead_ids.len() != lead_sample_roots.len())
+        || (articulation_gain.is_some() && attacks.iter().sum::<usize>() != lead_ids.len())
     {
         return Err(format!(
             "{} seed {} did not play {replaced_lead} on the auditioned hook",
@@ -162,6 +173,8 @@ fn render(
         lead_count: lead_ids.len(),
         lead_sample_roots,
         dry_lead_lufs: levels(&lead_stem)?.0,
+        dry_lead: lead_stem,
+        attacks,
     })
 }
 
@@ -185,12 +198,11 @@ struct Rendered {
     lead_count: usize,
     lead_sample_roots: Vec<f32>,
     dry_lead_lufs: f64,
+    dry_lead: Vec<f32>,
+    attacks: [usize; 2],
 }
 
-pub fn run(args: &[String]) -> Result<()> {
-    let [fixture, samples, out] = args else {
-        return Err("cargo xtask flute-production FIXTURE SAMPLES OUT".into());
-    };
+fn read_fixture(fixture: &str) -> Result<Fixture> {
     let fixture: Fixture =
         serde_json::from_slice(&fs::read(Path::new(fixture).join("fixture.json"))?)?;
     if fixture.schema != 1
@@ -201,23 +213,31 @@ pub fn run(args: &[String]) -> Result<()> {
     {
         return Err("expected a four-bar 44.1 kHz hook capture".into());
     }
+    Ok(fixture)
+}
+
+pub fn run(args: &[String]) -> Result<()> {
+    let [fixture, samples, out] = args else {
+        return Err("cargo xtask flute-production FIXTURE SAMPLES OUT".into());
+    };
+    let fixture = read_fixture(fixture)?;
     let frames = fixture.frames * 2;
     let recordings = load_samples_with_upper_take(Path::new(samples), "v2")?;
     let pcm = make_instrument(&recordings)?;
     let pack = endless_lofi_assets::ins_format::encode(std::slice::from_ref(&pcm));
     let decoded = endless_lofi_assets::ins_format::decode(&pack)?;
     let packed = decoded.first().ok_or("missing packed flute instrument")?;
-    let dry = render(&fixture, "flute", None, frames)?;
-    let sax = render(&fixture, SAX, None, frames)?;
-    let sampled = render(&fixture, PROTOTYPE, Some(packed), frames)?;
-    let sampled_pcm = render(&fixture, PROTOTYPE, Some(&pcm), frames)?;
+    let dry = render(&fixture, "flute", None, frames, None)?;
+    let sax = render(&fixture, SAX, None, frames, None)?;
+    let sampled = render(&fixture, PROTOTYPE, Some(packed), frames, None)?;
+    let sampled_pcm = render(&fixture, PROTOTYPE, Some(&pcm), frames, None)?;
     let mut matched = packed.clone();
     let mut level_bank = SampleBank::new();
     endless_lofi_assets::add_instruments(&mut level_bank, vec![packed.clone()]);
     let level = endless_lofi_core::sampler::instrument_level(&level_bank, 0, 0);
     // Store the trimmed level so the loader does not normalize the trim away.
     matched.levels = vec![level * 10.0_f32.powf(-LEAD_TRIM_DB / 20.0)];
-    let sampled_matched = render(&fixture, PROTOTYPE, Some(&matched), frames)?;
+    let sampled_matched = render(&fixture, PROTOTYPE, Some(&matched), frames, None)?;
     if dry.notes != sax.notes
         || dry.notes != sampled.notes
         || dry.notes != sampled_pcm.notes
@@ -262,6 +282,66 @@ pub fn run(args: &[String]) -> Result<()> {
         out.display(),
         fixture.mood,
         sampled.lead_count
+    );
+    Ok(())
+}
+
+pub fn run_articulation(args: &[String]) -> Result<()> {
+    let [source, out] = args else {
+        return Err("cargo xtask flute-articulation FIXTURE OUT".into());
+    };
+    let fixture = read_fixture(source)?;
+    let frames = fixture.frames * 2;
+    let stock = render(&fixture, "flute", None, frames, None)?;
+    let raw = render(&fixture, "flute", None, frames, Some(1.0))?;
+    let correction_db = stock.dry_lead_lufs - raw.dry_lead_lufs;
+    let gain = 10.0_f64.powf(correction_db / 20.0) as f32;
+    let articulated = render(&fixture, "flute", None, frames, Some(gain))?;
+    if stock.notes != raw.notes
+        || stock.notes != articulated.notes
+        || stock.audio == articulated.audio
+        || raw.attacks != articulated.attacks
+    {
+        return Err("articulation comparison failed the score or voice check".into());
+    }
+    if (stock.dry_lead_lufs - articulated.dry_lead_lufs).abs() > 0.02 {
+        return Err("articulated flute failed the isolated lead loudness match".into());
+    }
+
+    let out = Path::new(out);
+    fs::create_dir(out)?;
+    let (target, clips) = write_matched(
+        out,
+        &mut [("synth", stock.audio), ("articulated", articulated.audio)],
+    )?;
+    let (solo_target, solos) = write_matched(
+        out,
+        &mut [
+            ("solo-synth", stock.dry_lead),
+            ("solo-articulated", articulated.dry_lead),
+        ],
+    )?;
+    let report = json!({
+        "schema": 1, "mood": fixture.mood, "seed": fixture.seed, "frames": frames,
+        "start_frame": fixture.first_frame, "fixture_commit": fixture.commit,
+        "sample_rate_hz": RATE, "score_events_matched": stock.notes.len(),
+        "lead_notes": articulated.lead_count,
+        "attacks": {"fresh": articulated.attacks[0], "connected": articulated.attacks[1]},
+        "dry_lead_lufs": {"synth": stock.dry_lead_lufs, "articulated": articulated.dry_lead_lufs,
+            "articulated_before_gain": raw.dry_lead_lufs},
+        "articulated_gain_db": correction_db, "target_lufs": target, "clips": clips,
+        "solo_target_lufs": solo_target, "solo_clips": solos,
+    });
+    fs::write(
+        out.join("flute-articulation.json"),
+        serde_json::to_string_pretty(&report)? + "\n",
+    )?;
+    println!(
+        "{}: {} with {} fresh and {} connected attacks",
+        out.display(),
+        fixture.mood,
+        articulated.attacks[0],
+        articulated.attacks[1]
     );
     Ok(())
 }

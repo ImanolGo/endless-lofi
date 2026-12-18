@@ -117,6 +117,8 @@ fn kind_index(v: &Voice) -> usize {
         Kind::Pluck { .. } => 4,
         Kind::Organ { .. } => 5,
         Kind::Flute { .. } => 6,
+        #[cfg(feature = "listening")]
+        Kind::ArticulatedFlute(_) => 6,
         Kind::Modal { .. } => 7,
         Kind::String { .. } => 8,
         Kind::Ladder { .. } => 9,

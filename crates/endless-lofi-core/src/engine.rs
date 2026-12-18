@@ -793,6 +793,13 @@ pub struct ListeningFrame {
     pub bar_start: Option<ListeningBar>,
 }
 
+#[cfg(feature = "listening")]
+struct FluteStudy {
+    gain: f32,
+    previous_gate_end: Option<(u64, u64)>,
+    attacks: [usize; 2],
+}
+
 /// A running sleep timer, counted in frames.
 #[derive(Clone, Copy, Debug)]
 struct Sleep {
@@ -1057,6 +1064,8 @@ pub struct Engine {
     score: Option<ScoreTrace>,
     #[cfg(feature = "listening")]
     movement: Movement,
+    #[cfg(feature = "listening")]
+    flute_study: Option<FluteStudy>,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1302,6 +1311,8 @@ impl Engine {
             score: None,
             #[cfg(feature = "listening")]
             movement: Movement::Stock,
+            #[cfg(feature = "listening")]
+            flute_study: None,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -1988,6 +1999,25 @@ impl Engine {
     #[cfg(feature = "listening")]
     pub fn start_score_trace(&mut self) {
         self.score = Some(ScoreTrace::new(MAX_VOICES));
+    }
+
+    /// Select the A4 articulation prototype before an offline render.
+    #[cfg(feature = "listening")]
+    pub fn set_listening_flute_articulation(&mut self, gain: f32) {
+        assert!(self.frames_played == 0 && gain.is_finite() && gain > 0.0);
+        self.flute_study = Some(FluteStudy {
+            gain,
+            previous_gate_end: None,
+            attacks: [0; 2],
+        });
+    }
+
+    /// Fresh and connected attacks played by the A4 prototype.
+    #[cfg(feature = "listening")]
+    pub fn listening_flute_attacks(&self) -> [usize; 2] {
+        self.flute_study
+            .as_ref()
+            .map_or([0; 2], |study| study.attacks)
     }
 
     /// Configure an offline comparison once, before rendering.
@@ -4502,6 +4532,30 @@ impl Engine {
         }
         self.voice_seed = self.voice_seed.wrapping_add(0x9E37_79B9);
         let gate = (gate_s * self.sr) as i64;
+        #[cfg(feature = "listening")]
+        let (kind, gain) = match (&kind, bus, &mut self.flute_study) {
+            (Kind::Flute { p, .. }, Bus::Lead, Some(study)) => {
+                use crate::synth::FluteArticulation;
+                let onset = self.frames_played + delay.max(0) as u64;
+                let gap = (FluteArticulation::CONNECT_S * self.sr) as u64;
+                let connected = study
+                    .previous_gate_end
+                    .is_some_and(|(track, end)| track == self.track_count && onset <= end + gap);
+                study.previous_gate_end = Some((self.track_count, onset + gate.max(0) as u64));
+                study.attacks[usize::from(connected)] += 1;
+                (
+                    Kind::ArticulatedFlute(FluteArticulation::new(
+                        self.sr,
+                        note,
+                        connected,
+                        p.vib_hz,
+                        p.vib_depth,
+                    )),
+                    gain * study.gain,
+                )
+            }
+            _ => (kind, gain),
+        };
         // What was decided, to a resolution far finer than anyone hears
         // (a cent, a thousandth), so rounding between targets doesn't count.
         let q = |x: f32, k: f32| (x * k).round() as i64 as u64;

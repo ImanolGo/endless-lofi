@@ -12,7 +12,7 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 - [x] A1 — measured decoded sample tuning and playback across zone boundaries. Listening to the flagged cases remains open before any retune.
 - [x] A2 — trace sounding notes across chord changes and loop joins, and render the diagnostic comparisons
 - [x] A3 — isolated pitch movement and rendered matched comparisons. Choose any repair after listening.
-- [ ] A4 — [lead flute articulation](FLUTE4.md#full-mix-listening-result). The sampled lead won on dry backing. Astra slightly preferred the synth in the full mix after matching the lead levels. Test the Rust articulation prototype through the same production path.
+- [ ] A4 — [lead flute articulation](FLUTE4.md#rust-articulation-through-the-full-mix). Astra preferred the Rust prototype in the isolated leads and tied it with the current synth in the full Work and Relax mixes. Owner listening and the release decision remain open.
 - [x] B1 — straight, template and hand-played drum fixtures verified. Carry the tentatively preferred Groove MIDI take into B2.
 - [x] B2 — render and audition the four eight-bar score and production comparisons
 - [ ] B3 — compare played, printed and recorded phrases (E2, Q7 slices). Live and printed variants available. A played take is pending.
