@@ -151,9 +151,8 @@ const L: u8 = Layers::LEAD;
 const C: u8 = Layers::COUNTER;
 
 impl Song {
-    /// Add space before the existing outro in the offline Work audition.
+    /// Add space before the existing outro in the longer Work form.
     /// Every added section contains whole passes of the existing harmony.
-    #[cfg(feature = "listening")]
     pub(crate) fn add_work_reprise(&mut self, target: u32, loop_bars: u32) {
         let passes = target.saturating_sub(self.bars).div_ceil(loop_bars);
         let count = (passes * loop_bars)

@@ -1072,8 +1072,6 @@ pub struct Engine {
     mute_listening_bed: bool,
     #[cfg(feature = "listening")]
     sparse_work_hook: Option<bool>,
-    #[cfg(feature = "listening")]
-    long_work_form: bool,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1309,15 +1307,6 @@ impl Engine {
         engine
     }
 
-    /// Create an offline Work engine with the longer arrangement audition.
-    #[cfg(feature = "listening")]
-    pub fn new_listening_long_work(sample_rate: f32, seed: u64) -> Self {
-        let mut engine = Self::unplanned(sample_rate, seed, Mood::Work, 0);
-        engine.long_work_form = true;
-        engine.new_track();
-        engine
-    }
-
     fn unplanned(sample_rate: f32, seed: u64, mood: Mood, off: u16) -> Self {
         let params = mood.params();
         let mut e = Self {
@@ -1354,8 +1343,6 @@ impl Engine {
             mute_listening_bed: false,
             #[cfg(feature = "listening")]
             sparse_work_hook: None,
-            #[cfg(feature = "listening")]
-            long_work_form: false,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -2642,8 +2629,7 @@ impl Engine {
             );
         }
         self.memory.forms.push(song.form);
-        #[cfg(feature = "listening")]
-        if self.long_work_form && self.mood == Mood::Work {
+        if self.replay_version == ReplayVersion::V2 && self.mood == Mood::Work {
             let target = (crate::mood::WORK_LONG_FORM_SECONDS * bpm / 240.0).ceil() as u32;
             song.add_work_reprise(target, harmony[0].bars());
         }
@@ -6397,17 +6383,13 @@ mod tests {
     #[test]
     fn a_saved_track_is_reached_as_if_played() {
         let sr = 4_000.0;
-        for (mood, late) in [
-            (Mood::Focus, false),
-            (Mood::Sleep, true),
-            (Mood::Work, false),
+        for (mood, late, version) in [
+            (Mood::Focus, false, ReplayVersion::CURRENT),
+            (Mood::Sleep, true, ReplayVersion::CURRENT),
+            (Mood::Work, false, ReplayVersion::V1),
+            (Mood::Work, false, ReplayVersion::V2),
         ] {
             // Played: one frame at a time, to the start of track 4.
-            let version = if mood == Mood::Work {
-                ReplayVersion::V2
-            } else {
-                ReplayVersion::V1
-            };
             let mut played = Engine::new_versioned(sr, 3, mood, version);
             while played.status().track < 4 {
                 played.advance(1);
@@ -6437,7 +6419,8 @@ mod tests {
                     assert_eq!(buf[..2], [0.0, 0.0]);
                 }
             }
-            assert!(silent_frames < (sr * 0.5) as u32, "{silent_frames}");
+            // Seeking is budgeted per frame, even at this low test rate.
+            assert!(silent_frames < sr as u32, "{silent_frames}");
             // It stops a step before the track, so its first step plays.
             assert_eq!(saved.status().track, 3);
             while saved.status().track < 4 {
@@ -8039,12 +8022,12 @@ mod tests {
     }
 
     #[test]
-    fn tracks_last_two_to_three_minutes() {
+    fn tracks_stay_in_their_planned_duration_range() {
         for mood in Mood::ALL {
-            // Work's run longer (`MoodParams::track_length`, K3).
+            // Version 1 has shorter forms, with Work scaled up by K3.
             let k = mood.params().track_length;
             for seed in 0..20 {
-                let e = Engine::new(8_000.0, seed, mood);
+                let e = Engine::new_versioned(8_000.0, seed, mood, ReplayVersion::V1);
                 let secs = e.track.song.bars as f32 * 240.0 / e.track.bpm;
                 // A beat tape is about half as long (C3).
                 let range = if form::FORMS[e.track.song.form].name == "beat tape" {
@@ -8063,6 +8046,14 @@ mod tests {
                         .map(|s| (s.part.name(), s.bars))
                         .collect::<Vec<_>>()
                 );
+                if mood == Mood::Work {
+                    let long = Engine::new_versioned(8_000.0, seed, mood, ReplayVersion::V2);
+                    let secs = long.track.song.bars as f32 * 240.0 / long.track.bpm;
+                    assert!(
+                        (300.0..=360.0).contains(&secs),
+                        "Work V2 seed {seed}: {secs} s"
+                    );
+                }
             }
         }
     }

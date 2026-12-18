@@ -99,9 +99,10 @@ before rendering the first frame. When starting a tape from a playing
 session, `Command::SetReplay` carries the seed, track and version together
 through the existing transport switch. The version selects arrangement
 rules. Sample loading, user controls, and older mixing changes can still
-affect the sound of a saved seed. Version 1 refers to the current
-pre-extension generator. Versions 1 and 2 use the same arrangement
-during the compatibility rollout.
+affect the sound of a saved seed. Version 1 keeps the shorter Work forms.
+Version 2 adds the Work reprise before the outro and is used for new
+seeds. The two versions use the same arrangement rules in the other
+stations.
 
 ## Real-time rules
 

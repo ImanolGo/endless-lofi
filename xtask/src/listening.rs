@@ -3,7 +3,7 @@
 use endless_lofi_assets::{DRUMS, KEYS};
 use endless_lofi_core::control::Words;
 use endless_lofi_core::movement::{Movement, PitchSource};
-use endless_lofi_core::{Command, Engine, Mood};
+use endless_lofi_core::{Command, Engine, Mood, ReplayVersion};
 use hound::{SampleFormat, WavSpec, WavWriter};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -17,7 +17,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub const USAGE: &str = "cargo xtask fixture MOOD SEED OUT [--track N] [--bar N --bars N | --whole-track]
        [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score] [--movement MODE] [--mute-bed]
-       [--sparse-work-hook | --stock-work-hook] [--long-work-form]";
+       [--sparse-work-hook | --stock-work-hook] [--replay-version N | --long-work-form]";
 
 const FILES: [&str; 16] = [
     "mix",
@@ -87,12 +87,8 @@ impl Bank {
         }
     }
 
-    fn engine(self, rate: u32, seed: u64, mood: Mood, long_work_form: bool) -> Engine {
-        let mut engine = if long_work_form {
-            Engine::new_listening_long_work(rate as f32, seed)
-        } else {
-            Engine::new(rate as f32, seed, mood)
-        };
+    fn engine(self, rate: u32, seed: u64, mood: Mood, version: ReplayVersion) -> Engine {
+        let mut engine = Engine::new_versioned(rate as f32, seed, mood, version);
         match self {
             Self::RenderWav => {
                 let mut bank = endless_lofi_assets::drum_bank();
@@ -146,6 +142,7 @@ struct Fixture {
     mute_bed: bool,
     sparse_work_hook: Option<bool>,
     long_work_form: bool,
+    replay_version: ReplayVersion,
     movement: Option<(String, Movement)>,
 }
 
@@ -169,10 +166,12 @@ pub fn export(args: &[String]) -> Result<()> {
         mute_bed: false,
         sparse_work_hook: None,
         long_work_form: false,
+        replay_version: ReplayVersion::CURRENT,
         movement: None,
     };
     let mut flags = flags.iter();
     let mut explicit_range = false;
+    let mut explicit_version = false;
     while let Some(flag) = flags.next() {
         match flag.as_str() {
             "--score" => {
@@ -206,6 +205,11 @@ pub fn export(args: &[String]) -> Result<()> {
         let value = flags.next().ok_or("missing fixture option value")?;
         match flag.as_str() {
             "--movement" => config.movement = Some((value.clone(), movement(value)?)),
+            "--replay-version" => {
+                config.replay_version =
+                    ReplayVersion::from_number(value.parse()?).ok_or("unknown replay version")?;
+                explicit_version = true;
+            }
             "--track" => config.track = value.parse()?,
             "--bar" => {
                 config.start_bar = value.parse()?;
@@ -241,6 +245,12 @@ pub fn export(args: &[String]) -> Result<()> {
     }
     if (config.sparse_work_hook.is_some() || config.long_work_form) && config.mood != Mood::Work {
         return Err("a Work comparison option requires Work".into());
+    }
+    if config.long_work_form {
+        if explicit_version {
+            return Err("select only one replay version option".into());
+        }
+        config.replay_version = ReplayVersion::V2;
     }
     if config.track == 0 || config.start_bar == 0 || config.bars == 0 || config.max_seconds == 0 {
         return Err("track, bar, bars and max-seconds must be positive".into());
@@ -300,10 +310,10 @@ impl Fixture {
         let hashes = self.bank.hashes()?;
         let mut tapped = self
             .bank
-            .engine(self.rate, self.seed, self.mood, self.long_work_form);
+            .engine(self.rate, self.seed, self.mood, self.replay_version);
         let mut reference = self
             .bank
-            .engine(self.rate, self.seed, self.mood, self.long_work_form);
+            .engine(self.rate, self.seed, self.mood, self.replay_version);
         if self.mute_bed {
             tapped.mute_listening_bed();
             reference.mute_listening_bed();
@@ -448,6 +458,7 @@ impl Fixture {
             "schema": 1, "commit": commit, "tracked_changes": dirty,
             "mood": self.mood.name(), "seed": self.seed, "sample_rate_hz": self.rate,
             "bank": self.bank.name(), "asset_sha256": hashes, "commands": applied,
+            "replay_version": self.replay_version as u32,
             "first_frame": first, "frames": end - first, "bars": timeline,
             "mix_null": {"frames_checked": end + 1, "bit_identical": true},
             "note_hash": format!("{:016x}", tapped.note_hash()),

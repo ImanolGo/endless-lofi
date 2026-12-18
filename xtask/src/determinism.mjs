@@ -20,13 +20,14 @@ for (const line of lines.slice(1)) {
 }
 
 // With a third argument, also render `seconds` of each mood from seed 1
-// with the drum kits loaded (as `lofi_new` sets the player up) and write
+// with the drum kits loaded and write
 // them as raw interleaved f32, `<out>/<mood>.f32`, for the native side to
 // compare. Usage: node determinism.mjs <engine.wasm> <notes.txt> <out> <seconds>
 const [outDir, renderSeconds] = process.argv.slice(4);
 if (outDir) {
+  const version = x.lofi_current_replay_version();
   for (const [i, mood] of MOODS.entries()) {
-    const p = x.lofi_new(48000, 0, 1, i);
+    const p = x.lofi_new_versioned(48000, 0, 1, i, version);
     const blocks = Math.round((Number(renderSeconds) * 48000) / 128);
     const all = new Float32Array(blocks * 256);
     for (let b = 0; b < blocks; b++) {

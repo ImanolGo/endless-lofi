@@ -36,7 +36,7 @@ mkdir -p $out
 set captures
 for seed in $seeds
     set --append captures $out/work-$seed
-    cargo xtask fixture work $seed $out/work-$seed --whole-track --score --bank full
+    cargo xtask fixture work $seed $out/work-$seed --whole-track --score --bank full --replay-version 1 --stock-work-hook
 end
 python3 tools/analysis/work_holdout.py $captures > $out/stock.json
 ```
@@ -103,7 +103,7 @@ keys, bass, drums, pad and counterline keep playing their original notes.
 This tests the foreground space heard in the hand-written Work phrase.
 It uses the approved B4 mix and retains each track's duration and form.
 
-For each seed, add `--sparse-work-hook` to the stock render command and
+For each seed, replace `--stock-work-hook` with `--sparse-work-hook` and
 put the resulting directory under `$out/sparse` with the same basename.
 Run `tools/analysis/work_holdout.py --against $out` with the sparse
 directories. The comparison checks the note schedule, mute flags, note
@@ -238,7 +238,7 @@ set seeds 534896362 3633368423 2468327280 1813544768 3434614724 1637719383 36695
 mkdir -p $root/long $root/sparse
 set captures
 for seed in $seeds
-    cargo xtask fixture work $seed $root/long/work-$seed --whole-track --score --bank full --long-work-form
+    cargo xtask fixture work $seed $root/long/work-$seed --whole-track --score --bank full --replay-version 2
     set --append captures $root/long/work-$seed
 end
 python3 tools/analysis/work_holdout.py --against-form $root/sparse $captures > $root/long/report.json
@@ -301,5 +301,6 @@ The local index is `listening/plan4/c1-long/review.md` and includes
 the complete shorter and longer renders for both listening seeds.
 The review covers the sampled transitions. The owner approved
 the longer form. Stereo and full-track fatigue remain open.
-[Replay versioning](ARCHITECTURE.md#seed-replay-versions) preserves
-the pre-extension Work layout for existing links before promotion.
+[Replay versioning](ARCHITECTURE.md#seed-replay-versions) keeps the
+shorter form for existing links and tapes. The playback candidate
+uses the longer form for new Work seeds.
