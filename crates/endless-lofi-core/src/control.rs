@@ -13,6 +13,26 @@ use crate::mood::Mood;
 /// How long `Pause` and `Play` fade (s).
 pub const PAUSE_FADE_S: f32 = 0.3;
 
+/// Selects the arrangement rules for a seed. Historical links use version 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum ReplayVersion {
+    V1 = 1,
+    V2 = 2,
+}
+
+impl ReplayVersion {
+    pub const CURRENT: Self = Self::V1;
+
+    pub const fn from_number(value: u32) -> Option<Self> {
+        match value {
+            1 => Some(Self::V1),
+            2 => Some(Self::V2),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Command {
     /// Resume (fading in) after a pause or the end of a sleep timer.
@@ -34,6 +54,12 @@ pub enum Command {
     /// if it had played that far: a saved track. The engine composes its
     /// way there in a fraction of a second, silent, and fades in.
     SetTrack { seed: u64, track: u64 },
+    /// Open a saved seed or track with its original arrangement rules.
+    SetReplay {
+        seed: u64,
+        track: u64,
+        version: ReplayVersion,
+    },
     /// Fade out over the last `fade_seconds` of `seconds`, then pause.
     /// `seconds <= 0` cancels a running timer.
     SleepTimer { seconds: f32, fade_seconds: f32 },
@@ -93,6 +119,21 @@ impl Command {
                     (t & 0xFFFF) as f32,
                 )
             }
+            Command::SetReplay {
+                seed,
+                track,
+                version,
+            } => {
+                let t = track.min(u32::MAX as u64) as u32;
+                let tail = ((version as u32) << 16) | (t & 0xFFFF);
+                w(
+                    10,
+                    (seed >> 32) as u32,
+                    seed as u32,
+                    (t >> 16) as f32,
+                    tail as f32,
+                )
+            }
             // `b` = 1 when a place is chosen, 0 when the mood decides.
             Command::SetPlace(p) => w(8, p.map_or(0, |p| p as u32), p.is_some() as u32, 0.0, 0.0),
         }
@@ -129,6 +170,20 @@ impl Words {
                 0 => None,
                 _ => Some(*Place::ALL.get(a as usize)?),
             }),
+            10 => {
+                // Leave eight exact bits above the low half for the version.
+                if !(0.0..=u16::MAX as f32).contains(&x)
+                    || !(0.0..=((1 << 24) - 1) as f32).contains(&y)
+                {
+                    return None;
+                }
+                let tail = y as u32;
+                Command::SetReplay {
+                    seed: ((a as u64) << 32) | b as u64,
+                    track: ((x as u64) << 16) | u64::from(tail & 0xFFFF),
+                    version: ReplayVersion::from_number(tail >> 16)?,
+                }
+            }
             _ => return None,
         })
     }
@@ -160,6 +215,11 @@ mod tests {
                 track: 123_456,
             },
             Command::SetPlace(None),
+            Command::SetReplay {
+                seed: u64::MAX,
+                track: u32::MAX as u64,
+                version: ReplayVersion::V2,
+            },
         ];
         all.extend(Place::ALL.map(|p| Command::SetPlace(Some(p))));
         all.extend(Mood::ALL.map(Command::SetMood));

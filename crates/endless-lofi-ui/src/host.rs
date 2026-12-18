@@ -4,7 +4,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::rc::Rc;
 
-use endless_lofi_core::{Command, Mood};
+use endless_lofi_core::{Command, Mood, ReplayVersion};
 
 use crate::status::Status;
 use futures_channel::mpsc::UnboundedSender;
@@ -57,6 +57,7 @@ pub trait Host {
         &self,
         seed: u64,
         mood: Mood,
+        version: ReplayVersion,
         events: UnboundedSender<Event>,
     ) -> Result<Started, String>;
     /// A short random seed, easy to read out and type.

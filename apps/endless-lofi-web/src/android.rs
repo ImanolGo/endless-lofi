@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use endless_lofi_core::{Command, Mood};
+use endless_lofi_core::{Command, Mood, ReplayVersion};
 use endless_lofi_ui::status::Status;
 use endless_lofi_ui::{Event, Host, Later, Sound, Started};
 use futures_channel::mpsc::UnboundedSender;
@@ -19,8 +19,8 @@ use crate::web;
 extern "C" {
     /// `null`, or why the sound could not start. The seed is a decimal
     /// string: a `u64` doesn't fit a JavaScript number.
-    #[wasm_bindgen(js_namespace = AndroidLofi, js_name = start)]
-    fn bridge_start(seed: &str, mood: u32) -> Option<String>;
+    #[wasm_bindgen(js_namespace = AndroidLofi, js_name = startVersioned)]
+    fn bridge_start(seed: &str, mood: u32, version: u32) -> Option<String>;
     #[wasm_bindgen(js_namespace = AndroidLofi, js_name = apply)]
     fn bridge_apply(op: u32, a: u32, b: u32, x: f32, y: f32);
     #[wasm_bindgen(js_namespace = AndroidLofi, js_name = suspend)]
@@ -74,10 +74,11 @@ impl Host for AndroidHost {
         &self,
         seed: u64,
         mood: Mood,
+        version: ReplayVersion,
         events: UnboundedSender<Event>,
     ) -> Result<Started, String> {
         let index = Mood::ALL.iter().position(|m| *m == mood).unwrap_or(0);
-        if let Some(e) = bridge_start(&seed.to_string(), index as u32) {
+        if let Some(e) = bridge_start(&seed.to_string(), index as u32, version as u32) {
             return Err(format!("Could not start the sound: {e}"));
         }
         // Hand the screen each new status until it stops listening.

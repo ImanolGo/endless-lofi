@@ -39,7 +39,7 @@ pub mod synth;
 pub mod theory;
 pub mod voicing;
 
-pub use control::Command;
+pub use control::{Command, ReplayVersion};
 pub use engine::{Engine, Status, Stolen, VARIATIONS};
 #[cfg(feature = "listening")]
 pub use engine::{ListeningBar, ListeningFrame};

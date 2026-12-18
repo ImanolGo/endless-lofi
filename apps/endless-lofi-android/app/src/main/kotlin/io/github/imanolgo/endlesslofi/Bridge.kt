@@ -12,7 +12,11 @@ class Bridge(private val activity: Activity) {
     /** The seed is a decimal string: a 64-bit seed doesn't fit a JavaScript number. */
     @JavascriptInterface
     fun start(seed: String, mood: Int): String? =
-        Native.start(seed.toULongOrNull()?.toLong() ?: 1L, mood)
+        startVersioned(seed, mood, 1)
+
+    @JavascriptInterface
+    fun startVersioned(seed: String, mood: Int, version: Int): String? =
+        Native.startVersioned(seed.toULongOrNull()?.toLong() ?: 1L, mood, version)
 
     /** `a` and `b` are unsigned 32-bit words, which an Int can't take from JavaScript. */
     @JavascriptInterface

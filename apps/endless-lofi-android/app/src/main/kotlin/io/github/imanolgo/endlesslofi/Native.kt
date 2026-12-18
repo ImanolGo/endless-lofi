@@ -12,7 +12,7 @@ object Native {
     @JvmStatic external fun init(context: Context)
 
     /** Start [mood] (an index into the moods) at [seed]; null, or why it could not start. */
-    @JvmStatic external fun start(seed: Long, mood: Int): String?
+    @JvmStatic external fun startVersioned(seed: Long, mood: Int, version: Int): String?
 
     /** A command, as the core's `Command::encode` gives it. */
     @JvmStatic external fun apply(op: Int, a: Int, b: Int, x: Float, y: Float)

@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use endless_lofi_core::fx::Texture;
-use endless_lofi_core::{Command, Mood};
+use endless_lofi_core::{Command, Mood, ReplayVersion};
 use futures_channel::mpsc::UnboundedReceiver;
 use futures_util::StreamExt;
 
@@ -220,8 +220,13 @@ impl Ui {
                 let seed = self.host().random_seed();
                 self.link.write().seed = Some(seed);
                 self.link.write().track = None;
+                self.link.write().version = ReplayVersion::CURRENT;
                 self.one_mood.set(true);
-                self.send(Command::SetSeed(seed));
+                self.send(Command::SetReplay {
+                    seed,
+                    track: 1,
+                    version: ReplayVersion::CURRENT,
+                });
                 self.save_link();
             }
             Action::Sleep(minutes) => {
@@ -312,9 +317,10 @@ impl Ui {
                     self.send(Command::SetMood(tape.mood));
                     self.send(self.scene_command());
                     if let Some(seed) = tape.seed {
-                        self.send(match tape.track {
-                            Some(track) => Command::SetTrack { seed, track },
-                            None => Command::SetSeed(seed),
+                        self.send(Command::SetReplay {
+                            seed,
+                            track: tape.track.unwrap_or(1),
+                            version: tape.version,
                         });
                     }
                     for (i, level) in tape.textures.into_iter().enumerate() {
@@ -359,7 +365,7 @@ impl Ui {
         let host = self.host();
         let link = *self.link.peek();
         let seed = link.seed.unwrap_or_else(|| host.random_seed());
-        let starting = match host.start(seed, link.mood, self.events.tx()) {
+        let starting = match host.start(seed, link.mood, link.version, self.events.tx()) {
             Ok(s) => s,
             Err(e) => return self.phase.set(Phase::Failed(e)),
         };

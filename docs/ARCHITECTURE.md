@@ -85,7 +85,23 @@ Composing happens inside the audio callback, one 16th step at a time (each track
 | Android | `cpal` (AAudio backend), through JNI (`apps/endless-lofi-android/rust`) | The web build of the same Dioxus screen in a WebView, in a thin Kotlin shell; the page reaches the engine through a JavaScript bridge | Needs a foreground media service and a media session for background playback. Use large buffers to save battery. |
 | Web | `apps/endless-lofi-web`: a hand-written AudioWorklet instantiates `engine.wasm` (`crates/endless-lofi-wasm`, a C ABI with no imports) and pulls 128-frame blocks, loading the sampled instruments (`keys.lofikit`, fetched after the music starts) and the playing place's recorded bed (`beds/<name>.lofikit`) between them, one file after another; its output goes through a `MediaStreamAudioDestinationNode` into an `<audio>` element for the Media Session and background tabs (`?audio=direct` skips it) | Dioxus web, built with `cargo xtask web` (no `dx` CLI); a PWA with a network-first service worker | Avoids `SharedArrayBuffer`, so it works on static hosts (GitHub Pages). Start audio on a user gesture. |
 
-The core exposes a tiny API: `Engine::new`, `load_samples`, `render`, `apply(Command)` and `status`. Every control a UI offers is one `control::Command`: `Play`, `Pause` (a 0.3 s fade, then the engine holds still), `SetMood`, `SetTexture`, `Skip`, `SetSeed` (the tracks of a fresh engine with that seed, from track 1). A mood change, a skip or a new seed fades the music out over 0.6 s and starts the next track at once, coming up over 0.2 s (`SWITCH_OUT_S`, `SWITCH_IN_S`); only before anything has played does it wait for the transition bar, `SleepTimer { seconds, fade_seconds }` and `SetVolume` (after the limiter). Timers and fades run in the engine, sample by sample, so they keep time with the screen off. `Status` gives what a UI shows: mood, seed and track number (enough to find a track again), section, key, tempo, instruments, elapsed time, sleep time left, volume and the output RMS for visuals. Shells must not contain musical logic.
+The core exposes a tiny API: `Engine::new`, `load_samples`, `render`, `apply(Command)` and `status`. Every control a UI offers is one `control::Command`: `Play`, `Pause` (a 0.3 s fade, then the engine holds still), `SetMood`, `SetTexture`, `Skip`, `SetSeed` (the tracks of a fresh engine with that seed, from track 1). A mood change, a skip or a new seed fades the music out over 0.6 s and starts the next track at once, coming up over 0.2 s (`SWITCH_OUT_S`, `SWITCH_IN_S`); only before anything has played does it wait for the transition bar, `SleepTimer { seconds, fade_seconds }` and `SetVolume` (after the limiter). Timers and fades run in the engine, sample by sample, so they keep time with the screen off. `Status` gives what a UI shows: mood, seed and track number, section, key, tempo, instruments, elapsed time, sleep time left, volume and the output RMS for visuals. Shells must not contain musical logic.
+
+### Seed replay versions
+
+Share links and saved tapes carry a seed, mood, track number, textures
+and an optional arrangement version. Existing seeded links without a
+version select version 1. The link fragment uses `v=2` for version 2.
+The two versions can be kept as separate tapes on the shelf.
+
+The browser, desktop and Android initialize the selected replay version
+before rendering the first frame. When starting a tape from a playing
+session, `Command::SetReplay` carries the seed, track and version together
+through the existing transport switch. The version selects arrangement
+rules. Sample loading, user controls, and older mixing changes can still
+affect the sound of a saved seed. Version 1 refers to the current
+pre-extension generator. Versions 1 and 2 use the same arrangement
+during the compatibility rollout.
 
 ## Real-time rules
 
