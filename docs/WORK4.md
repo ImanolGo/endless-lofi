@@ -187,7 +187,7 @@ live keys with one static gain before adding the shared backing, then matches
 the full audition mixes. Listen across the retriggers at 5.71, 11.43 and
 17.14 seconds, and across the end back to the start. Check whether the attack
 and release survive the splice and whether the recording loses impact in
-mono. A complete B3 verdict needs a real played take.
+mono. A verdict on the recorded variant needs a real played take.
 
 ## B4 Work production and dynamics
 
@@ -310,3 +310,49 @@ The additional high pickup near 22 s remains prominent and is outside
 the six selected notes. Keep the 4 dB trim available for owner audition.
 The review covers the Work fixture. Stereo imaging and long-session
 fatigue remain unverified.
+
+### Stock Work noise bed
+
+The earlier stock comparison bypassed the full chain. To test the
+bed separately, replay the stock Work window on seeds 1 and 2, once
+with the bed and once with the additive vinyl and ambience muted.
+Their generators still run. The same drums, instruments, tape and
+effect returns feed the mix. In both renders the glue compressor
+and limiter act on the resulting signal.
+
+```fish
+mkdir -p listening/plan4/b4-bed
+for seed in 1 2
+    cargo xtask fixture work $seed listening/plan4/b4-bed/seed-$seed-stock --bar 17 --bars 9
+    cargo xtask fixture work $seed listening/plan4/b4-bed/seed-$seed-muted --bar 17 --bars 9 --mute-bed
+    python3 tools/listening/blind_pair.py listening/plan4/b4-bed/seed-$seed-stock/mix.wav listening/plan4/b4-bed/seed-$seed-muted/mix.wav listening/plan4/b4-bed/pair-0$seed
+end
+python3 tools/listening/blind_pair.py listening/plan4/b4-bed/seed-2-stock/mix.wav listening/plan4/b4-bed/seed-2-stock/mix.wav listening/plan4/b4-bed/pair-03
+```
+
+Both clips run through the same note schedule from track start. Compare
+the pulse and the space between notes at 3–5 and 11–14 seconds, where
+the first Work comparison exposed hiss and pops. Pair 03 is a level-matched
+identical control. The local index is `listening/plan4/b4-bed/review.md`.
+
+The default seed-1 fixture matched the earlier Work capture byte for
+byte. For both seeds, the dry buses, sends, returns and note hash matched
+between the two renders. The bed stem was silent when muted. The final
+mix difference measured about 29 dB below stock by RMS in both windows.
+All three pairs matched within 0.01 LU and peaked below −5.7 dBTP. The
+identical pair matched byte for byte.
+
+GPT-6.3 Astra gave the Work-only offline fixture a **PASS** at
+`5ec763c` against `69f11f8`. It heard both sides of each pair in
+overlapping 24 kHz mono excerpts through 24.55 s for seed 1 and 23.48 s
+for seed 2 and the control.
+
+| Pair | Result |
+|---|---|
+| 01 | Preferred the muted bed with medium confidence. Removing the ticks around 3–5 and 11–14 s made the low pulse and soft keys easier to follow. The gaps sounded drier. |
+| 02 | Preferred the muted bed with high confidence. At 3–5, 11–14 and 20–23 s the high wash competed with the clipped chords and backbeat. The bright repeated chord remained prominent in both. |
+| 03 | Tied the identical control with high confidence. |
+
+This review covers two short mono windows. Stereo presentation,
+loop wraps and long-session fatigue are open. Listen to both seed
+pairs before choosing a Work bed for the release mix.

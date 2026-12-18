@@ -16,6 +16,15 @@ endless-lofi is a **non-commercial open-source project**. The code is MIT OR Apa
 
 **Every asset must be recorded in `CREDITS.md`** with title, author, source URL, license and any modifications (trimmed, resampled, normalized, re-encoded).
 
+## Default build
+
+Follow the [recording and synthesis policy](SOUND.md#recording-and-synthesis-policy-s0).
+When proposing a recording, compare it against the current voice in the
+intended station at matched loudness. Include the measured download size
+against the release budget, the decoded memory cost, and the redistribution
+license with the corresponding credit. Start with the existing default
+asset list and review each retirement before changing it.
+
 ## Funding caveat
 
 Ads, paid tiers or paid app-store listings can make use "commercial" under NC licenses. Donations are a gray area. If monetization ever comes up, remove or replace NC assets first.

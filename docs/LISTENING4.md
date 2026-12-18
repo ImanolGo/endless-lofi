@@ -39,6 +39,11 @@ Add `--score` to export the played notes, half-bar harmony, selected recordings 
 
 Use `--movement MODE` for one-source pitch comparisons and read-head traces. The [movement guide](MOVEMENT4.md) lists the controls and explains the ratio measurements.
 
+Use `--mute-bed` to silence the vinyl and ambience input to the glue
+compressor. The exported bed stem is silent and the manifest records
+`mute_bed: true`. The reference engine uses the same switch. See the
+[Work bed comparison](WORK4.md#stock-work-noise-bed).
+
 ## Blind listening
 
 Use fixture mixes (or other sample-aligned stereo WAVs) with the same frame window and sample rate. The pair tool needs FFmpeg and ffprobe. It measures the exact excerpt and applies fixed gains at a common loudness with peak headroom. It verifies the written pair is within 0.2 LU and at or below −1 dBTP.

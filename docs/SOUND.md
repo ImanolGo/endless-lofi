@@ -20,6 +20,30 @@ Synthesize what synthesis does well (drums, bass, pads, plucks, FM keys). Sample
 | Hats | **Sampled** (S3), open hat choked by the closed one; the 808-style hats (six square oscillators, 205–800 Hz, with noise) are the alternative. Shaker: recorded on the Virtuosity kit, band-passed noise on the others. Hand percussion (PLAN2 I3): a tambourine, a conga and a tumba, recorded (Virtuosity), with synthesized stand-ins (bright noise and three jingle tones; a falling sine head and a noise slap) | — | Done | Karoryfer → CC0 |
 | Textures | Vinyl hiss and crackle in three layers (dust, pops rung through a 1–3 kHz resonance, scratches once a rotation); rain, recorded (a 48 s loop from Freesound, CC0; PLAN2 I4) or, until it loads, synthesized (400 Hz–7 kHz noise, gusts, droplets), tape hiss with a recorded vinyl crackle under it (rising into 2–4 kHz, rolled off above 7 kHz), room tone (the place the picture shows: crickets in the room, the night train, the sea on the beach, the city on the rooftop, recorded; PLAN2 I4; synthesized until they load), chosen per track and faded over ~4 s, under a low-pass at the track's ceiling and at a level per mood (`MoodParams::texture_db`) | Crackle with dust-density control | **Yes** | Freesound CC0: vinyl, tape, rain, room tone |
 
+## Recording and synthesis policy (S0)
+
+Use synthesis for parts where it comes close in a matched mix or offers
+useful variation across tracks. Start with recordings for acoustic piano,
+acoustic drums and brushes, and hand percussion. Audition upright and
+electric bass, rare wind leads, and other exposed roles against the synth
+in the intended station. Review existing recordings before removing them.
+Keep the lead, kick and bass clear. A station can use a quiet or silent
+bed if added texture obscures the groove or makes repeated listening tiring.
+
+A recording proposed for the default build needs a matched listening
+comparison, a measured download and memory cost, and a compatible
+documented license. See [asset policy](ASSETS.md#default-build).
+
+Use the station's purpose to decide what a recording needs to add.
+
+| Station | What to listen for |
+|---|---|
+| Focus | A dependable kick and bass relationship under gradual changes. Keep foreground attacks out of the way. |
+| Work | A played drum and keys pocket. Compare each added layer against the live, dry reference. |
+| Energize | Interlocking riff attacks and clear modal intervals. Keep enough space to hear both parts. |
+| Relax | Exposed acoustic detail and spacious replies with soft transitions. |
+| Sleep | Gradual swells and quiet acoustic texture without audible pulses or startling attacks. |
+
 ## Synth work (v2)
 
 **FM electric piano (v2, done)**
