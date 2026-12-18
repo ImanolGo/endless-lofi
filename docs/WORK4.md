@@ -355,7 +355,7 @@ for seed 2 and the control.
 The owner chose B in Pairs 01 and 02 and tied Pair 03. B muted the
 additive vinyl and ambience in both seed comparisons. Pair 03 played
 the identical stock control. Carry the muted bed forward for Work
-auditions. The full release chain remains open. Astra’s review covered
+auditions. Astra’s review covered
 short mono excerpts. Stereo, loop wraps and long-session fatigue remain
 unverified.
 
@@ -387,5 +387,5 @@ seconds per other station. Stereo imaging and long-session fatigue
 remain unverified. The bright Work seed-2 chords are still exposed
 at 11–14 and 20–23.48 seconds.
 
-The owner preferred both muted mixes in the earlier audition. The
-playback change awaits release approval.
+The owner approved the playback change for release. Use the existing
+Work chain with the automatic bed muted as the reference for C1.

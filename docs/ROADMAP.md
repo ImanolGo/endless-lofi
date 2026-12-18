@@ -16,9 +16,9 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 - [x] B1 — straight, template and hand-played drum fixtures verified. Carry the tentatively preferred Groove MIDI take into B2.
 - [x] B2 — render and audition the four eight-bar score and production comparisons
 - [x] B3 — owner approved the live keys after the live and printed comparison (E2, Q7 slices). The original played take was unavailable.
-- [ ] B4 — finalize the Work release mix. The silent automatic bed is a playback candidate pending release listening. The [4 dB lead trim](WORK4.md#lead-trim-follow-up) remains exploratory after a false positive on the identical control.
+- [x] B4 — Work release mix approved. Automatic vinyl and ambience are off in Work. Manual texture controls are available. The [4 dB lead trim](WORK4.md#lead-trim-follow-up) remains exploratory.
   - [x] Document the [S0 recording and synthesis policy](SOUND.md#recording-and-synthesis-policy-s0).
-  - [x] Choose the [Work noise bed](WORK4.md#stock-work-noise-bed) for further auditions. The owner and Astra preferred the muted bed on both seeds. The owner also preferred dry over room and saturation in isolation.
+  - [x] Choose the [Work noise bed](WORK4.md#stock-work-noise-bed). The owner and Astra preferred the muted bed on both seeds. The owner also preferred dry over room and saturation in isolation.
 - [ ] B5 — pin assets and test deterministic preparation (S1). Deferred while live keys are the reference.
 - [ ] C1 — generalize Work to unseen seeds
 - [ ] C2 — calm deep house for Focus
