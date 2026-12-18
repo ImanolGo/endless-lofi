@@ -71,7 +71,7 @@ Several exposed pitches sound unsteady against their backing. These clips cannot
 
 ## C — Give each station its own musical rules
 
-Proposed audition ranges and durations. Keep old presets as blind controls. Build in order Work, Focus, Sleep, Relax, Energize. Publish a track only after its sparse version works.
+Proposed audition ranges and durations. Keep old presets as blind controls. Build in order Work, Focus, Sleep, Relax, Energize. Publish a track only after its sparse version works. The [C1 Work holdout](WORK-HOLDOUT4.md) freezes ten seeds and captures complete stock tracks for matched comparisons.
 
 | Station | Repeating identity | What changes slowly | Failure to listen for |
 |---|---|---|---|
