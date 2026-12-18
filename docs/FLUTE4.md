@@ -353,5 +353,5 @@ its release. The mono solo excerpts matched within 0.02 LU and adding
 the exports left all four reviewed full mixes byte-identical. The
 packet is at `listening/plan4/a4-native-solos/review.md`.
 
-The two short mono comparisons leave stereo and longer listening
-open. The synth remains the default. A4's release decision is open.
+The review covered short mono excerpts. The owner approved closing A4
+and moving on to B3. The current synth stays the default.
