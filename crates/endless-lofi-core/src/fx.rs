@@ -2294,6 +2294,7 @@ pub struct Ambience {
     /// What the mood picked for this track, and the user's override.
     auto: [f32; 3],
     user: [Option<f32>; 3],
+    auto_enabled: bool,
     // Rain bed: band-passed stereo noise with slow gusts.
     rain_lp: [f32; 2],
     rain_lp2: [f32; 2],
@@ -2529,6 +2530,7 @@ impl Ambience {
             gain: [0.0; 3],
             auto: [0.0; 3],
             user: [None; 3],
+            auto_enabled: true,
             rain_lp: [0.0; 2],
             rain_lp2: [0.0; 2],
             rain_hp: [0.0; 2],
@@ -2610,9 +2612,15 @@ impl Ambience {
         self.auto = levels;
     }
 
-    /// The level a texture is fading toward: the user's, else the mood's.
+    /// Keep rolling the mood's choices while its automatic ambience is silent.
+    pub fn set_auto_enabled(&mut self, enabled: bool) {
+        self.auto_enabled = enabled;
+    }
+
+    /// The level a texture is fading toward: the user's, else the audible mood's.
     pub fn target(&self, t: Texture) -> f32 {
-        self.user[t as usize].unwrap_or(self.auto[t as usize])
+        let i = t as usize;
+        self.user[i].unwrap_or(if self.auto_enabled { self.auto[i] } else { 0.0 })
     }
 
     // Per-channel filter state lives in parallel arrays, indexed by channel.

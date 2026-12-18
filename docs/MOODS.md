@@ -96,15 +96,15 @@ Each track also picks an ensemble from the mood's instrument pools (`keys`, `lea
 
 Background textures are rolled per track. A texture that was playing carries on into the next track 70% of the time; otherwise it plays with the chance below. Textures fade in and out over about 4 s, and the music is identical with or without them. Rain sits around −30 dBFS, room tone around −40 and tape hiss around −44 at level 1, before the mood's `texture_db`, against music at about −14. Since M1 they are shaped like their sources (hiss rising into 2–4 kHz and rolled off above 7 kHz, rain 400 Hz–7 kHz, crackle rung through a 1–3 kHz resonance) and pass a low-pass at the track's master ceiling.
 
-Listeners can override any texture with `Engine::set_texture` (0 = off, up to 1.5; the mood picks 0.6–1.1), or hand it back to the mood. The mood keeps rolling its choices on its own random stream underneath, so after an override it picks exactly what it would have.
+Listeners can override any texture with `Engine::set_texture` (0 = off, up to 1.5; an automatic texture picks 0.6–1.1), or hand it back to the mood. Work defaults to silence for automatic ambience and vinyl crackle. Its texture controls still play the selected ambience, and clearing those overrides fades it back to silence. The mood keeps rolling its choices on its own random stream underneath.
 
 | Mood | Rain | Tape hiss | Room tone |
 |---|---|---|---|
-| focus | 35% | 60% |
-| work | 20% | 50% |
-| energize | 10% | 40% |
-| relax | 60% | 50% |
-| sleep | 70% | 30% |
+| focus | 35% | 60% | 50% |
+| work | Off | Off | Off |
+| energize | 10% | 40% | 20% |
+| relax | 60% | 50% | 60% |
+| sleep | 70% | 30% | 70% |
 
 Muted guitar can't hold a chord for a bar, so a track that uses it for keys always gets a rhythmic comping style.
 
