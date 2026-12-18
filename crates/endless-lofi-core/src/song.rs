@@ -151,6 +151,46 @@ const L: u8 = Layers::LEAD;
 const C: u8 = Layers::COUNTER;
 
 impl Song {
+    /// Add space before the existing outro in the offline Work audition.
+    /// Every added section contains whole passes of the existing harmony.
+    #[cfg(feature = "listening")]
+    pub(crate) fn add_work_reprise(&mut self, target: u32, loop_bars: u32) {
+        let passes = target.saturating_sub(self.bars).div_ceil(loop_bars);
+        let count = (passes * loop_bars)
+            .div_ceil(32)
+            .max(2)
+            .min(passes)
+            .min((MAX_SECTIONS - self.len) as u32);
+        if count == 0 {
+            return;
+        }
+        let outro = self.sections[self.len - 1];
+        let mut start = outro.start;
+        let mut remaining = passes;
+        for i in 0..count {
+            let section_passes = remaining.div_ceil(count - i);
+            let bars = section_passes * loop_bars;
+            let (part, layers) = if i % 2 == 0 {
+                (Part::Groove, K | BS | DR)
+            } else {
+                (Part::Return, K | BS | DR | L)
+            };
+            self.sections[self.len - 1 + i as usize] = Section {
+                part,
+                start,
+                bars,
+                layers: Layers(layers),
+                hook_octave: false,
+                device: Device::None,
+            };
+            remaining -= section_passes;
+            start += bars;
+        }
+        self.len += count as usize;
+        self.sections[self.len - 1] = Section { start, ..outro };
+        self.bars = start + outro.bars;
+    }
+
     pub fn sections(&self) -> &[Section] {
         &self.sections[..self.len]
     }

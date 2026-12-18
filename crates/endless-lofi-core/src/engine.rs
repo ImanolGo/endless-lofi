@@ -1070,6 +1070,8 @@ pub struct Engine {
     mute_listening_bed: bool,
     #[cfg(feature = "listening")]
     sparse_work_hook: Option<bool>,
+    #[cfg(feature = "listening")]
+    long_work_form: bool,
     track: Track,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
@@ -1288,6 +1290,21 @@ impl Engine {
     }
 
     fn with_off(sample_rate: f32, seed: u64, mood: Mood, off: u16) -> Self {
+        let mut engine = Self::unplanned(sample_rate, seed, mood, off);
+        engine.new_track();
+        engine
+    }
+
+    /// Create an offline Work engine with the longer arrangement audition.
+    #[cfg(feature = "listening")]
+    pub fn new_listening_long_work(sample_rate: f32, seed: u64) -> Self {
+        let mut engine = Self::unplanned(sample_rate, seed, Mood::Work, 0);
+        engine.long_work_form = true;
+        engine.new_track();
+        engine
+    }
+
+    fn unplanned(sample_rate: f32, seed: u64, mood: Mood, off: u16) -> Self {
         let params = mood.params();
         let mut e = Self {
             sr: sample_rate,
@@ -1321,6 +1338,8 @@ impl Engine {
             mute_listening_bed: false,
             #[cfg(feature = "listening")]
             sparse_work_hook: None,
+            #[cfg(feature = "listening")]
+            long_work_form: false,
             track: Track {
                 key: 0,
                 bpm: 80.0,
@@ -1498,7 +1517,6 @@ impl Engine {
             curve_taps: None,
         };
         e.track.key = e.rng.below(12) as i32;
-        e.new_track();
         e
     }
 
@@ -2588,6 +2606,11 @@ impl Engine {
             );
         }
         self.memory.forms.push(song.form);
+        #[cfg(feature = "listening")]
+        if self.long_work_form && self.mood == Mood::Work {
+            let target = (crate::mood::WORK_LONG_FORM_SECONDS * bpm / 240.0).ceil() as u32;
+            song.add_work_reprise(target, harmony[0].bars());
+        }
         hook.plan_passes(&song, &mut self.hook_rng);
         if self.is_off(OFF_VARIANTS) {
             hook.plan = [0; MAX_PASSES];

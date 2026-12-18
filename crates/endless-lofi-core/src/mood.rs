@@ -11,6 +11,9 @@ use crate::synth::Inst;
 use crate::theory;
 use crate::voicing::Style;
 
+#[cfg(feature = "listening")]
+pub(crate) const WORK_LONG_FORM_SECONDS: f32 = 300.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Mood {
     Focus,
