@@ -358,3 +358,34 @@ the identical stock control. Carry the muted bed forward for Work
 auditions. The full release chain remains open. Astra’s review covered
 short mono excerpts. Stereo, loop wraps and long-session fatigue remain
 unverified.
+
+### Work playback candidate
+
+The playback candidate turns off Work's automatic ambience and vinyl.
+The rain, tape hiss and room tone controls still play at a chosen level,
+and returning a control to Auto fades it out. Work still uses the
+existing tape, ambience routing and master processing.
+
+The normal Work candidate reproduced the muted diagnostic mixes and
+stems byte for byte on both seeds. The other four stations' seed-1
+180-second mixes reproduced their original output. At 600 seconds
+on seed 1, Work moved from −16.1 to −16.2 LUFS and from −2.4 to −2.6
+dBTP. The loop correlation per track rose from 0.66 to 0.70. Above
+2 kHz the side-to-mid ratio fell from −5.8 to −13.8 dB, so judge the
+quieter bed with stereo playback if available. The average of the
+six reported 300-second seed levels stayed within 0.04 LU of Work's
+−16 LUFS goal. The output gain remains as calibrated.
+
+The before/after renders, audits and matched listening pairs are
+under `listening/plan4/b4-work-default/`. GPT-6.3 Astra gave the
+playback candidate at `2522f37` against `4821277` a **PASS**. It
+preferred the quieter arm of both Work pairs with high confidence,
+particularly at 3–5 and 11–14 seconds, and tied the identical control
+and all four other stations. The review used overlapping 24 kHz
+two-channel excerpts through the end of each Work window and 12
+seconds per other station. Stereo imaging and long-session fatigue
+remain unverified. The bright Work seed-2 chords are still exposed
+at 11–14 and 20–23.48 seconds.
+
+The owner preferred both muted mixes in the earlier audition. The
+playback change awaits release approval.
