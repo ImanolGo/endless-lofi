@@ -12,6 +12,8 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Decisions
 
+- **2026-12-18, #174 (PLAN4 B4):** the owner chose B in Work Pairs 01 and 02 and tied Pair 03. B muted the additive vinyl and ambience on both seeds. Pair 03 was the identical stock control. Use the muted bed for subsequent Work auditions.
+
 - **2026-12-17, #166 (PLAN4 B4):** the owner preferred A in Pairs 01 and 03. Both were the dry Work mix, compared with the short room and parallel saturation, respectively. Keep the dry mix for subsequent Work auditions.
 
 - **2026-12-17, #163 (PLAN4 B2):** dry Pair 01 sounded like two different songs. The owner leaned toward A and heard occasional loud, glockenspiel-like attacks in B. A was the hand-written Work score. Use it as the working B3 score and carry the attack-level concern into B4.
