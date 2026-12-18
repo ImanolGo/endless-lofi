@@ -52,6 +52,11 @@ and effect tails continue. The score marks silent lead notes with
 `muted: true`, and the manifest identifies the setting.
 See the [C1 Work comparison](WORK-HOLDOUT4.md#alternate-hook-passes).
 
+Use `--long-work-form` to capture a Work track with a reprise before its
+original outro. Only the listening engine plans that extension. The
+[long Work form report](WORK-HOLDOUT4.md#long-work-form) gives the seed
+list, comparison and listening windows.
+
 ## Blind listening
 
 Use fixture mixes (or other sample-aligned stereo WAVs) with the same frame window and sample rate. The pair tool needs FFmpeg and ffprobe. It measures the exact excerpt and applies fixed gains at a common loudness with peak headroom. It verifies the written pair is within 0.2 LU and at or below −1 dBTP.

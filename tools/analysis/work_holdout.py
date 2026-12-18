@@ -82,6 +82,55 @@ def verify_sparse(stock, candidate):
     return len(muted)
 
 
+def compare_long_form(stock, candidate):
+    baseline = read_json(stock, "fixture.json")
+    trial = read_json(candidate, "fixture.json")
+    shared = ("seed", "mood", "bank", "sample_rate_hz", "asset_sha256", "first_frame")
+    if not trial.get("long_work_form") or any(baseline[k] != trial[k] for k in shared):
+        raise ValueError(f"{candidate}: expected an aligned longer Work fixture")
+    rate = trial["sample_rate_hz"]
+    if not 240 <= trial["frames"] / rate <= 360:
+        raise ValueError(f"{candidate}: duration outside the Work audition range")
+    old_bars, new_bars = baseline["bars"], trial["bars"]
+    body = len(old_bars)
+    while body and old_bars[body - 1]["section"] == "outro":
+        body -= 1
+    coda = len(new_bars)
+    while coda and new_bars[coda - 1]["section"] == "outro":
+        coda -= 1
+    if not 0 < body < coda or len(old_bars) - body != len(new_bars) - coda:
+        raise ValueError(f"{candidate}: original outro length or added body is missing")
+
+    fields = (
+        "bar", "clip_frame", "section_index", "section", "loop_bar", "loop_bars",
+        "bpm", "kit", "instruments", "progression", "key"
+    )
+    for old, new in zip(old_bars[:body], new_bars[:body], strict=True):
+        if any(old[key] != new[key] for key in fields):
+            raise ValueError(f"{candidate}: original body timeline changed")
+    added = {}
+    for bar in new_bars[body:coda]:
+        added.setdefault(bar["section_index"], []).append(bar)
+    sections = []
+    for i, bars in enumerate(added.values()):
+        first = bars[0]
+        expected = "return" if i % 2 else "groove"
+        if first["section"] != expected or len(bars) % first["loop_bars"] or len(bars) > 32:
+            raise ValueError(f"{candidate}: extension must alternate complete loop passes")
+        sections.append(
+            {
+                "section": first["section"], "bars": len(bars),
+                "start_s": round(first["clip_frame"] / rate, 3),
+            }
+        )
+    return {
+        "stock_seconds": round(baseline["frames"] / rate, 3),
+        "stock_outro_s": round(old_bars[body]["clip_frame"] / rate, 3),
+        "outro_s": round(new_bars[coda]["clip_frame"] / rate, 3),
+        "added_sections": sections,
+    }
+
+
 def measure(folder):
     fixture = read_json(folder, "fixture.json")
     score = read_json(folder, "score.json")
@@ -200,13 +249,19 @@ def measure(folder):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixtures", type=Path, nargs="+")
-    parser.add_argument("--against", type=Path, help="directory with the corresponding stock fixtures")
+    comparison = parser.add_mutually_exclusive_group()
+    comparison.add_argument("--against", type=Path, help="directory with the corresponding stock fixtures")
+    comparison.add_argument(
+        "--against-form", type=Path, help="directory with the shorter Work control fixtures"
+    )
     args = parser.parse_args()
     rows = []
     for path in args.fixtures:
         row = measure(path)
         if args.against:
             row["muted_lead_notes"] = verify_sparse(args.against / path.name, path)
+        if args.against_form:
+            row.update(compare_long_form(args.against_form / path.name, path))
         rows.append(row)
     print(json.dumps(rows, indent=2, allow_nan=False))
 

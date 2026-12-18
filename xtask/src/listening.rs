@@ -17,7 +17,7 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub const USAGE: &str = "cargo xtask fixture MOOD SEED OUT [--track N] [--bar N --bars N | --whole-track]
        [--rate HZ] [--bank render-wav|full|drums|synth] [--commands FILE] [--max-seconds N] [--score] [--movement MODE] [--mute-bed]
-       [--sparse-work-hook | --stock-work-hook]";
+       [--sparse-work-hook | --stock-work-hook] [--long-work-form]";
 
 const FILES: [&str; 16] = [
     "mix",
@@ -87,7 +87,12 @@ impl Bank {
         }
     }
 
-    fn engine(self, rate: u32, seed: u64, mood: Mood) -> Engine {
+    fn engine(self, rate: u32, seed: u64, mood: Mood, long_work_form: bool) -> Engine {
+        let mut engine = if long_work_form {
+            Engine::new_listening_long_work(rate as f32, seed)
+        } else {
+            Engine::new(rate as f32, seed, mood)
+        };
         match self {
             Self::RenderWav => {
                 let mut bank = endless_lofi_assets::drum_bank();
@@ -102,18 +107,15 @@ impl Bank {
                     }
                 }
                 endless_lofi_assets::add_instruments(&mut bank, instruments);
-                let mut engine = Engine::new(rate as f32, seed, mood);
                 engine.load_samples(bank);
-                engine
             }
-            Self::Full => crate::engine(rate as f32, seed, mood),
+            Self::Full => engine.load_samples(endless_lofi_assets::bank()),
             Self::Drums => {
-                let mut engine = Engine::new(rate as f32, seed, mood);
                 engine.load_samples(endless_lofi_assets::drum_bank());
-                engine
             }
-            Self::Synth => Engine::new(rate as f32, seed, mood),
+            Self::Synth => {}
         }
+        engine
     }
 
     fn hashes(self) -> Result<Value> {
@@ -143,6 +145,7 @@ struct Fixture {
     score: bool,
     mute_bed: bool,
     sparse_work_hook: Option<bool>,
+    long_work_form: bool,
     movement: Option<(String, Movement)>,
 }
 
@@ -165,6 +168,7 @@ pub fn export(args: &[String]) -> Result<()> {
         score: false,
         mute_bed: false,
         sparse_work_hook: None,
+        long_work_form: false,
         movement: None,
     };
     let mut flags = flags.iter();
@@ -181,6 +185,10 @@ pub fn export(args: &[String]) -> Result<()> {
             }
             "--mute-bed" => {
                 config.mute_bed = true;
+                continue;
+            }
+            "--long-work-form" => {
+                config.long_work_form = true;
                 continue;
             }
             "--sparse-work-hook" | "--stock-work-hook" => {
@@ -231,8 +239,8 @@ pub fn export(args: &[String]) -> Result<()> {
     if config.whole_track && explicit_range {
         return Err("--whole-track cannot be combined with --bar or --bars".into());
     }
-    if config.sparse_work_hook.is_some() && config.mood != Mood::Work {
-        return Err("a Work hook override requires Work".into());
+    if (config.sparse_work_hook.is_some() || config.long_work_form) && config.mood != Mood::Work {
+        return Err("a Work comparison option requires Work".into());
     }
     if config.track == 0 || config.start_bar == 0 || config.bars == 0 || config.max_seconds == 0 {
         return Err("track, bar, bars and max-seconds must be positive".into());
@@ -290,8 +298,12 @@ impl Fixture {
         let commit = git(&root, &["rev-parse", "HEAD"])?;
         let dirty = !git(&root, &["status", "--porcelain", "--untracked-files=no"])?.is_empty();
         let hashes = self.bank.hashes()?;
-        let mut tapped = self.bank.engine(self.rate, self.seed, self.mood);
-        let mut reference = self.bank.engine(self.rate, self.seed, self.mood);
+        let mut tapped = self
+            .bank
+            .engine(self.rate, self.seed, self.mood, self.long_work_form);
+        let mut reference = self
+            .bank
+            .engine(self.rate, self.seed, self.mood, self.long_work_form);
         if self.mute_bed {
             tapped.mute_listening_bed();
             reference.mute_listening_bed();
@@ -453,6 +465,9 @@ impl Fixture {
             manifest["sparse_work_hook"] = json!(self
                 .sparse_work_hook
                 .unwrap_or(self.mood.params().alternate_hook_rests));
+        }
+        if self.long_work_form {
+            manifest["long_work_form"] = json!(true);
         }
         let mut out = fs::File::create(self.out.join("fixture.json"))?;
         serde_json::to_writer_pretty(&mut out, &manifest)?;

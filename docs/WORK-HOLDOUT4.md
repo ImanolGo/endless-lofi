@@ -215,3 +215,89 @@ other templates cap the number of bars they add to a section.
 Those form choices account for the short tracks in the holdout,
 including the two 37-bar beat tapes. The playback candidate keeps
 these forms and durations so the rests can be heard in isolation.
+
+## Long Work form
+
+The offline long-form trial keeps each existing section in its original
+order. Before the original outro, it adds enough whole loops to reach a
+nominal five minutes at that track's tempo. The extension alternates a
+groove with keys, bass and drums and a return with the lead. The already
+approved lead rests apply in the return. The original outro moves after
+the reprise and keeps its length. This lets the short beat-tape template
+keep its opening identity and gives the listener a longer arc.
+
+The engine plans the whole track before playback. Track-relative
+processing and the section-end cues can differ as the ending moves.
+Verify that the original body's bars, section positions and instrument
+choices agree with the shorter control. Close timing or score identity
+of individual voices is outside this form check.
+
+```fish
+set root /mnt/data/scratch/endless-lofi/plan4-c1
+set seeds 534896362 3633368423 2468327280 1813544768 3434614724 1637719383 3669511507 2099266986 1823934106 2145564227
+mkdir -p $root/long $root/sparse
+set captures
+for seed in $seeds
+    cargo xtask fixture work $seed $root/long/work-$seed --whole-track --score --bank full --long-work-form
+    set --append captures $root/long/work-$seed
+end
+python3 tools/analysis/work_holdout.py --against-form $root/sparse $captures > $root/long/report.json
+```
+
+The controls under `$root/sparse` are the alternate-hook captures
+described above. The form comparison checks the original bar timeline,
+native asset bank, the length of the original outro and the added
+sections. It requires the complete capture to fall in the four- to
+six-minute audition range.
+
+
+### Frozen-seed results
+
+All ten complete captures passed the tapped-versus-standard renderer
+check. The longer tracks lasted 5:01–5:09. The original body's bar
+timings, section positions and instrument choices matched in all ten
+seeds. The two short 37-bar beat tapes took three added sections.
+The other forms took two. The section measurements and full mixes
+are local to the checkout.
+
+FFmpeg's EBU R 128 meter measured at most 0.2 LU difference
+between each shorter and longer track. The longer tracks peaked
+at −2.8 dBTP or lower. These are per-track measurements from the
+native sample bank, with the player gain kept at its Work setting.
+
+| Seed | Short | Long | Added section bars |
+|---:|---:|---:|:---|
+| 534896362 | 1:40.22 | 5:05.16 | groove 28, return 24, groove 24 |
+| 3633368423 | 2:55.36 | 5:06.27 | groove 24, return 24 |
+| 2468327280 | 3:54.96 | 5:05.21 | groove 12, return 12 |
+| 1813544768 | 3:52.05 | 5:01.44 | groove 12, return 12 |
+| 3434614724 | 3:40.39 | 5:01.36 | groove 16, return 12 |
+| 1637719383 | 3:57.84 | 5:08.95 | groove 12, return 12 |
+| 3669511507 | 3:25.61 | 5:02.69 | groove 20, return 16 |
+| 2099266986 | 3:03.65 | 5:09.36 | groove 24, return 20 |
+| 1823934106 | 2:55.19 | 5:06.10 | groove 24, return 24 |
+| 2145564227 | 1:47.48 | 5:04.11 | groove 24, return 24, groove 20 |
+
+
+### Transition listening
+
+GPT-6.3 Astra gave the sampled structural joins a **PASS** in the
+offline trial at `adb9db6` against `3341e1c`. It heard both
+Work seeds in 24 kHz mono. Coverage was 14 s at each reprise
+entry, 32 s through each lead return and 11 s and 16 s
+respectively at the outros. It heard no broken pulse, abrupt tail
+cut or pitch drift at those joins.
+
+- **Seed 534896362.** The beat stays connected as the extra groove
+  starts. The lead replies at 12–19 s in the return excerpt leave
+  the low figure clear. By 26–32 s the backbeat is predictable.
+- **Seed 3669511507.** A short snare lift leads into the added
+  groove. By clip-relative 17.5–22 s in the return, the repeated
+  bright attacks start to compete with the softer keys. The space
+  after 22 s lets the backing come through again. The outro excerpt
+  ends during the final phrase.
+
+The local index is `listening/plan4/c1-long/review.md` and includes
+the complete shorter and longer renders for both listening seeds.
+The review covers the sampled transitions. Stereo, full-track
+fatigue and the playback decision remain open.
