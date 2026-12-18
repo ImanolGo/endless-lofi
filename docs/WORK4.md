@@ -352,6 +352,9 @@ for seed 2 and the control.
 | 02 | Preferred the muted bed with high confidence. At 3–5, 11–14 and 20–23 s the high wash competed with the clipped chords and backbeat. The bright repeated chord remained prominent in both. |
 | 03 | Tied the identical control with high confidence. |
 
-This review covers two short mono windows. Stereo presentation,
-loop wraps and long-session fatigue are open. Listen to both seed
-pairs before choosing a Work bed for the release mix.
+The owner chose B in Pairs 01 and 02 and tied Pair 03. B muted the
+additive vinyl and ambience in both seed comparisons. Pair 03 played
+the identical stock control. Carry the muted bed forward for Work
+auditions. The full release chain remains open. Astra’s review covered
+short mono excerpts. Stereo, loop wraps and long-session fatigue remain
+unverified.
