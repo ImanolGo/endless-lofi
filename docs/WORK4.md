@@ -140,6 +140,22 @@ mono fold-down was 0.04 dB quieter. The two full auditions measured −18.00
 LUFS and peaked at −5.99 dBTP. The handled print adds 1,161,468 bytes of
 uncompressed PCM. The live mix matches the preferred B2 WAV byte for byte.
 
+### Live versus printed listening
+
+GPT-6.3 Astra tied the live keys and printed keys in the matched Work
+mix (`b3e59af`, reproduced byte for byte at `97ba888`). It also tied
+the identical control, which uses the print on both sides. It heard no
+click, cut-off tail, double hit or timing shift at the joins around
+5.71, 11.43 and 17.14 seconds. The blind review covered the full 22.8-second
+mix in overlapping 24 kHz mono excerpts. The live/print difference was
+89.5 dB below the live mix by RMS. Within 100 ms of all three joins, the
+peak difference stayed below 0.000009 in full-scale units.
+
+The live keys remain the working choice. The print reproduced the live
+take in this fixture and adds about 1.16 MB of uncompressed PCM. The
+recorded comparison remains pending. The local review pairs are under
+`listening/plan4/b3-seam-review/`.
+
 ### Record a take
 
 Capture the comping keys only at 84 BPM with the click in headphones or on
