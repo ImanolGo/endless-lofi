@@ -1,5 +1,6 @@
 //! Offline C2 deep-house study. All comparisons share a score and mix.
 
+use endless_lofi_core::focus::{bass_root, chord_notes, BASS_GATE_BEATS};
 use endless_lofi_core::fx::Plate;
 use endless_lofi_core::rng::Rng;
 use endless_lofi_core::synth::{hat, kick, shaker, snare, Bus, DrumKit, Inst, Kind, Voice};
@@ -20,7 +21,6 @@ const BPM: f64 = 112.0;
 const BARS: usize = 32;
 const SR: f32 = RATE as f32;
 const HELD_GATE: f64 = 0.62;
-const SHORT_GATE: f64 = 0.28;
 
 #[derive(Clone, Copy)]
 struct Pulse {
@@ -93,9 +93,7 @@ fn harmony(pulse: Pulse, transpose: f32, cutoff_for_bar: impl Fn(usize) -> f32) 
     let mut music = vec![[0.0; 2]; pulse.frames()];
     for bar in 0..pulse.bars {
         let beat = (bar * 4) as f64;
-        // Dm9 and G13 keep F, A and E in place.
-        let third_voice = if bar % 4 < 2 { 60.0 } else { 59.0 };
-        let chord = [53.0, 57.0, third_voice, 64.0];
+        let chord = chord_notes(bar);
         let cutoff = cutoff_for_bar(bar);
         for (i, pitch) in chord.into_iter().enumerate() {
             let midi = pitch + transpose;
@@ -146,7 +144,7 @@ fn bass(
 ) -> Vec<Stereo> {
     let mut output = vec![[0.0; 2]; pulse.frames()];
     for beat in 0..pulse.beats() {
-        let root = if beat / 4 % 4 < 2 { 38.0 } else { 31.0 };
+        let root = bass_root(beat / 4);
         let reply = octave_reply(beat);
         Note {
             instrument: Inst::LadderBass,
@@ -253,7 +251,7 @@ pub fn run(args: &[String]) -> Result<()> {
         1150.0 + 850.0 * bar as f32 / (BARS - 1) as f32
     });
     let held = bass(STUDY, HELD_GATE, 0.0, |_| false);
-    let short = bass(STUDY, SHORT_GATE, 0.0, |_| false);
+    let short = bass(STUDY, BASS_GATE_BEATS, 0.0, |_| false);
     let steady = drums(STUDY, false);
     let thin = drums(STUDY, true);
     let mut clips = [
@@ -264,7 +262,7 @@ pub fn run(args: &[String]) -> Result<()> {
     let (target, levels) = write_matched(out, &mut clips)?;
     let manifest = json!({
         "bpm": BPM, "bars": BARS, "frames": keys.len(), "sample_rate_hz": RATE,
-        "short_bass_gate_beats": SHORT_GATE, "held_bass_gate_beats": HELD_GATE,
+        "short_bass_gate_beats": BASS_GATE_BEATS, "held_bass_gate_beats": HELD_GATE,
         "dry_bass_kick_db": { "held": overlap_db(&held, STUDY), "short": overlap_db(&short, STUDY) },
         "thin_hats_bars_inclusive": [17, 24], "target_lufs": target, "levels": levels,
     });

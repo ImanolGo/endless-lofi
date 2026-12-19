@@ -81,6 +81,11 @@ Proposed audition ranges and durations. Keep old presets as blind controls. Buil
 | Relax · 72–88 · 5–8 min | Balearic chill-out, rounded bass, nylon harmonics or warm electric keys, quiet hand percussion | One long melodic breath followed by equal space, distant stereo replies | Busy hats, postcard sound effects, sharp plucks |
 | Energize · 102–118 · 4–7 min | Interlocking dry guitar and bass vamp over steady 4/4, accents grouped 3+3+2 | Trade a short riff between voices, one modal or tuning surprise per return | Everyone playing odd accents or drifting out of tune together |
 
+For C2 the owner found the [six-span Focus form](FOCUS4.md#six-span-form)
+had enough gradual movement. Use that score as the reference for an
+engine-scheduled candidate and keep the existing Focus replay versions
+as controls.
+
 For Energize take the rhythmic interplay of Angine de Poitrine and King Gizzard as a brief. Try D Dorian against a D pedal first. Separately try D Phrygian dominant (D E♭ F♯ G A B♭ C), with E♭ resolving down. For a third version lower a designated passing degree by 50 cents on one monophonic reply. Encode degree offsets explicitly, share the map with samples, disable random detuning and avoid simultaneous conflicting thirds. Blind-test groove and intentionality against equal temperament. These experiments make no claim to reproduce a particular maqam. For Sleep take the gradual harmonic movement of Eno and the physical grain of Ben Frost, keeping the dynamics gentle.
 
 **C6, stretch time.** Keep a fixed two-bar anchor, an eight-bar statement and a 32-bar arrangement. Example Focus at 112 BPM: 192 bars ≈ 6:51. Six 32-bar spans introduce pulse, add bass detail, open chord colour, remove detail, return, dissolve. Retain the kick across boundaries. Permit one foreground change per span and an explicit repeat unchanged. For Sleep bypass the section grid entirely. Match adjacent tracks by energy and tail compatibility. Test transitions and skips as carefully as the middle. Version seed links before changing the generator and document replay limits for saved tapes.
