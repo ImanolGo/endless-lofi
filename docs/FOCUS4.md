@@ -103,3 +103,16 @@ The exported `form.json` records tempo, section boundaries, levels
 and dry-bass overlap. The local index is
 `listening/plan4/c2/long-form/review.md`. The shipped Focus generator
 remains in its existing replay version while this study is in audition.
+
+All ten frozen seeds produced complete tracks at −18 LUFS. They lasted
+6:41–7:03 with a highest true peak of −6.6 dBTP. Dry bass at the kick was
+15.6–16.5 dB below its offbeat reference. Nine mixes were distinct.
+Seeds 2278821414 and 2843077928 drew the same tempo, key and reply beat
+and produced identical audio.
+
+GPT-6.3 Astra passed the study for owner audition and tied all four
+pairs, including the identical control. The kick stayed clear at the
+bass replies. The brighter Wurli figure was noticeable in both versions
+in the second pair. It heard the complete short windows in 24 kHz mono.
+The amount of movement over a whole track, the ending fade and stereo
+presentation remain open for listening.
