@@ -1,0 +1,69 @@
+# C2 Focus audition
+
+The current station's 75–85 BPM development excerpts include a rubbery
+electric-bass attack and prominent vibraphone in the seed-1 hook.
+The [movement study](MOVEMENT4.md) isolated a bass slide near 50.28 s.
+The 112 BPM [production study](PRODUCTION4.md) explored a steady house
+kick, short offbeat bass notes and two subdued chord colours. This
+audition compares decisions inside that house score before generalizing it.
+
+## Matched arrangements
+
+All three 32-bar arrangements use the same quarter-note kick, soft
+shaker, Dm9 and G13 colours, and a Wurli stab that opens gradually
+across the arrangement. The static study mix applies no beat-synced
+ducking. No new recordings are used.
+
+| Arrangement | Bass gate after the offbeat | Hats |
+|---|---:|---|
+| Held bass | 0.62 beats, ending 64 ms into the next beat | Every offbeat |
+| Short bass | 0.28 beats, ending 118 ms before the next beat | Every offbeat |
+| Thin hats | Same as short bass | Every other hat omitted in bars 17–24 |
+
+During the first 50 ms of each kick, the held dry bass measured 0.9 dB
+below its own offbeat reference and the short bass measured 16.1 dB
+below. The reference is the 50 ms window beginning one tenth of a beat
+after each bass note starts. The 15.2 dB difference describes the dry
+bass at the kick. It does not measure how much bass remains audible
+through the full mix. The three full arrangements are matched to
+−18 LUFS. The highest true peak is −6.3 dBTP.
+
+```fish
+set root /mnt/data/scratch/endless-lofi/plan4-c2
+mkdir -p $root
+cargo xtask focus-study $root/study
+```
+
+The study writes the WAVs and `study.json`. The local blind index is
+`listening/plan4/c2/packet/review.md`. Start with the bass pair. The two
+hat pairs cover the reduction and the return. The packet also includes
+an identical control. Use the complete arrangements to judge whether
+the slow movement is enough to hold attention at a comfortable volume.
+
+GPT-6.3 Astra passed the study for owner audition. It tied the bass pair
+and the identical control, and its preference on the hats changed between
+the thinning and return excerpts. Both bass gates kept the kick legible
+in the mix. It heard the four full short pairs in 24 kHz mono. Stereo and
+the complete 32-bar arc remain outside the listening coverage.
+
+```fish
+mkdir -p listening/plan4/c2/packet
+python3 tools/listening/blind_pair.py $root/study/held-bass.wav \
+    $root/study/short-bass.wav listening/plan4/c2/packet/bass-replay \
+    --start 378000 --frames 756000
+```
+
+## Stock controls and holdout
+
+Use the [A0 Focus controls](LISTENING4.md#a0-baseline-set), including seed
+1 at 0:48–0:58, as the existing station reference. The full native bank
+recaptures of seeds 1, 23, 47 and 83 passed the traced-versus-standard
+renderer check. The local baseline index is
+`listening/plan4/c2/baseline.md`.
+
+The holdout seeds were chosen before auditioning these seeds. Save these
+for a later generative Focus comparison after selecting the house score:
+1704262489, 2405330274, 2278821414, 3375431224, 2755480280, 2914687044,
+2843077928, 4083994850, 3267749580 and 448088929.
+
+The release candidate and the six- to ten-minute form are later steps.

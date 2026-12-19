@@ -27,6 +27,8 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [x] Promote the approved five-minute form to new Work playback in [#182](https://github.com/ImanolGo/endless-lofi/pull/182). Existing saved seeds use the shorter form.
   - [x] Record the owner's [Work fatigue approval](LOG4.md#19-december-2026--work-fatigue-approval). The release-wide D trials remain open.
 - [ ] C2 — calm deep house for Focus
+  - [x] Prepare the [112 BPM Focus audition](FOCUS4.md) and freeze ten holdout seeds.
+  - [ ] Choose the bass spacing and amount of hat movement after listening.
 - [ ] C3 — beatless Sleep and gradual wind-down (F2)
 - [ ] C4 — Balearic Relax
 - [ ] C5 — modal Energize and controlled microtonal comparison
