@@ -40,6 +40,19 @@ hat pairs cover the reduction and the return. The packet also includes
 an identical control. Use the complete arrangements to judge whether
 the slow movement is enough to hold attention at a comfortable volume.
 
+GPT-6.3 Astra passed the study for owner audition. It tied the bass pair
+and the identical control, and its preference on the hats changed between
+the thinning and return excerpts. Both bass gates kept the kick legible
+in the mix. It heard the four full short pairs in 24 kHz mono. Stereo and
+the complete 32-bar arc remain outside the listening coverage.
+
+```fish
+mkdir -p listening/plan4/c2/packet
+python3 tools/listening/blind_pair.py $root/study/held-bass.wav \
+    $root/study/short-bass.wav listening/plan4/c2/packet/bass-replay \
+    --start 378000 --frames 756000
+```
+
 ## Stock controls and holdout
 
 Use the [A0 Focus controls](LISTENING4.md#a0-baseline-set), including seed
