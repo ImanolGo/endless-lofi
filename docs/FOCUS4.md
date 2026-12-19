@@ -114,5 +114,20 @@ GPT-6.3 Astra passed the study for owner audition and tied all four
 pairs, including the identical control. The kick stayed clear at the
 bass replies. The brighter Wurli figure was noticeable in both versions
 in the second pair. It heard the complete short windows in 24 kHz mono.
-The amount of movement over a whole track, the ending fade and stereo
-presentation remain open for listening.
+The owner found the gradual changes sufficient over the whole track.
+The ending fade and stereo presentation remain open for independent
+review.
+
+## Playback preparation
+
+The approved Focus score now lives in the dependency-free core under
+the listening feature. It supplies the existing audition with its
+tempo, transposition, chord notes, short bass gate, octave replies and
+cutoff movement. The score uses musical time so the engine can schedule
+the same plan at the device rate. The shipped renderer still uses the
+existing Focus generator. The next playback candidate needs a new
+replay version and an engine-scheduled render. Existing Focus links
+and tapes keep their arrangement. New Work seeds still need the
+version-2 Work form when the new replay version becomes current.
+Compare the engine render with both the approved form and the stock
+Focus station before selecting a default.

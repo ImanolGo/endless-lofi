@@ -29,7 +29,9 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 - [ ] C2 — calm deep house for Focus
   - [x] Prepare the [112 BPM Focus audition](FOCUS4.md) and freeze ten holdout seeds.
   - [x] Record the bass tie and the mixed result on hat movement. Carry the shorter gate and steady hats into the longer audition.
-  - [ ] Listen to the six-span Focus form before adapting it for playback.
+  - [x] Approve the gradual changes in the six-span Focus form.
+  - [x] Move the approved score into the core and verify the audition renders.
+  - [ ] Audition the [engine-scheduled form](FOCUS4.md#playback-preparation) with seed replay compatibility.
 - [ ] C3 — beatless Sleep and gradual wind-down (F2)
 - [ ] C4 — Balearic Relax
 - [ ] C5 — modal Energize and controlled microtonal comparison
