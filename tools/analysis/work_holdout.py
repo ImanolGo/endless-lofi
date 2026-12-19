@@ -86,7 +86,8 @@ def compare_long_form(stock, candidate):
     baseline = read_json(stock, "fixture.json")
     trial = read_json(candidate, "fixture.json")
     shared = ("seed", "mood", "bank", "sample_rate_hz", "asset_sha256", "first_frame")
-    if not trial.get("long_work_form") or any(baseline[k] != trial[k] for k in shared):
+    long_form = trial.get("long_work_form") or trial.get("replay_version") == 2
+    if not long_form or any(baseline[k] != trial[k] for k in shared):
         raise ValueError(f"{candidate}: expected an aligned longer Work fixture")
     rate = trial["sample_rate_hz"]
     if not 240 <= trial["frames"] / rate <= 360:

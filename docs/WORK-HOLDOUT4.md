@@ -299,8 +299,45 @@ cut or pitch drift at those joins.
 
 The local index is `listening/plan4/c1-long/review.md` and includes
 the complete shorter and longer renders for both listening seeds.
-The review covers the sampled transitions. The owner approved
-the longer form. Stereo and full-track fatigue remain open.
+The review covers the sampled transitions. The owner listened to and
+approved the [playback change](https://github.com/ImanolGo/endless-lofi/pull/182).
 [Replay versioning](ARCHITECTURE.md#seed-replay-versions) keeps the
-shorter form for existing links and tapes. The playback candidate
-uses the longer form for new Work seeds.
+shorter form for existing links and tapes. New Work seeds use the longer
+form. The [Round 4 log](LOG4.md#19-december-2026--c1-work-playback)
+records Astra's playback review.
+
+### Full-track envelope and stereo measurements
+
+The 600-second playback audit for seed 1 measured a drop in envelope
+p95/p50 from 7.5 to 5.8 dB. It spans fewer complete tracks in the longer
+form. To isolate the form within the same ten seeds, measure the shorter
+alternate-hook mix, the longer mix and the added reprise as separate
+windows. All ten input pairs use the full native sample bank. The score
+and mix were verified against final playback for seeds 2468327280 and
+2145564227.
+
+| Metric | Shorter track median | Longer track median | Reprise median | Paired full-track change range |
+|---|---:|---:|---:|---:|
+| Envelope p95/p50, dB | 5.47 | 5.52 | 5.59 | −0.13 to +0.30 |
+| Standard deviation of 3 s level, dB | 3.01 | 2.59 | 0.48 | −0.77 to +0.39 |
+| Side/mid, dB | −18.17 | −18.06 | −18.03 | −0.66 to +0.27 |
+| Side/mid at 20–200 Hz, dB | −38.39 | −38.68 | −38.75 | −1.58 to +0.53 |
+
+Envelope contrast within individual tracks was similar. The longer
+tracks had less variation in three-second levels on eight of ten seeds.
+The biggest matched-body envelope change before the reprise was 0.08 dB.
+The added grooves and returns held steady levels, with three-second
+level deviations of 0.33–0.64 dB across seeds. Low-frequency side energy
+stayed at least 25.8 dB below mid energy in every full longer track.
+
+These are measurements of the audio. Stereo presentation and fatigue
+over an uninterrupted track remain listening questions. Seed 3434614724
+has the lowest envelope contrast in the reprise, from 3:28 to 4:49.
+Seed 2468327280 has a vibraphone return from 4:18 to 4:53,
+which provides another case for the sustained-use review in D.
+
+```fish
+set root /mnt/data/scratch/endless-lofi/plan4-c1
+set tracks (find $root/long -maxdepth 1 -type d -name 'work-*' | sort)
+python3 tools/analysis/work_form_profile.py $root/sparse $tracks
+```
