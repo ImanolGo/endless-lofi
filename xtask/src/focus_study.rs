@@ -11,6 +11,8 @@ use std::path::Path;
 use crate::work_rhythm::RATE;
 use crate::work_score::write_matched;
 
+pub mod form;
+
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 type Stereo = [f32; 2];
 
@@ -20,8 +22,29 @@ const SR: f32 = RATE as f32;
 const HELD_GATE: f64 = 0.62;
 const SHORT_GATE: f64 = 0.28;
 
-fn frame(beat: f64) -> usize {
-    (beat * 60.0 / BPM * f64::from(RATE)).round() as usize
+#[derive(Clone, Copy)]
+struct Pulse {
+    bpm: f64,
+    bars: usize,
+}
+
+const STUDY: Pulse = Pulse {
+    bpm: BPM,
+    bars: BARS,
+};
+
+impl Pulse {
+    fn frame(self, beat: f64) -> usize {
+        (beat * 60.0 / self.bpm * f64::from(RATE)).round() as usize
+    }
+
+    fn beats(self) -> usize {
+        self.bars * 4
+    }
+
+    fn frames(self) -> usize {
+        self.frame(self.beats() as f64)
+    }
 }
 
 fn add_voice(output: &mut [Stereo], start: usize, mut voice: Voice, gain: f32, pan: f32) {
@@ -46,8 +69,8 @@ struct Note {
 }
 
 impl Note {
-    fn play(self, output: &mut [Stereo], bus: Bus, seed: u64) {
-        let start = frame(self.beat);
+    fn play(self, output: &mut [Stereo], bus: Bus, seed: u64, pulse: Pulse) {
+        let start = pulse.frame(self.beat);
         let patch = self.instrument.preset();
         let kind = Kind::from_patch(&patch, &mut Rng::new(seed));
         let mut voice = Voice::new(
@@ -56,7 +79,7 @@ impl Note {
             midi_to_hz(self.midi),
             0.65,
             0,
-            (frame(self.beat + self.gate) - start) as i64,
+            (pulse.frame(self.beat + self.gate) - start) as i64,
             0.0,
             patch.gain,
             seed,
@@ -66,15 +89,16 @@ impl Note {
     }
 }
 
-fn harmony() -> Vec<Stereo> {
-    let mut music = vec![[0.0; 2]; frame((BARS * 4) as f64)];
-    for bar in 0..BARS {
+fn harmony(pulse: Pulse, transpose: f32, cutoff_for_bar: impl Fn(usize) -> f32) -> Vec<Stereo> {
+    let mut music = vec![[0.0; 2]; pulse.frames()];
+    for bar in 0..pulse.bars {
         let beat = (bar * 4) as f64;
         // Dm9 and G13 keep F, A and E in place.
         let third_voice = if bar % 4 < 2 { 60.0 } else { 59.0 };
         let chord = [53.0, 57.0, third_voice, 64.0];
-        let cutoff = 1150.0 + 850.0 * bar as f32 / (BARS - 1) as f32;
-        for (i, midi) in chord.into_iter().enumerate() {
+        let cutoff = cutoff_for_bar(bar);
+        for (i, pitch) in chord.into_iter().enumerate() {
+            let midi = pitch + transpose;
             let pan = (i as f32 - 1.5) * 0.15;
             let seed = (bar * 16 + i + 1) as u64;
             if bar % 2 == 0 {
@@ -87,7 +111,7 @@ fn harmony() -> Vec<Stereo> {
                     pan,
                     cutoff: 1350.0,
                 }
-                .play(&mut music, Bus::Pad, seed);
+                .play(&mut music, Bus::Pad, seed, pulse);
             }
             let reply = if bar % 2 == 0 { 2.5 } else { 3.25 };
             for (position, gain) in [(0.75, 0.135), (reply, 0.082)] {
@@ -100,7 +124,7 @@ fn harmony() -> Vec<Stereo> {
                     pan,
                     cutoff,
                 }
-                .play(&mut music, Bus::Keys, seed);
+                .play(&mut music, Bus::Keys, seed, pulse);
             }
         }
     }
@@ -114,33 +138,39 @@ fn harmony() -> Vec<Stereo> {
     music
 }
 
-fn bass(gate: f64, len: usize) -> Vec<Stereo> {
-    let mut output = vec![[0.0; 2]; len];
-    for beat in 0..BARS * 4 {
+fn bass(
+    pulse: Pulse,
+    gate: f64,
+    transpose: f32,
+    octave_reply: impl Fn(usize) -> bool,
+) -> Vec<Stereo> {
+    let mut output = vec![[0.0; 2]; pulse.frames()];
+    for beat in 0..pulse.beats() {
         let root = if beat / 4 % 4 < 2 { 38.0 } else { 31.0 };
+        let reply = octave_reply(beat);
         Note {
             instrument: Inst::LadderBass,
-            midi: root,
+            midi: root + transpose + if reply { 12.0 } else { 0.0 },
             beat: beat as f64 + 0.5,
             gate,
-            gain: 0.23,
+            gain: if reply { 0.17 } else { 0.23 },
             pan: 0.0,
             cutoff: 760.0,
         }
-        .play(&mut output, Bus::Bass, (beat + 1) as u64);
+        .play(&mut output, Bus::Bass, (beat + 1) as u64, pulse);
     }
     output
 }
 
-fn drums(thin_hats: bool, len: usize) -> Vec<Stereo> {
-    let mut output = vec![[0.0; 2]; len];
+fn drums(pulse: Pulse, thin_hats: bool) -> Vec<Stereo> {
+    let mut output = vec![[0.0; 2]; pulse.frames()];
     let kit = DrumKit {
         kick_hz: 55.0,
         kick_decay: 0.23,
         kick_click: 0.12,
         ..Default::default()
     };
-    for beat in 0..BARS * 4 {
+    for beat in 0..pulse.beats() {
         let bar = beat / 4;
         let hat_gain = if thin_hats && (16..24).contains(&bar) && beat % 2 == 1 {
             0.0
@@ -168,20 +198,26 @@ fn drums(thin_hats: bool, len: usize) -> Vec<Stereo> {
                 1.0,
                 (beat * 4 + i + 1) as u64,
             );
-            add_voice(&mut output, frame(beat as f64 + offset), voice, gain, 0.0);
+            add_voice(
+                &mut output,
+                pulse.frame(beat as f64 + offset),
+                voice,
+                gain,
+                0.0,
+            );
         }
     }
     output
 }
 
-fn mix(keys: &[Stereo], bass: &[Stereo], drums: &[Stereo]) -> Vec<f32> {
+fn mix(keys: &[Stereo], bass: &[Stereo], drums: &[Stereo], fade_seconds: f32) -> Vec<f32> {
     let frames = keys.len();
     keys.iter()
         .zip(bass)
         .zip(drums)
         .enumerate()
         .flat_map(|(i, ((keys, bass), drums))| {
-            let fade = ((frames - i) as f32 / (SR * 0.4)).min(1.0);
+            let fade = ((frames - i) as f32 / (SR * fade_seconds)).min(1.0);
             [
                 ((keys[0] + bass[0] + drums[0]) * 1.1).tanh() * fade,
                 ((keys[1] + bass[1] + drums[1]) * 1.1).tanh() * fade,
@@ -191,7 +227,7 @@ fn mix(keys: &[Stereo], bass: &[Stereo], drums: &[Stereo]) -> Vec<f32> {
 }
 
 // Relative dry-bass energy during the first 50 ms of each kick.
-fn overlap_db(bass: &[Stereo]) -> f64 {
+fn overlap_db(bass: &[Stereo], pulse: Pulse) -> f64 {
     let window = (0.05 * SR) as usize;
     let energy = |start: usize| {
         bass[start..start + window]
@@ -200,9 +236,9 @@ fn overlap_db(bass: &[Stereo]) -> f64 {
             .sum::<f64>()
     };
     let (mut overlap, mut offbeat) = (0.0, 0.0);
-    for beat in 0..BARS * 4 - 1 {
-        overlap += energy(frame(beat as f64 + 1.0));
-        offbeat += energy(frame(beat as f64 + 0.6));
+    for beat in 0..pulse.beats() - 1 {
+        overlap += energy(pulse.frame(beat as f64 + 1.0));
+        offbeat += energy(pulse.frame(beat as f64 + 0.6));
     }
     10.0 * (overlap / offbeat).max(1e-12).log10()
 }
@@ -213,21 +249,23 @@ pub fn run(args: &[String]) -> Result<()> {
     };
     let out = Path::new(out);
     fs::create_dir(out)?;
-    let keys = harmony();
-    let held = bass(HELD_GATE, keys.len());
-    let short = bass(SHORT_GATE, keys.len());
-    let steady = drums(false, keys.len());
-    let thin = drums(true, keys.len());
+    let keys = harmony(STUDY, 0.0, |bar| {
+        1150.0 + 850.0 * bar as f32 / (BARS - 1) as f32
+    });
+    let held = bass(STUDY, HELD_GATE, 0.0, |_| false);
+    let short = bass(STUDY, SHORT_GATE, 0.0, |_| false);
+    let steady = drums(STUDY, false);
+    let thin = drums(STUDY, true);
     let mut clips = [
-        ("held-bass", mix(&keys, &held, &steady)),
-        ("short-bass", mix(&keys, &short, &steady)),
-        ("thin-hats", mix(&keys, &short, &thin)),
+        ("held-bass", mix(&keys, &held, &steady, 0.4)),
+        ("short-bass", mix(&keys, &short, &steady, 0.4)),
+        ("thin-hats", mix(&keys, &short, &thin, 0.4)),
     ];
     let (target, levels) = write_matched(out, &mut clips)?;
     let manifest = json!({
         "bpm": BPM, "bars": BARS, "frames": keys.len(), "sample_rate_hz": RATE,
         "short_bass_gate_beats": SHORT_GATE, "held_bass_gate_beats": HELD_GATE,
-        "dry_bass_kick_db": { "held": overlap_db(&held), "short": overlap_db(&short) },
+        "dry_bass_kick_db": { "held": overlap_db(&held, STUDY), "short": overlap_db(&short, STUDY) },
         "thin_hats_bars_inclusive": [17, 24], "target_lufs": target, "levels": levels,
     });
     fs::write(
