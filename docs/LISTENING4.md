@@ -52,8 +52,10 @@ and effect tails continue. The score marks silent lead notes with
 `muted: true`, and the manifest identifies the setting.
 See the [C1 Work comparison](WORK-HOLDOUT4.md#alternate-hook-passes).
 
-Use `--long-work-form` to capture a Work track with a reprise before its
-original outro. Only the listening engine plans that extension. The
+Use `--replay-version 1` for the shorter Work control and
+`--replay-version 2` for the longer Work form now used by new seeds.
+`--long-work-form` remains a Work-only alias for version 2. A fixture
+without an explicit version uses the current playback generator. The
 [long Work form report](WORK-HOLDOUT4.md#long-work-form) gives the seed
 list, comparison and listening windows.
 
