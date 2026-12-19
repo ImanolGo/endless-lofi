@@ -76,10 +76,11 @@ for (let mood = 0; mood < MOODS.length; mood++) {
     if (globalThis.gc) globalThis.gc();
     const t0 = performance.now();
     const x = new WebAssembly.Instance(new WebAssembly.Module(wasm), {}).exports;
-    const scratch = x.lofi_new(SR, 0, seed, mood);
+    const version = x.lofi_current_replay_version();
+    const scratch = x.lofi_new_versioned(SR, 0, seed, mood, version);
     for (let i = 0; i < WARM_BLOCKS; i++) x.lofi_render(scratch, BLOCK);
     x.lofi_free(scratch);
-    const p = x.lofi_new(SR, 0, seed, mood);
+    const p = x.lofi_new_versioned(SR, 0, seed, mood, version);
     start = Math.max(start, performance.now() - t0);
     let keysPtr = x.lofi_keys_buffer(p, keys.length);
     let keysAt = 0;

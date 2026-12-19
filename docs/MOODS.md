@@ -124,6 +124,11 @@ Every track arranges its loop into sections (`song.rs`) on one of the form templ
 
 The intro is 4 bars (keys or the hook alone, filtered, fading in over the noise bed), the breakdown has no drums or bass, and the outro filters and fades out over 4 bars. Section devices: a breakdown may hold the tonic in the bass under its first half (a pedal, 40%), and a return may bring the drums back on the kick alone for its first bar (30%). Tracks last 130–170 s (a beat tape 60–100), shorter or longer by a loop at a time to fit the tempo; at slow tempos the classic form drops its B section and the build its middle stage first. The mood filters the layers: no drums in sleep, no pad in energize, and the pad stays on throughout sleep.
 
+Work in replay version 2 extends these forms toward five minutes by adding
+whole loops of groove and lead return before the original outro. Work in
+version 1 keeps the original section lengths. See the [complete Work
+captures](WORK-HOLDOUT4.md#long-work-form).
+
 ## Principles
 
 - **No lyrics and no vocal chops in focus or work.** Research consistently finds that lyrics hurt reading and verbal tasks, while instrumental background music is roughly neutral.

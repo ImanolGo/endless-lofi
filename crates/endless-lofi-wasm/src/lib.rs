@@ -226,6 +226,12 @@ pub extern "C" fn lofi_note_hash(seed_hi: u32, seed_lo: u32, mood: u32, seconds:
     Engine::composed_hash(seed, mood, seconds)
 }
 
+/// Generator version used by new sessions and by `lofi_note_hash`.
+#[no_mangle]
+pub extern "C" fn lofi_current_replay_version() -> u32 {
+    ReplayVersion::CURRENT as u32
+}
+
 /// Free a player. The pointer must not be used again.
 ///
 /// # Safety

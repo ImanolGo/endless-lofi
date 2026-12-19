@@ -22,7 +22,7 @@ pub enum ReplayVersion {
 }
 
 impl ReplayVersion {
-    pub const CURRENT: Self = Self::V1;
+    pub const CURRENT: Self = Self::V2;
 
     pub const fn from_number(value: u32) -> Option<Self> {
         match value {
