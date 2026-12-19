@@ -66,4 +66,53 @@ for a later generative Focus comparison after selecting the house score:
 1704262489, 2405330274, 2278821414, 3375431224, 2755480280, 2914687044,
 2843077928, 4083994850, 3267749580 and 448088929.
 
-The release candidate and the six- to ten-minute form are later steps.
+The owner agreed with Astra's tie on bass and mixed verdict on hats.
+The longer audition keeps the short bass to reduce low-end overlap
+and uses steady hats. This carries forward the measured bass separation
+while leaving the hat change as an alternate study.
+
+## Six-span form
+
+The offline `focus-form` fixture uses 192 bars, divided into six 32-bar
+spans. The seed picks the tempo between 108 and 116 BPM, the transposition
+of the chord pair, and the beat for the occasional octave reply. The
+station brief calls for a stable quarter-note kick and quiet offbeat
+percussion across the spans.
+
+| Bars | Foreground movement |
+|---|---|
+| 1–32 | Establish the short offbeat bass and filtered chord pair |
+| 33–64 | Add a soft octave reply once every eight bars |
+| 65–96 | Open the Wurli cutoff gradually from 1.15 to 2 kHz |
+| 97–128 | Remove the bass reply |
+| 129–160 | Return the bass reply |
+| 161–192 | Remove the reply and fade the mix over the final eight bars |
+
+The steady control uses the same tempo, key, chord pair, bass gate,
+percussion and ending. Its cutoff remains at 1.15 kHz and it keeps
+the root bass throughout. All audio stays in the development tool.
+
+```fish
+set root /mnt/data/scratch/endless-lofi/plan4-c2/form
+mkdir -p $root
+cargo xtask focus-form 1704262489 $root/focus-1704262489
+cargo xtask focus-form 1704262489 $root/steady-1704262489 --steady
+```
+
+The exported `form.json` records tempo, section boundaries, levels
+and dry-bass overlap. The local index is
+`listening/plan4/c2/long-form/review.md`. The shipped Focus generator
+remains in its existing replay version while this study is in audition.
+
+All ten frozen seeds produced complete tracks at −18 LUFS. They lasted
+6:41–7:03 with a highest true peak of −6.6 dBTP. Dry bass at the kick was
+15.6–16.5 dB below its offbeat reference. Nine mixes were distinct.
+Seeds 2278821414 and 2843077928 drew the same tempo, key and reply beat
+and produced identical audio.
+
+GPT-6.3 Astra passed the study for owner audition and tied all four
+pairs, including the identical control. The kick stayed clear at the
+bass replies. The brighter Wurli figure was noticeable in both versions
+in the second pair. It heard the complete short windows in 24 kHz mono.
+The amount of movement over a whole track, the ending fade and stereo
+presentation remain open for listening.

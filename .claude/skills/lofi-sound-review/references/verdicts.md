@@ -12,6 +12,8 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Decisions
 
+- **2026-12-19, #185 (PLAN4 C2):** the owner agreed with the tie on the Focus bass gates and the mixed result on thinning and restoring hats. Carry the shorter gate into the longer audition for its measured kick–bass separation. Keep steady hats for that audition.
+
 - **2026-12-18, #180 (PLAN4 C1):** the owner approved the longer Work form after the audition. Carry the longer form forward for the playback candidate while keeping existing seed links on their original arrangement.
 
 - **2026-12-18, #178 (PLAN4 C1):** the owner approved the alternate hook rests after the sparse Work audition. Use them for Work playback with Astra’s independent review in place of the four-person panel for this change. Keep the four- to six-minute form as a separate audition.
