@@ -2,7 +2,7 @@
 
 ## Round 4 — production and composition · 16 December 2026
 
-For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLAN4](PLAN4.md) sets the order. The player runs on web, desktop and Android. Release 1.0 remains open. [LOG3](LOG3.md) records the engineering baseline.
+For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLAN4](PLAN4.md) sets the order. [LOG4](LOG4.md) records Round 4 decisions and [LOG3](LOG3.md) records the engineering baseline. Release 1.0 remains open.
 
 - [x] [Instrument review](PRODUCTION4.md) — local seed-1 solos, sample tuning screen, matched comparisons and two synth studies. These are exploratory results.
 
@@ -20,10 +20,11 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [x] Document the [S0 recording and synthesis policy](SOUND.md#recording-and-synthesis-policy-s0).
   - [x] Choose the [Work noise bed](WORK4.md#stock-work-noise-bed). The owner and Astra preferred the muted bed on both seeds. The owner also preferred dry over room and saturation in isolation.
 - [ ] B5 — pin assets and test deterministic preparation (S1). Deferred while live keys are the reference.
-- [ ] C1 — generalize Work to unseen seeds and audition the four- to six-minute form.
+- [x] C1 — generalize Work to unseen seeds and audition the four- to six-minute form.
   - [x] Verify the [ten-seed Work control set](WORK-HOLDOUT4.md).
   - [x] Carry the approved [alternate hook rests](WORK-HOLDOUT4.md#playback-candidate) into Work playback.
-  - [x] Capture the [long Work form](WORK-HOLDOUT4.md#long-work-form) on all ten seeds. The owner approved the form. Playback promotion remains open.
+  - [x] Capture the [long Work form](WORK-HOLDOUT4.md#long-work-form) on all ten seeds.
+  - [x] Promote the approved five-minute form to new Work playback in [#182](https://github.com/ImanolGo/endless-lofi/pull/182). Existing saved seeds use the shorter form. Long-session fatigue remains in D.
 - [ ] C2 — calm deep house for Focus
 - [ ] C3 — beatless Sleep and gradual wind-down (F2)
 - [ ] C4 — Balearic Relax
