@@ -71,7 +71,7 @@ Several exposed pitches sound unsteady against their backing. These clips cannot
 
 ## C — Give each station its own musical rules
 
-Proposed audition ranges and durations. Keep old presets as blind controls. Build in order Work, Focus, Sleep, Relax, Energize. Publish a track only after its sparse version works. The [C1 Work holdout](WORK-HOLDOUT4.md) freezes ten seeds and captures complete stock tracks for matched comparisons. The owner approved alternate hook rests for Work playback. The owner also approved the [five-minute Work playback form](WORK-HOLDOUT4.md#long-work-form) after listening, and Astra preferred it in both matched comparisons. New Work seeds use the longer form. Existing seed links and saved tapes keep the shorter form. D still covers fatigue over sustained use. C2 is next.
+Proposed audition ranges and durations. Keep old presets as blind controls. Build in order Work, Focus, Sleep, Relax, Energize. Publish a track only after its sparse version works. The [C1 Work holdout](WORK-HOLDOUT4.md) freezes ten seeds and captures complete stock tracks for matched comparisons. The owner approved alternate hook rests for Work playback. The owner also approved the [five-minute Work playback form](WORK-HOLDOUT4.md#long-work-form) after listening, and Astra preferred it in both matched comparisons. New Work seeds use the longer form. Existing seed links and saved tapes keep the shorter form. The owner approved Work fatigue for C1. The release-wide listening trials in D remain open. C2 is next.
 
 | Station | Repeating identity | What changes slowly | Failure to listen for |
 |---|---|---|---|
