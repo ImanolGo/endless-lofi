@@ -330,8 +330,9 @@ The added grooves and returns held steady levels, with three-second
 level deviations of 0.33–0.64 dB across seeds. Low-frequency side energy
 stayed at least 25.8 dB below mid energy in every full longer track.
 
-These are measurements of the audio. Stereo presentation and fatigue
-over an uninterrupted track remain listening questions. Seed 3434614724
+These are measurements of the audio. The owner later [approved Work
+fatigue](LOG4.md#19-december-2026--work-fatigue-approval). Stereo
+presentation and the release-wide trials remain open. Seed 3434614724
 has the lowest envelope contrast in the reprise, from 3:28 to 4:49.
 Seed 2468327280 has a vibraphone return from 4:18 to 4:53,
 which provides another case for the sustained-use review in D.

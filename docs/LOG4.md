@@ -1,5 +1,11 @@
 # Round 4 log
 
+## 19 December 2026 — Work fatigue approval
+
+The owner approved listening fatigue for the released Work form and
+asked to continue to C2 Focus. This records the owner’s decision for C1.
+The release-wide E1 and E3 listening trials in PLAN4 D remain open.
+
 ## 19 December 2026 — C1 Work playback
 
 [PR #182](https://github.com/ImanolGo/endless-lofi/pull/182) merged as
