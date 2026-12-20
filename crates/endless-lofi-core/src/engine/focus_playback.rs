@@ -173,7 +173,10 @@ impl Engine {
         let music = [chords[0] + wet[0] + bass[0], chords[1] + wet[1] + bass[1]];
         let elapsed_beats =
             self.track_frames as f64 * f64::from(plan.bpm) / (60.0 * f64::from(self.sr));
-        let fade = (((focus::BARS * 4) as f64 - elapsed_beats) / (focus::FADE_BARS * 4) as f64)
+        // The outro reaches silence. Bring in the next downbeat gently so
+        // its kick doesn't jump straight to full level across that gap.
+        let entrance = (elapsed_beats / 4.0).clamp(0.0, 1.0) as f32;
+        let exit = (((focus::BARS * 4) as f64 - elapsed_beats) / (focus::FADE_BARS * 4) as f64)
             .clamp(0.0, 1.0) as f32;
         let bed = self.ambience.process(self.sr).map(|x| x * 0.35);
         #[cfg(feature = "listening")]
@@ -189,7 +192,8 @@ impl Engine {
             self.listening.bed = bed;
         }
         let mix = std::array::from_fn(|i| {
-            ((music[i] + drums[i]) * 1.1).tanh() * fade * self.switch_gain * LEVEL + bed[i]
+            ((music[i] + drums[i]) * 1.1).tanh() * entrance * exit * self.switch_gain * LEVEL
+                + bed[i]
         });
         (self.limiter.process(mix), Stems { music, drums })
     }

@@ -138,7 +138,8 @@ Replay version 3 selects the six-span plan in the regular Focus player.
 The conductor schedules the short offbeat ladder bass, Wurli stabs,
 Juno pad and quiet four-on-the-floor kit at the device rate. The
 study's light plate and eight-bar fade carry forward with the player's
-limiter, transport and manual ambience. The candidate uses the
+limiter, transport and manual ambience. A one-bar entrance fade softens
+the return of the kick between tracks. The candidate uses the
 synthesized voices, so instrument downloads leave its mix stable.
 
 An explicit Focus link such as
