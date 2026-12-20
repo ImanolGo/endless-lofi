@@ -69,6 +69,23 @@ impl Harmony {
         harmony
     }
 
+    pub(crate) fn relax() -> Self {
+        let mut harmony = Self::empty();
+        for (bar, (root, quality)) in [
+            (0, Quality::Maj7),
+            (9, Quality::Min7),
+            (5, Quality::Maj7),
+            (7, Quality::Maj),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            harmony.chords[bar * 2..bar * 2 + 2].fill(Chord { root, quality });
+        }
+        harmony.onsets = 0b0101_0101;
+        harmony
+    }
+
     pub fn empty() -> Self {
         Harmony {
             chords: [Chord {

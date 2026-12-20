@@ -108,6 +108,8 @@ An explicit version-3 link opts into the Focus playback candidate.
 Version 3 keeps the version-2 Work arrangement. Version 4 adds
 [Sleep in free time](SLEEP4.md#opt-in-playback), bypassing the
 step clock and scheduling its swells on the track's sample clock.
+Version 5 adds [the C4 Relax form](RELAX4.md#opt-in-playback) on the
+conductor's 80 BPM clock and carries forward the prior opt-in arrangements.
 New sessions start in version 2.
 
 ## Real-time rules

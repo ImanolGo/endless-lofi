@@ -149,6 +149,9 @@ mod tests {
         let sleep = Link::parse("#mood=sleep&seed=2093803890&v=4&track=2");
         assert_eq!(sleep.version, ReplayVersion::V4);
         assert_eq!(Link::parse(&sleep.fragment()), sleep);
+        let relax = Link::parse("#mood=relax&seed=17&v=5&track=2");
+        assert_eq!(relax.version, ReplayVersion::V5);
+        assert_eq!(Link::parse(&relax.fragment()), relax);
         assert_eq!(Link::default().version, ReplayVersion::V2);
         assert_eq!(
             Link::parse("#mood=work&seed=2&v=999").version,

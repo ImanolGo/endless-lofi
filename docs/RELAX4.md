@@ -40,3 +40,16 @@ reply. The shared score defines the chord voicings, bass roots, phrase
 and breaks used by the offline render. The player implementation will
 use that score for an explicit replay version. Check saved tracks and
 the skip and natural boundaries before the playback audition.
+
+## Opt-in playback
+
+An explicit link such as `#mood=relax&seed=17&v=5` selects the 6:24
+Relax form. The conductor schedules the score on its 80 BPM clock
+and uses the shared limiter, transport and manual texture controls.
+The first bar fades in and the last twelve seconds dissolve before
+the next track. The playback audition compares whole tracks, the
+natural join and an explicit skip.
+
+```sh
+ENDLESS_LOFI_REPLAY_VERSION=5 cargo run --release -p endless-lofi-core --example render_wav -- relax 406 relax.wav 17
+```

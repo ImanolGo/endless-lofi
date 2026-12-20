@@ -30,7 +30,6 @@ pub mod mood;
 pub mod movement;
 #[cfg(feature = "profile")]
 pub mod profile;
-#[cfg(feature = "listening")]
 pub mod relax;
 pub mod rng;
 pub mod sampler;
