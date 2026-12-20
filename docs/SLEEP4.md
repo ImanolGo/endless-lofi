@@ -69,6 +69,10 @@ note keeps its 18-second overlap with the next. The ending fades over
 30 seconds. The steady control keeps the initial filter and entrance
 rates, with the same starting score, texture and ending.
 
+The score lives in the core's listening feature. The short study, long
+wind-down and steady control reproduced their original exports after
+the move. The player still uses the stock Sleep generator.
+
 ```fish
 set root /mnt/data/scratch/endless-lofi/plan4-c3/form
 mkdir -p $root
