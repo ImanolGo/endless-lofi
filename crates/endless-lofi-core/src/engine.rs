@@ -2834,6 +2834,7 @@ impl Engine {
         if self.is_off(OFF_TEXTURES) && self.track_count > 0 {
             self.ambience.set_auto_levels(levels);
         }
+        self.roll_shower();
         if self.replay_version == ReplayVersion::V3 && self.mood == Mood::Focus {
             self.configure_focus_track();
         }
@@ -3412,6 +3413,40 @@ impl Engine {
     /// draws): its age sets the wow, drift, flutter and drive; worn tape
     /// wobbles and drops out; some tracks end in a tape stop, and the
     /// next one may start with a needle drop.
+    /// Rain comes only as a passing shower (owner, December 2026): in Focus
+    /// and Sleep, on some tracks, from just before the breakdown (or in the
+    /// middle of a track without one) for 30–60 s. Its own stream, so the
+    /// rest of the track's choices stay the same.
+    fn roll_shower(&mut self) {
+        let chance = match self.mood {
+            Mood::Focus => 0.35,
+            Mood::Sleep => 0.4,
+            _ => 0.0,
+        };
+        let mut r = Rng::new(
+            self.seed ^ self.track_count.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ 0x5241_494E,
+        );
+        let bar_s = 240.0 / self.track.bpm;
+        let len_s = self.track.song.bars as f32 * bar_s;
+        let shower = if self.is_off(OFF_TEXTURES) || len_s < 90.0 || !r.chance(chance) {
+            None
+        } else {
+            let duration = r.range(30.0, 60.0);
+            let level = r.range(0.5, 0.9);
+            let middle = r.range(0.3, 0.6) * len_s;
+            let start = self
+                .track
+                .song
+                .sections()
+                .iter()
+                .find(|s| s.part == Part::Breakdown)
+                .map_or(middle, |s| s.start as f32 * bar_s - 6.0);
+            let start = start.min(len_s - duration - 10.0).max(15.0);
+            Some((start, start + duration, level))
+        };
+        self.ambience.set_shower(shower);
+    }
+
     fn roll_tape(&mut self) {
         let sr = self.sr;
         let r = &mut self.tape_rng;
@@ -4077,6 +4112,7 @@ impl Engine {
         // (the master filter's open value), so the noise stops where the
         // music does. A share of the bed blooms with each drum hit.
         let vin = self.vinyl.process(self.sr);
+        self.ambience.shower_at(self.track_frames as f32 / self.sr);
         let amb = self.ambience.process(self.sr);
         let rise = (self.bloom_env / self.bloom_mean.max(1e-6)).min(3.0);
         let bloom = 1.0 - self.params.bloom + self.params.bloom * rise;
@@ -6580,6 +6616,41 @@ mod tests {
         assert_eq!(e.place(), Place::Rooftop);
         e.apply(Command::SetPlace(None));
         assert_eq!(e.place(), Place::Beach);
+    }
+
+    #[test]
+    fn rain_comes_as_a_brief_shower_in_focus_and_sleep() {
+        for mood in Mood::ALL {
+            let (mut showers, mut tracks) = (0, 0);
+            for seed in 0..30 {
+                let mut e = Engine::new(8_000.0, seed, mood);
+                for _ in 0..3 {
+                    tracks += 1;
+                    let len = e.track.song.bars as f32 * 240.0 / e.track.bpm;
+                    if let Some((start, end, level)) = e.ambience.shower() {
+                        showers += 1;
+                        assert!(matches!(mood, Mood::Focus | Mood::Sleep), "{mood:?}");
+                        assert!(
+                            start >= 15.0 && end <= len - 10.0 + 1e-3,
+                            "{start}-{end} of {len}"
+                        );
+                        assert!((30.0..=60.0).contains(&(end - start)), "{start}-{end}");
+                        assert!((0.5..=0.9).contains(&level), "{level}");
+                    }
+                    // Nothing before the shower: the track opens dry.
+                    assert_eq!(e.status().textures[Texture::Rain as usize], 0.0);
+                    e.new_track();
+                }
+            }
+            if matches!(mood, Mood::Focus | Mood::Sleep) {
+                assert!(
+                    showers > tracks / 6 && showers < tracks * 2 / 3,
+                    "{mood:?}: {showers} of {tracks}"
+                );
+            } else {
+                assert_eq!(showers, 0, "{mood:?}");
+            }
+        }
     }
 
     #[test]

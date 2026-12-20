@@ -94,17 +94,17 @@ Each track also picks an ensemble from the mood's instrument pools (`keys`, `lea
 
 **No-repeat memory** (`Memory` in `engine.rs`, fixed-size rings): a draw that repeats a recent one is drawn again from the same stream (up to 8 times). It remembers the progression over 8 tracks, the hook's rhythm over 6, the groove over 4, the lead instrument and the key over 2, and the keys and counter instruments over 1, each holding at most half of the mood's pool so there is always something left to draw. The (progression, groove, lead) triple is kept for 30 tracks: if the redraws fail, the first lead in the pool that makes a new triple plays.
 
-Background textures are rolled per track. A texture that was playing carries on into the next track 70% of the time; otherwise it plays with the chance below. Textures fade in and out over about 4 s, and the music is identical with or without them. Rain sits around −30 dBFS, room tone around −40 and tape hiss around −44 at level 1, before the mood's `texture_db`, against music at about −14. Since M1 they are shaped like their sources (hiss rising into 2–4 kHz and rolled off above 7 kHz, rain 400 Hz–7 kHz, crackle rung through a 1–3 kHz resonance) and pass a low-pass at the track's master ceiling.
+Tape hiss and room tone are rolled per track. A texture that was playing carries on into the next track 70% of the time; otherwise it plays with the chance below. Textures fade in and out over about 4 s, and the music is identical with or without them. Rain comes only as a passing shower (December 2026): in Focus (35% of tracks) and Sleep (40%), from just before the breakdown (or 30–60% into a track without one) for 30–60 s, at level 0.5–0.9, fading in and out over 8 s, on a random stream of its own; the other moods have no automatic rain. Rain sits around −42 dBFS (12 dB under its level before December 2026, so it stays in the background like the crackle), room tone around −40 and tape hiss around −44 at level 1, before the mood's `texture_db`, against music at about −14. Since M1 they are shaped like their sources (hiss rising into 2–4 kHz and rolled off above 7 kHz, rain 400 Hz–7 kHz, crackle rung through a 1–3 kHz resonance) and pass a low-pass at the track's master ceiling.
 
-Listeners can override any texture with `Engine::set_texture` (0 = off, up to 1.5; an automatic texture picks 0.6–1.1), or hand it back to the mood. Work defaults to silence for automatic ambience and vinyl crackle. Its texture controls still play the selected ambience, and clearing those overrides fades it back to silence. The mood keeps rolling its choices on its own random stream underneath.
+Listeners can override any texture with `Engine::set_texture` (0 = off, up to 1.5; automatic hiss and room tone pick 0.6–1.1, a shower 0.5–0.9), or hand it back to the mood. Work defaults to silence for automatic ambience and vinyl crackle. Its texture controls still play the selected ambience, and clearing those overrides fades it back to silence. The mood keeps rolling its choices on its own random stream underneath.
 
-| Mood | Rain | Tape hiss | Room tone |
+| Mood | Rain (a shower) | Tape hiss | Room tone |
 |---|---|---|---|
 | focus | 35% | 60% | 50% |
 | work | Off | Off | Off |
-| energize | 10% | 40% | 20% |
-| relax | 60% | 50% | 60% |
-| sleep | 70% | 30% | 70% |
+| energize | Off | 40% | 20% |
+| relax | Off | 50% | 60% |
+| sleep | 40% | 30% | 70% |
 
 Work gives the keys and bass a full loop without new lead attacks on
 every other hook or return pass. Existing lead releases still ring.

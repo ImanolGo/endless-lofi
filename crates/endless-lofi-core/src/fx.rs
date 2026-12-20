@@ -2272,6 +2272,12 @@ pub struct Ambience {
     auto: [f32; 3],
     user: [Option<f32>; 3],
     auto_enabled: bool,
+    /// The old per-track rain choice, still rolled so the hiss and room
+    /// tone draw the same numbers; it no longer plays.
+    rain_roll: f32,
+    /// This track's passing shower: rain from `start` to `end` seconds into
+    /// the track, at `level`, or none. It is the only automatic rain.
+    shower: Option<(f32, f32, f32)>,
     // Rain bed: band-passed stereo noise with slow gusts.
     rain_lp: [f32; 2],
     rain_lp2: [f32; 2],
@@ -2316,6 +2322,14 @@ impl Ambience {
     /// −30 dBFS RMS, room tone around −40 and tape hiss around −44, well
     /// under the music (≈ −14 dBFS). See `ambience_levels` test.
     const SCALE: [f32; 3] = [0.126, 0.025, 0.034];
+
+    /// Rain, recorded or synthesized, 12 dB under its old level, so at
+    /// level 1 it sits near −42 dBFS, between the tape hiss and the room
+    /// tone: in the background like the crackle (owner, December 2026).
+    const RAIN_TRIM: f32 = 0.25;
+
+    /// How long a shower takes to come in and to die away, seconds.
+    const SHOWER_FADE_S: f32 = 8.0;
 
     /// Restart the noise and the texture choices from `seed`, as `new`
     /// would; levels and user settings carry over (no allocation).
@@ -2506,6 +2520,8 @@ impl Ambience {
             choice_rng: Rng::new(seed ^ 0xC401_CE00),
             gain: [0.0; 3],
             auto: [0.0; 3],
+            rain_roll: 0.0,
+            shower: None,
             user: [None; 3],
             auto_enabled: true,
             rain_lp: [0.0; 2],
@@ -2536,7 +2552,7 @@ impl Ambience {
         }
     }
 
-    /// Highest level a texture can be set to. The mood picks 0.6–1.1.
+    /// Highest level a texture can be set to. A shower plays at 0.5–0.9.
     pub const MAX_LEVEL: f32 = 1.5;
 
     /// Pin a texture at `Some(level)` (0 = off, up to `MAX_LEVEL`), or
@@ -2557,16 +2573,27 @@ impl Ambience {
     pub fn new_track(&mut self, chances: [f32; 3]) {
         for t in Texture::ALL {
             let i = t as usize;
-            let current = self.auto[i];
+            let current = if t == Texture::Rain {
+                self.rain_roll
+            } else {
+                self.auto[i]
+            };
             let rng = &mut self.choice_rng;
-            self.auto[i] = if current > 0.0 && rng.chance(0.7) {
+            let level = if current > 0.0 && rng.chance(0.7) {
                 current
             } else if rng.chance(chances[i]) {
                 rng.range(0.6, 1.1)
             } else {
                 0.0
             };
+            if t == Texture::Rain {
+                self.rain_roll = level;
+                self.auto[i] = 0.0;
+            } else {
+                self.auto[i] = level;
+            }
         }
+        self.shower = None;
         // A silent bed starts somewhere else in its loop, so each track
         // that brings it in hears another stretch of the recording.
         for ((_, t, _), bed) in BEDS.iter().zip(&mut self.beds) {
@@ -2576,6 +2603,28 @@ impl Ambience {
                     b.pos = self.bed_rng.range(0.0, last).floor();
                 }
             }
+        }
+    }
+
+    /// Give this track a passing shower, `(start, end, level)` in seconds
+    /// into the track, or none (after `new_track`).
+    pub fn set_shower(&mut self, shower: Option<(f32, f32, f32)>) {
+        self.shower = shower;
+    }
+
+    /// This track's shower, if it has one.
+    pub fn shower(&self) -> Option<(f32, f32, f32)> {
+        self.shower
+    }
+
+    /// Move the automatic rain to where the shower is `t` seconds into the
+    /// track: fading in from `start`, out toward `end`, and off otherwise.
+    pub fn shower_at(&mut self, t: f32) {
+        if let Some((start, end, level)) = self.shower {
+            let fade = Self::SHOWER_FADE_S;
+            let rise = ((t - start) / fade).clamp(0.0, 1.0);
+            let fall = ((end - t) / fade).clamp(0.0, 1.0);
+            self.auto[Texture::Rain as usize] = level * rise.min(fall);
         }
     }
 
@@ -2624,10 +2673,11 @@ impl Ambience {
 
         if let (true, Some(bed)) = (self.gain[0] > 1e-4, &mut self.beds[0]) {
             let [l, r] = bed.next();
-            out[0] += l * self.gain[0];
-            out[1] += r * self.gain[0];
+            let g = self.gain[0] * Self::RAIN_TRIM;
+            out[0] += l * g;
+            out[1] += r * g;
         } else if self.gain[0] > 1e-4 {
-            let g = self.gain[0] * Self::SCALE[0];
+            let g = self.gain[0] * Self::SCALE[0] * Self::RAIN_TRIM;
             // Gusts: a new random intensity every ~3 s, smoothed over ~2 s.
             if self.rng.chance(1.0 / (3.0 * sr)) {
                 self.gust_target = self.rng.range(0.55, 1.0);
@@ -2898,12 +2948,12 @@ mod tests {
         a.set_user(Texture::Rain, Some(1.0));
         a.gain[0] = 1.0;
         // Five seconds play through the 2 s loop twice, and the level is
-        // the synthesized rain's.
+        // the synthesized rain's (both 12 dB under the old level).
         let x: Vec<f32> = (0..(sr * 5.0) as usize)
             .flat_map(|_| a.process(sr))
             .collect();
         let db = rms_db(&x);
-        assert!((db - -30.0).abs() < 1.0, "{db:.1} dBFS");
+        assert!((db - -42.0).abs() < 1.0, "{db:.1} dBFS");
         assert!(x.iter().all(|s| s.is_finite()));
         // A bed starts somewhere else only on a track it comes in on.
         let pos = a.beds[0].as_ref().unwrap().pos;
@@ -2996,10 +3046,35 @@ mod tests {
     }
 
     #[test]
+    fn a_shower_fades_in_and_out() {
+        let mut a = Ambience::new(1);
+        a.new_track([1.0; 3]);
+        let rain = |a: &Ambience| a.auto_levels()[Texture::Rain as usize];
+        // The per-track roll never plays rain on its own.
+        assert_eq!(rain(&a), 0.0);
+        a.set_shower(Some((20.0, 60.0, 0.8)));
+        for (t, want) in [
+            (0.0, 0.0),
+            (20.0, 0.0),
+            (24.0, 0.4),
+            (40.0, 0.8),
+            (56.0, 0.4),
+            (60.0, 0.0),
+            (90.0, 0.0),
+        ] {
+            a.shower_at(t);
+            assert!((rain(&a) - want).abs() < 1e-5, "{t}: {}", rain(&a));
+        }
+        // A new track starts without one.
+        a.new_track([1.0; 3]);
+        assert_eq!(a.shower(), None);
+    }
+
+    #[test]
     fn ambience_levels() {
         for sr in [44_100.0, 48_000.0] {
             for (t, want) in [
-                (Texture::Rain, -30.0),
+                (Texture::Rain, -42.0),
                 (Texture::TapeHiss, -44.0),
                 (Texture::Room, -40.0),
             ] {
