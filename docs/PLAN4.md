@@ -82,9 +82,9 @@ Proposed audition ranges and durations. Keep old presets as blind controls. Buil
 | Energize · 102–118 · 4–7 min | Interlocking dry guitar and bass vamp over steady 4/4, accents grouped 3+3+2 | Trade a short riff between voices, one modal or tuning surprise per return | Everyone playing odd accents or drifting out of tune together |
 
 For C2 the owner found the [six-span Focus form](FOCUS4.md#six-span-form)
-had enough gradual movement. Use that score as the reference for an
-engine-scheduled candidate and keep the existing Focus replay versions
-as controls.
+had enough gradual movement and approved the [opt-in playback](FOCUS4.md#playback-candidate).
+Version 2 remains the default. D still covers sustained listening before
+default selection. C3 Sleep is next for development.
 
 For Energize take the rhythmic interplay of Angine de Poitrine and King Gizzard as a brief. Try D Dorian against a D pedal first. Separately try D Phrygian dominant (D E♭ F♯ G A B♭ C), with E♭ resolving down. For a third version lower a designated passing degree by 50 cents on one monophonic reply. Encode degree offsets explicitly, share the map with samples, disable random detuning and avoid simultaneous conflicting thirds. Blind-test groove and intentionality against equal temperament. These experiments make no claim to reproduce a particular maqam. For Sleep take the gradual harmonic movement of Eno and the physical grain of Ben Frost, keeping the dynamics gentle.
 

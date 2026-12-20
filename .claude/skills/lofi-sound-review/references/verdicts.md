@@ -37,6 +37,7 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Listened to and merged
 
+- **2026-12-20, #188 (PLAN4 C2):** the owner approved the six-span Focus form with its one-bar entrance as opt-in version 3. Version 2 stays the default.
 - **2026-12-19, #182 (PLAN4 C1 fatigue follow-up):** the owner approved listening fatigue for the released Work form and asked to carry on to Focus. The release-wide listening trials remain in D.
 - **2026-12-19, #182 (PLAN4 C1):** the owner had listened to the five-minute Work playback candidate and gave approval to proceed. Use the longer form for new Work seeds. Earlier seed links and tapes keep the shorter form.
 - **2026-12-15, #150 (Q6):** the drums' parallel crush followed by `fx::Restore`, which puts back part of the dry drums' dynamics → merged.

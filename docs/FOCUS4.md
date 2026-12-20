@@ -143,10 +143,12 @@ the return of the kick between tracks. The candidate uses the
 synthesized voices, so instrument downloads leave its mix stable.
 
 An explicit Focus link such as
-`#mood=focus&seed=1704262489&v=3` selects the candidate on a player built
-from this branch. Existing links and tapes keep their arrangements.
+`#mood=focus&seed=1704262489&v=3` selects the six-span form on a player
+built with [#188](https://github.com/ImanolGo/endless-lofi/pull/188).
+Existing links and tapes keep their arrangements.
 Version 3 also carries forward the Work reprise from version 2. Version
-2 remains the default while the playback candidate is in audition.
+2 remains the default. The owner approved the opt-in form on
+20 December 2026. See the [listening and audit record](LOG4.md#20-december-2026--c2-focus-opt-in-playback).
 
 ```fish
 set root /mnt/data/scratch/endless-lofi/plan4-c2/runtime
