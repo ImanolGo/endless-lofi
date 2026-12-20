@@ -61,12 +61,18 @@ impl Status {
     /// The cassette label's line, which is also what a share says: key,
     /// tempo and seed.
     pub fn label(&self) -> String {
+        if self.mood == "sleep" && self.bpm == 0.0 {
+            return format!("{} · free time · seed {}", self.key, self.seed);
+        }
         format!("{} · {:.0} bpm · seed {}", self.key, self.bpm, self.seed)
     }
 
     /// What is on the tape: the instruments, the drums and the section.
     pub fn contents(&self) -> String {
         let i = &self.instruments;
+        if self.mood == "sleep" && self.bpm == 0.0 {
+            return format!("{} · {}", i.pad, self.section);
+        }
         let drums = if self.drums == "none" {
             String::new()
         } else {
@@ -82,6 +88,9 @@ impl Status {
     /// and the drum kit when the mood has drums.
     pub fn details(&self) -> String {
         let i = &self.instruments;
+        if self.mood == "sleep" && self.bpm == 0.0 {
+            return format!("{} · free time · {}", self.key, i.pad);
+        }
         let drums = if self.drums == "none" {
             String::new()
         } else {

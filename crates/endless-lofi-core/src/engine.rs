@@ -28,6 +28,9 @@ use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
 
 mod focus_playback;
+mod sleep_playback;
+
+use crate::sleep::SleepTrack;
 
 #[cfg(feature = "listening")]
 use crate::movement::{DelayObservation, Movement, PitchSource};
@@ -1077,6 +1080,7 @@ pub struct Engine {
     #[cfg(feature = "listening")]
     sparse_work_hook: Option<bool>,
     track: Track,
+    sleep_track: Option<SleepTrack>,
     track_count: u64,
     /// What the last tracks used, so a draw that repeats is drawn again.
     memory: Memory,
@@ -1399,6 +1403,7 @@ impl Engine {
                 loops: [LoopVoice::SILENT; LOOP_VOICES.1],
                 loop_count: 0,
             },
+            sleep_track: None,
             track_count: 0,
             memory: Memory::default(),
             bar: 0,
@@ -1594,7 +1599,10 @@ impl Engine {
     fn seek_track(&mut self, seed: u64, track: u64) {
         self.pending_seed = Some(seed);
         self.seek = (track > 1).then_some(track);
-        if self.track_count <= 1 && self.bar == 0 {
+        if self.track_count <= 1
+            && self.bar == 0
+            && (self.sleep_track.is_none() || self.track_frames == 0)
+        {
             // Opening a saved track at startup can seek immediately.
             self.new_track();
             self.step = 0;
@@ -1820,7 +1828,7 @@ impl Engine {
 
     /// The sampled instrument that plays `role` on this track, if any.
     fn sampled(&self, role: Role) -> Option<usize> {
-        if self.track.focus.is_some() {
+        if self.track.focus.is_some() || self.sleep_track.is_some() {
             return None;
         }
         let (roll, share) = if role == Role::Bass {
@@ -1848,6 +1856,9 @@ impl Engine {
         let Some(&r) = Role::ALL.get(role) else {
             return "";
         };
+        if self.sleep_track.is_some() {
+            return Self::sleep_instrument(r);
+        }
         if self.track.focus.is_some() && matches!(r, Role::Lead | Role::Counter) {
             return "none";
         }
@@ -1859,7 +1870,7 @@ impl Engine {
 
     /// The sampled kit the current track plays, if any.
     fn sample_kit(&self) -> Option<usize> {
-        if self.track.focus.is_some() {
+        if self.track.focus.is_some() || self.sleep_track.is_some() {
             return None;
         }
         let n = self.bank.kit_count();
@@ -1873,6 +1884,9 @@ impl Engine {
     /// texture figure's length and instrument ("" without one), the
     /// ostinato cell's length (0 without one), and the chop effect.
     pub fn texture_layers(&self) -> (&'static str, &'static str, usize, &'static str) {
+        if self.sleep_track.is_some() {
+            return ("", "", 0, "none");
+        }
         let (len, inst) = match self.track.figure {
             Some(f) if f.cycle == 20 => ("5 beats", f.inst.name()),
             Some(f) => ("3 bars", f.inst.name()),
@@ -1914,7 +1928,7 @@ impl Engine {
             instruments[Role::Lead as usize] = "none";
             instruments[Role::Counter as usize] = "none";
         }
-        Status {
+        let mut status = Status {
             mood: self.mood,
             bpm: self.track.bpm,
             key: KEY_NAMES[self.track.key.rem_euclid(12) as usize],
@@ -1984,7 +1998,11 @@ impl Engine {
             track_elapsed_s: self.track_frames as f32 / self.sr,
             sleep_remaining_s: self.sleep.map(|s| s.remaining / self.sr),
             rms: self.meter.sqrt(),
+        };
+        if self.sleep_track.is_some() {
+            self.sleep_status(&mut status);
         }
+        status
     }
 
     pub fn sample_rate(&self) -> f32 {
@@ -2199,6 +2217,9 @@ impl Engine {
     /// and the buses wait for the wow line's centre delay, so the clock is
     /// shifted back by both. For measuring (`cargo xtask audit`'s pump).
     pub fn beat_phase(&self) -> f32 {
+        if self.sleep_track.is_some() {
+            return 0.0;
+        }
         let step_len = self.step_samples();
         // The step that fired last, and how far into it we are.
         let fired = (self.step + STEPS_PER_BAR - 1) % 4;
@@ -2226,9 +2247,25 @@ impl Engine {
     /// the textures stand still. Much faster than rendering; for tools
     /// that study what is composed over hours (`cargo xtask variety`).
     /// Not for the audio thread: the voices it starts are dropped.
-    pub fn advance(&mut self, frames: u64) {
+    pub fn advance(&mut self, mut frames: u64) {
         // (`seek_step` jumps a step at a time to the same place.)
-        for _ in 0..frames {
+        while frames > 0 {
+            if self.sleep_track.is_some() {
+                self.switching = None;
+                if self.pending_mood.is_some() || self.pending_seed.is_some() || self.skip {
+                    self.switch_now();
+                } else {
+                    self.sleep_boundary();
+                }
+                if let Some(track) = &mut self.sleep_track {
+                    track.clear_voices();
+                    let jump = frames.min(track.frames() - self.track_frames);
+                    self.frames_played += jump;
+                    self.track_frames += jump;
+                    frames -= jump;
+                    continue;
+                }
+            }
             self.samples_to_step -= 1.0;
             if self.samples_to_step <= 0.0 {
                 self.on_step();
@@ -2237,6 +2274,7 @@ impl Engine {
             }
             self.frames_played += 1;
             self.track_frames += 1;
+            frames -= 1;
         }
     }
 
@@ -2272,6 +2310,16 @@ impl Engine {
             return false;
         }
         for _ in 0..Self::SEEK_STEPS_PER_FRAME {
+            if let Some(track) = &self.sleep_track {
+                if self.track_count >= target {
+                    self.seek = None;
+                    self.transport = 0.0;
+                    return true;
+                }
+                self.frames_played += track.frames().saturating_sub(self.track_frames);
+                self.new_track();
+                continue;
+            }
             // Stop on the step before the track starts, so its first step
             // is played, not composed and dropped: the music comes back a
             // sixteenth later, fading in.
@@ -2835,8 +2883,11 @@ impl Engine {
             self.ambience.set_auto_levels(levels);
         }
         self.roll_shower();
-        if self.replay_version == ReplayVersion::V3 && self.mood == Mood::Focus {
-            self.configure_focus_track();
+        self.sleep_track = None;
+        match (self.replay_version, self.mood) {
+            (ReplayVersion::V3 | ReplayVersion::V4, Mood::Focus) => self.configure_focus_track(),
+            (ReplayVersion::V4, Mood::Sleep) => self.configure_sleep_track(),
+            _ => {}
         }
         self.track_count += 1;
         self.bar = 0;
@@ -3795,6 +3846,16 @@ impl Engine {
                 }
             };
         }
+        if self.sleep_track.is_some()
+            && self.switching.is_none()
+            && (self.pending_mood.is_some() || self.pending_seed.is_some() || self.skip)
+        {
+            if self.frames_played == 0 {
+                self.switch_now();
+            } else {
+                self.begin_switch();
+            }
+        }
         match self.switching {
             Some(left) if left <= 0.0 => {
                 self.switching = None;
@@ -3808,6 +3869,10 @@ impl Engine {
             }
             None => self.switch_gain = (self.switch_gain + 1.0 / (SWITCH_IN_S * self.sr)).min(1.0),
         }
+        self.sleep_boundary();
+        if self.sleep_track.is_some() {
+            return self.mix_sleep::<LISTEN>();
+        }
         #[cfg(feature = "listening")]
         if LISTEN {
             if let Some(score) = &mut self.score {
@@ -3817,6 +3882,9 @@ impl Engine {
         self.samples_to_step -= 1.0;
         if self.samples_to_step <= 0.0 {
             self.on_step();
+            if self.sleep_track.is_some() {
+                return self.mix_sleep::<LISTEN>();
+            }
             self.samples_to_step += self.step_samples();
             #[cfg(feature = "listening")]
             if LISTEN && self.step == 1 {
@@ -4213,6 +4281,9 @@ impl Engine {
     fn on_step(&mut self) {
         if self.step == 0 {
             self.on_bar();
+            if self.sleep_track.is_some() {
+                return;
+            }
             if self.track.focus.is_none() {
                 self.perf.bar();
                 self.plan_bass_bar();
@@ -4351,7 +4422,7 @@ impl Engine {
         }
         self.mark = Mark::None;
         self.walk = None;
-        if self.track.focus.is_some() {
+        if self.track.focus.is_some() || self.sleep_track.is_some() {
             return;
         }
         if self.bar == self.last_bar() && !self.tape_stop.is_stopping() {

@@ -82,4 +82,6 @@ impl SleepScore {
 }
 
 mod render;
+#[cfg(feature = "listening")]
 pub use render::SleepRenderer;
+pub(crate) use render::SleepTrack;

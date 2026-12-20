@@ -69,9 +69,9 @@ note keeps its 18-second overlap with the next. The ending fades over
 30 seconds. The steady control keeps the initial filter and entrance
 rates, with the same starting score, texture and ending.
 
-The score lives in the core's listening feature. The short study, long
-wind-down and steady control reproduced their original exports after
-the move. The player still uses the stock Sleep generator.
+The score lives in the core. The short study, long wind-down and
+steady control reproduced their original exports after the move.
+The player selects the form for an explicit version-4 Sleep link.
 
 ```fish
 set root /mnt/data/scratch/endless-lofi/plan4-c3/form
@@ -110,3 +110,26 @@ The long-form comparison uses these ten seeds:
 2093803890, 2079782702, 3317977503, 1700668006, 2293945937, 324924358,
 349834736, 1492877803, 3768914301 and 2591934186. The study is a fixed
 rerecording of a written score. No holdout seed was used to choose it.
+
+## Opt-in playback
+
+An explicit link such as `#mood=sleep&seed=2093803890&v=4` selects
+the sixteen-minute form. A saved tape or a link with `track=2`
+replays the corresponding seeded track. Version 4 carries forward
+the version-3 Focus and version-2 Work forms. New sessions use
+version 2.
+
+The Sleep schedule runs in seconds on the engine's sample clock. The
+warm upper layer and the two low swells share a plate, then pass
+through the wind-down filter and the player's limiter. A fixed gain
+matches the median of the ten offline renders. Manual textures remain
+available. The form completes its thirty-second fade before the next
+common tone swells in. Skip and mood changes use the player's shorter
+transport fades.
+
+```fish
+set root /mnt/data/scratch/endless-lofi/plan4-c3/playback
+mkdir -p $root
+env ENDLESS_LOFI_REPLAY_VERSION=4 cargo run --release --example render_wav -- sleep 1000 $root/sleep-2093803890.wav 2093803890
+cargo xtask audit 600 1 4
+```
