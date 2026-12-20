@@ -209,22 +209,39 @@ mod tests {
     #[test]
     fn relax_saved_track_matches_the_next_arrangement() {
         let mut next = Engine::new_versioned(8000.0, 17, Mood::Relax, ReplayVersion::V5);
-        // Compose to the last sample of track one, then let the ordinary
-        // conductor start track two on the next bar.
-        next.advance(384 * 8000);
+        // Advance close to the boundary, then render the next downbeat
+        // so its voices survive the composition-only advance.
+        next.advance(383 * 8000);
+        for _ in 0..8002 {
+            if next.status().track == 2 {
+                break;
+            }
+            next.render(&mut [0.0; 2]);
+        }
         let mut saved = Engine::new_versioned(8000.0, 17, Mood::Relax, ReplayVersion::V4);
         saved.apply(Command::SetReplay {
             seed: 17,
             track: 2,
             version: ReplayVersion::V5,
         });
-        saved.render(&mut [0.0; 4096]);
+        for _ in 0..4096 {
+            if saved.status().track == 2 {
+                break;
+            }
+            saved.render(&mut [0.0; 2]);
+        }
         assert_eq!(saved.status().track, 2);
-        next.render(&mut [0.0; 2]);
         assert_eq!(next.status().track, 2);
         assert_eq!(saved.status().key, next.status().key);
         assert_eq!(saved.status().progression, next.status().progression);
         assert_eq!(saved.status().bars, 128);
         assert_eq!(saved.status().bpm, 80.0);
+        let mut a = vec![0.0; 32_000];
+        let mut b = vec![0.0; 32_000];
+        next.render(&mut a);
+        saved.render(&mut b);
+        // The common pause/seek ramp has settled by the second second.
+        assert!(a[16_000..].iter().any(|sample| sample.abs() > 0.01));
+        assert!(a[16_000..].iter().zip(&b[16_000..]).all(|(a, b)| a == b));
     }
 }
