@@ -3426,8 +3426,9 @@ impl Engine {
         let stop_roll = r.f32();
         let stop_s = r.range(0.6, 1.2);
         let needle = r.chance(NEEDLE);
-        let scratches = r.below(3);
-        let scratch_at = [r.f32(), r.f32()];
+        // Once the vinyl's scratches (count, then two places); still drawn
+        // so every later choice of the tape stays the same.
+        let _ = (r.below(3), r.f32(), r.f32());
         let wobble_hz = r.range(0.1, 0.3);
         let wobble_db = r.range(0.5, 1.5);
         let pops_hz = r.range(3.0, 8.0);
@@ -3456,9 +3457,6 @@ impl Engine {
         self.wear.wobble_hz = wobble_hz;
         self.wear.wobble_db = wobble_db;
         self.vinyl.pops_hz = pops_hz;
-        for (i, slot) in self.vinyl.scratches.iter_mut().enumerate() {
-            *slot = (i < scratches).then_some(scratch_at[i]);
-        }
         let beat_tape = form::FORMS[self.track.song.form].name == "beat tape";
         let share = if beat_tape { TAPE_STOP.0 } else { TAPE_STOP.1 };
         self.track.tape_stop_s = (stop_roll < share).then_some(stop_s);
@@ -4078,7 +4076,7 @@ impl Engine {
         // the fade), under a low-pass of their own at the track's ceiling
         // (the master filter's open value), so the noise stops where the
         // music does. A share of the bed blooms with each drum hit.
-        let vin = self.vinyl.process(self.sr, self.wow.rotation());
+        let vin = self.vinyl.process(self.sr);
         let amb = self.ambience.process(self.sr);
         let rise = (self.bloom_env / self.bloom_mean.max(1e-6)).min(3.0);
         let bloom = 1.0 - self.params.bloom + self.params.bloom * rise;

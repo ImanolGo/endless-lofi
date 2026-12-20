@@ -66,4 +66,4 @@ limiter/impulse      8b4bada8171eba7e  rms  -52.11  peak   -1.50
 limiter/sweep        d0090cd04772a5de  rms   -5.75  peak   -1.50
 limiter/noise        270297185966c578  rms  -10.80  peak   -6.02
 limiter/drums        8aca8376d60cf22f  rms  -10.63  peak   -1.50
-vinyl/surface        433a0cfb14a12b2a  rms  -44.49  peak  -11.87
+vinyl/surface        1866eebb737321b7  rms  -49.03  peak  -16.01

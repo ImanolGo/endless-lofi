@@ -299,10 +299,7 @@ fn render() -> String {
     // first.
     let mut v = Vinyl::new(11);
     v.needle();
-    v.scratches = [Some(0.3), None];
-    let out: Vec<[f32; 2]> = (0..LEN)
-        .map(|i| v.process(SR, (i as f32 * 0.5 / SR).fract()))
-        .collect();
+    let out: Vec<[f32; 2]> = (0..LEN).map(|_| v.process(SR)).collect();
     writeln!(file, "{}", line("vinyl/surface", &out)).unwrap();
     file
 }
