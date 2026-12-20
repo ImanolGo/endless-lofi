@@ -48,6 +48,12 @@ In the late window, the wind-down reduced energy at 1–8 kHz relative to
 These measurements describe continuity and colour. The quiet
 comparison still decides whether the changes serve Sleep.
 
+GPT-6.3 Astra passed the study for owner audition. It preferred the
+warm pad in both matched texture excerpts and the gradual filter in
+the late window. The rising note around 95–98 s still drew attention.
+It heard all four short pairs in 24 kHz mono. Full-envelope repetition,
+stereo and sustained fatigue remain open.
+
 ## Frozen seeds
 
 Save these ten seed IDs for the later long-form comparison:
