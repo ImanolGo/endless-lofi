@@ -86,8 +86,10 @@ had enough gradual movement and approved the [opt-in playback](FOCUS4.md#playbac
 Version 2 remains the default. D still covers sustained listening before
 default selection. For C3 the owner approved the [sixteen-minute Sleep
 wind-down](SLEEP4.md#sixteen-minute-form) for an opt-in playback
-candidate. Keep existing Sleep links replayable and compare full
-sessions, joins and skips before considering a new default.
+candidate. Version 4 selects the [playback candidate](SLEEP4.md#opt-in-playback).
+Existing Sleep links retain their arrangements. The candidate needs
+listening approval for full tracks, joins and skips. Default selection
+still follows the sustained listening in D.
 
 For Energize take the rhythmic interplay of Angine de Poitrine and King Gizzard as a brief. Try D Dorian against a D pedal first. Separately try D Phrygian dominant (D E♭ F♯ G A B♭ C), with E♭ resolving down. For a third version lower a designated passing degree by 50 cents on one monophonic reply. Encode degree offsets explicitly, share the map with samples, disable random detuning and avoid simultaneous conflicting thirds. Blind-test groove and intentionality against equal temperament. These experiments make no claim to reproduce a particular maqam. For Sleep take the gradual harmonic movement of Eno and the physical grain of Ben Frost, keeping the dynamics gentle.
 

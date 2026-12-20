@@ -392,6 +392,16 @@ mod tests {
     }
 
     #[test]
+    fn version_four_selects_the_free_time_sleep_form() {
+        let p = lofi_new_versioned(8000.0, 0, 5, Mood::Sleep as u32, 4);
+        let engine = unsafe { &(*p).engine };
+        assert_eq!(engine.replay_version(), ReplayVersion::V4);
+        assert_eq!(engine.status().arrangement, "swells");
+        assert_eq!(engine.status().bpm, 0.0);
+        unsafe { lofi_free(p) };
+    }
+
+    #[test]
     fn commands_arrive_and_show_in_the_status() {
         let p = lofi_new(8000.0, 0, 5, 0);
         let w = Command::SetTexture(Texture::Rain, Some(0.5)).encode();

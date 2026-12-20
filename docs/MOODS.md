@@ -139,6 +139,10 @@ captures](WORK-HOLDOUT4.md#long-work-form).
 
 ## Sleep's own music (PLAN2 C5)
 
+The [version-4 Sleep audition](SLEEP4.md#opt-in-playback) plays
+sixteen minutes of overlapping pad swells in free time. It keeps a
+common-tone drone and gradually darkens and spaces out the entrances.
+
 Sleep is not a slow beat track. The hook, counter-melody, comping and bass line give way to loops of unequal length, after Eno's *Music for Airports* (`MoodParams::loops`, from the loops stream; `Engine::roll_loops`).
 
 - **Loop voices:** five to seven, each a phrase of one to four notes, two to six beats long and one to three beats apart. The notes come from one set per track: the key's pentatonic or its ninth chord, major or minor with the progression's scale, between C4 and A5 (lower notes would widen the plate's tail below 250 Hz).

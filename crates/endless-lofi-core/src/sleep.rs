@@ -9,7 +9,7 @@ pub const WIND_DOWN_S: (f32, f32) = (4.0 * 60.0, 14.0 * 60.0);
 const MAX_PERIOD_EXTENSION_S: f32 = 18.0;
 pub const EXIT_S: f32 = 30.0;
 
-pub fn period_extension(at: u32) -> u32 {
+fn period_extension(at: u32) -> u32 {
     let (begin, end) = WIND_DOWN_S;
     let progress = smooth((at as f32 - begin) / (end - begin));
     (MAX_PERIOD_EXTENSION_S * progress).round() as u32
@@ -22,6 +22,13 @@ pub struct Layer {
     pub pitches: [f32; 2],
     pub gain: f32,
     pub pan: f32,
+}
+
+impl Layer {
+    /// Time to the next swell, in seconds.
+    pub fn period_at(self, at: u32, moving: bool) -> u32 {
+        self.period_s + if moving { period_extension(at) } else { 0 }
+    }
 }
 
 pub const LAYERS: [Layer; 3] = [
@@ -73,3 +80,8 @@ impl SleepScore {
         Self { layers, transpose }
     }
 }
+
+mod render;
+#[cfg(feature = "listening")]
+pub use render::SleepRenderer;
+pub(crate) use render::SleepTrack;

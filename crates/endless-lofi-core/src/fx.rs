@@ -1475,6 +1475,11 @@ impl Line {
         }
     }
 
+    fn clear(&mut self) {
+        self.buf.fill(0.0);
+        self.w = 0;
+    }
+
     fn push(&mut self, x: f32) {
         self.buf[self.w] = flush(x);
         self.w = wrap_index(self.w + 1, self.buf.len());
@@ -1631,6 +1636,27 @@ impl Plate {
             rt60: 0.0,
             loop_s: (672.0 + 4453.0 + 1800.0 + 3720.0) * t / sr,
         }
+    }
+
+    /// Clear a previous track's tail using the already allocated delays.
+    pub(crate) fn clear(&mut self) {
+        self.pre.clear();
+        for delay in self.d1.iter_mut().chain(&mut self.d2) {
+            delay.clear();
+        }
+        for diffuser in self
+            .input
+            .iter_mut()
+            .chain(&mut self.mod_ap)
+            .chain(&mut self.ap2)
+        {
+            diffuser.line.clear();
+        }
+        self.send_hp.z = [0.0; 2];
+        self.send_lp.z = [0.0; 2];
+        self.lp = [0.0; 2];
+        self.feed = [0.0; 2];
+        self.phase = 0.0;
     }
 
     /// Set the decay time (RT60, s): each half of the tank applies `decay`
