@@ -129,4 +129,4 @@ The shared UI in `crates/endless-lofi-ui` draws the room, train, rooftop, beach 
 
 In Auto, Work opens the room, Focus the train, Energize the rooftop, Relax the beach and Sleep the campsite. The graphical player requests the existing cricket ambience for the campsite. Choosing a scene overrides Auto across mood changes until the listener selects Auto again or restarts the player.
 
-Espresso weather follows the scene, mood, track seed and arrangement. Some room and train tracks get a shower outside the window during a breakdown or outro. The sky starts dry and clears as the arrangement fills out again. The rain slider controls the audio bed independently.
+Espresso weather follows the scene, mood and track seed. The rain in the window follows the rain texture you hear: the slider's level, or the station's automatic one when the slider is on Auto. Clouds, wind, the lamp and the critters follow the rain.
