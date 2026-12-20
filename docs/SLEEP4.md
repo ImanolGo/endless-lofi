@@ -35,9 +35,10 @@ cargo xtask sleep-study $root/study
 ```
 
 The command writes three stereo WAVs and `study.json`. The quiet
-matched packet is `listening/plan4/c3/study/review.md`. The current
-Sleep control is the seed-1 render used in [#188](https://github.com/ImanolGo/endless-lofi/pull/188),
-which matched the previous release byte for byte.
+matched packet is `listening/plan4/c3/study/review.md`. Its stock
+reference uses the seed-1 Sleep render after the rain and vinyl
+updates. The study also reproduced its original mixes from before
+those updates byte for byte.
 
 All three studies measured −20 LUFS with true peaks at −9.1 dBTP or
 quieter. In the 32–136 s body, the warm pad reduced the spread between
@@ -54,9 +55,58 @@ the late window. The rising note around 95–98 s still drew attention.
 It heard all four short pairs in 24 kHz mono. Full-envelope repetition,
 stereo and sustained fatigue remain open.
 
+The owner selected the warm pad and gradual darkening for the next
+study.
+
+## Sixteen-minute form
+
+The longer audition keeps the overlapping 37-, 53- and 71-second
+swells. The seed transposes the pitch set and staggers the non-drone
+entrances. Low notes continue to overlap as the upper color changes.
+From minute 4 to minute 14, the cutoff eases from 1.7 kHz to 600 Hz and
+the gap between entrances gradually grows by up to 18 seconds. Each
+note keeps its 18-second overlap with the next. The ending fades over
+30 seconds. The steady control keeps the initial filter and entrance
+rates, with the same starting score, texture and ending.
+
+The score lives in the core's listening feature. The short study, long
+wind-down and steady control reproduced their original exports after
+the move. The player still uses the stock Sleep generator.
+
+```fish
+set root /mnt/data/scratch/endless-lofi/plan4-c3/form
+mkdir -p $root
+cargo xtask sleep-form 2093803890 $root/sleep-2093803890
+cargo xtask sleep-form 2093803890 $root/steady-2093803890 --steady
+```
+
+The command records the actual entrance times in `form.json`. The two
+changes in the wind-down can shift the notes heard in time-aligned late
+excerpts. For whether the longer evolution suits Sleep, listen to the
+complete form at a quiet level. The local index is
+`listening/plan4/c3/long-form/review.md`.
+
+All ten holdout renders ran for sixteen minutes at −20 LUFS and
+peaked at or below −8.7 dBTP. Each had 29 entrances in the first
+eight minutes and 23 or 24 in the second. Between 45 and 925 s,
+the 5th-to-95th percentile spread of the 250 ms levels was 2.6–3.1 dB.
+The largest rise between adjacent windows was 3.35 dB, at 10:40.5
+on seed 3768914301. The local packet includes that passage to check
+whether it draws attention at a comfortable listening level.
+
+GPT-6.3 Astra (high reasoning) passed the form for owner audition
+after a blind review of four 14-second pairs in 24 kHz mono. It tied
+the 6:02 pair and the identical control, and preferred the wind-down
+at 13:06 and 13:44, where the steady version's brighter inner voice
+drew more attention. It also heard the opening, an overlap, the
+ending and the largest measured rise as continuous. The review
+covered audio revision `015697c` over `97b09ed` before the rebase.
+The owner chose to keep the sixteen-minute wind-down as the reference
+for an opt-in playback candidate.
+
 ## Frozen seeds
 
-Save these ten seed IDs for the later long-form comparison:
+The long-form comparison uses these ten seeds:
 2093803890, 2079782702, 3317977503, 1700668006, 2293945937, 324924358,
 349834736, 1492877803, 3768914301 and 2591934186. The study is a fixed
 rerecording of a written score. No holdout seed was used to choose it.
