@@ -221,7 +221,7 @@ fn inputs(mood: Mood, hour: f32) -> Inputs {
         place: Place::Bedroom,
         hour: Some(hour),
         moon: 4,
-        quiet_section: false,
+        rain: 0.0,
         rms: 0.08,
         bpm: 80.0,
         music: true,
@@ -450,40 +450,20 @@ fn the_meter_stays_inside_its_glass() {
 }
 
 #[test]
-fn automatic_showers_depend_on_place_and_arrangement() {
+fn the_window_shows_the_rain_that_plays() {
     let o = Overrides::default();
     let mut i = inputs(Mood::Focus, 21.0);
-    i.place = Place::Train;
-    i.quiet_section = true;
-    i.track_elapsed = 80.0;
     let rain = |i: &Inputs| auto::settled(i, &o).k(Knob::Rain);
-    let tracks: Vec<_> = (1..=64)
-        .filter(|&track| rain(&Inputs { track, ..i }) > 0.0)
-        .collect();
-    assert!(!tracks.is_empty() && tracks.len() < 64);
-    i.track = tracks[0];
-    assert_eq!(
-        rain(&Inputs {
-            quiet_section: false,
-            ..i
-        }),
-        0.0
-    );
-    assert_eq!(
-        rain(&Inputs {
-            track_elapsed: 0.0,
-            ..i
-        }),
-        0.0
-    );
-    assert_eq!(
-        rain(&Inputs {
-            mood: Mood::Energize,
-            ..i
-        }),
-        0.0
-    );
-    for place in [Place::Beach, Place::Forest, Place::Rooftop] {
-        assert_eq!(rain(&Inputs { place, ..i }), 0.0);
+    assert_eq!(rain(&i), 0.0);
+    for place in [Place::Bedroom, Place::Train, Place::Beach, Place::Forest] {
+        i.place = place;
+        i.rain = 0.6;
+        assert_eq!(rain(&i), 0.6, "{place:?}");
+        i.rain = 1.1;
+        assert_eq!(rain(&i), 1.0, "{place:?}");
     }
+    // A debug pin still wins over the sound.
+    let mut pinned = Overrides::default();
+    pinned.knobs[Knob::Rain as usize] = Some(0.2);
+    assert_eq!(auto::settled(&i, &pinned).k(Knob::Rain), 0.2);
 }

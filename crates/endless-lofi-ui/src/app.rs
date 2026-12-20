@@ -659,6 +659,7 @@ pub fn App(host: HostRef) -> Element {
                         moving: is_playing,
                         bpm,
                         rms,
+                        rain,
                         section,
                         track: track_no,
                         track_elapsed,

@@ -1,4 +1,4 @@
-//! What drives a scene: the mood, the track, the clock, the arrangement and
+//! What drives a scene: the mood, the track, the clock, the rain texture and
 //! the music's level, turned into `Params`. Each knob heads for a target
 //! and eases there, so the lamp warms up at dusk and the plant lifts
 //! slowly in the morning. A debug panel can pin any knob, the view or the
@@ -19,8 +19,9 @@ pub struct Inputs {
     /// Local time in hours, if the platform has a clock.
     pub hour: Option<f32>,
     pub moon: u8,
-    /// Whether the arrangement is in a breakdown or outro.
-    pub quiet_section: bool,
+    /// The rain the listener hears, 0..1: their slider's level, else the
+    /// station's automatic one. The window shows the same rain.
+    pub rain: f32,
     /// The output's RMS (about 0.03 to 0.12 while music plays).
     pub rms: f32,
     pub bpm: f32,
@@ -112,7 +113,7 @@ pub fn settled(i: &Inputs, o: &Overrides) -> Params {
     // Each track its own weather, around the mood's.
     let tr = |k: i32| hash(&[s, i.track as i32, k]) - 0.5;
     let (clouds0, wind0, fog0, critters0) = mood_weather(i.mood);
-    let rain = o.knobs[Knob::Rain as usize].unwrap_or_else(|| shower(i, s));
+    let rain = o.knobs[Knob::Rain as usize].unwrap_or(clamp01(i.rain));
     let clouds = clamp01(clouds0 + tr(1) * 0.3 + rain * 0.6);
     let wind = clamp01(wind0 + tr(2) * 0.3 + rain * 0.3);
     let fog = clamp01(fog0 * (0.5 + 0.5 * sun.night) * (1.0 + tr(3) * 1.4));
@@ -185,21 +186,4 @@ fn mood_weather(m: Mood) -> (f32, f32, f32, f32) {
         Mood::Relax => (0.3, 0.35, 0.2, 0.6),
         Mood::Sleep => (0.15, 0.15, 0.5, 0.45),
     }
-}
-
-/// Some tracks get a passing shower during a sparse part of the arrangement.
-/// Leave a dry opening and let the rain ease away when the music fills out.
-fn shower(i: &Inputs, seed: i32) -> f32 {
-    let chance = match (i.place, i.mood) {
-        (Place::Bedroom | Place::Train, Mood::Focus) => 0.45,
-        (Place::Bedroom | Place::Train, Mood::Work | Mood::Relax) => 0.28,
-        (Place::Bedroom | Place::Train, Mood::Sleep) => 0.18,
-        _ => return 0.0,
-    };
-    let track = seed32(i.track);
-    if !i.quiet_section || hash(&[seed, track, 112]) >= chance {
-        return 0.0;
-    }
-    let strength = 0.22 + 0.23 * hash(&[seed, track, 113]);
-    strength * smooth(20.0, 35.0, i.track_elapsed)
 }
