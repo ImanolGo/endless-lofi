@@ -97,8 +97,8 @@ at 13:06 and 13:44, where the steady version's brighter inner voice
 drew more attention. It also heard the opening, an overlap, the
 ending and the largest measured rise as continuous. The review
 covered audio revision `015697c` over `97b09ed` before the rebase.
-The owner's full stereo listen will decide whether the evolution
-holds up over sixteen minutes.
+The owner chose to keep the sixteen-minute wind-down as the reference
+for an opt-in playback candidate.
 
 ## Frozen seeds
 

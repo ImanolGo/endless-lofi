@@ -1,5 +1,15 @@
 # Round 4 log
 
+## 20 December 2026 — C3 Sleep wind-down
+
+The owner approved the warm pad and gradual darkening from the
+[short study](https://github.com/ImanolGo/endless-lofi/pull/190) and
+chose to keep the [sixteen-minute form](SLEEP4.md#sixteen-minute-form).
+GPT-6.3 Astra preferred the wind-down in both late comparisons and
+heard a smooth ending and no abrupt attack at the largest measured
+rise. Its review used short mono excerpts. The next step is an
+opt-in playback candidate.
+
 ## 20 December 2026 — C2 Focus opt-in playback
 
 The owner approved [#188](https://github.com/ImanolGo/endless-lofi/pull/188),

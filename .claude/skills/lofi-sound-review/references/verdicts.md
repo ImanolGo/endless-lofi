@@ -12,6 +12,8 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Decisions
 
+- **2026-12-20, PLAN4 C3 long form:** the owner chose to keep the sixteen-minute Sleep wind-down. Use it as the reference for an opt-in playback candidate.
+
 - **2026-12-20, #190 (PLAN4 C3):** the owner chose the warm pad and gradual darkening for the long-form Sleep audition.
 
 - **2026-12-19, #186 (PLAN4 C2):** the owner found the six-span Focus form had enough gradual changes. Use this score as the reference for an engine playback candidate.

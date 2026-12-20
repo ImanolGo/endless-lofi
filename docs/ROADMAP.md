@@ -36,7 +36,8 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 - [ ] C3 — beatless Sleep and gradual wind-down (F2)
   - [x] Prepare the [beatless pad and wind-down audition](SLEEP4.md) and freeze ten holdout seeds.
   - [x] Carry the approved warm pad and gradual darkening into the long form.
-  - [ ] Audition the [sixteen-minute Sleep form](SLEEP4.md#sixteen-minute-form).
+  - [x] Audition and approve the [sixteen-minute Sleep form](SLEEP4.md#sixteen-minute-form).
+  - [ ] Build and audition opt-in playback with seed replay compatibility.
 - [ ] C4 — Balearic Relax
 - [ ] C5 — modal Energize and controlled microtonal comparison
 - [ ] Compare three arrangements per station in blind pairs and measure perceived variety. Trial a new oscillator only against an identified gap.
