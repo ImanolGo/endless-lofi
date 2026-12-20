@@ -4,6 +4,7 @@ use crate::work_rhythm::RATE;
 use crate::work_score::write_matched_at;
 use endless_lofi_core::fx::{MovingLowpass, Plate};
 use endless_lofi_core::rng::Rng;
+use endless_lofi_core::sleep::{smooth, Layer, CUTOFF_HZ, LAYERS, OVERLAP_S};
 use endless_lofi_core::synth::{Bus, Inst, Kind, Voice};
 use endless_lofi_core::theory::midi_to_hz;
 use serde_json::json;
@@ -14,47 +15,7 @@ pub mod form;
 
 const SR: f32 = RATE as f32;
 const SECONDS: u32 = 152;
-const OVERLAP_S: f32 = 18.0;
 const WIND_DOWN_S: (f32, f32) = (32.0, 128.0);
-const CUTOFF_HZ: (f32, f32) = (1700.0, 600.0);
-
-#[derive(Clone, Copy)]
-struct Layer {
-    period_s: u32,
-    start_s: u32,
-    pitches: [f32; 2],
-    gain: f32,
-    pan: f32,
-}
-
-const LAYERS: [Layer; 3] = [
-    Layer {
-        period_s: 37,
-        start_s: 0,
-        pitches: [50.0; 2],
-        gain: 0.19,
-        pan: -0.10,
-    },
-    Layer {
-        period_s: 53,
-        start_s: 5,
-        pitches: [57.0; 2],
-        gain: 0.16,
-        pan: 0.14,
-    },
-    Layer {
-        period_s: 71,
-        start_s: 13,
-        pitches: [64.0, 60.0],
-        gain: 0.095,
-        pan: 0.21,
-    },
-];
-
-fn smooth(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
-}
 
 fn play_layer(
     output: &mut [[f32; 2]],
