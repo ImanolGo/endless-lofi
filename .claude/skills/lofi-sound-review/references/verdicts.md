@@ -12,6 +12,8 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Decisions
 
+- **PLAN4 C3, #196.** The owner gave the go-ahead to merge the sixteen-minute Sleep playback as an opt-in.
+
 - **2026-12-20, PLAN4 C3 long form:** the owner chose to keep the sixteen-minute Sleep wind-down. Use it as the reference for an opt-in playback candidate.
 
 - **2026-12-20, #190 (PLAN4 C3):** the owner chose the warm pad and gradual darkening for the long-form Sleep audition.

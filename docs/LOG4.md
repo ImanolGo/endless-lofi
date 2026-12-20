@@ -1,5 +1,9 @@
 # Round 4 log
 
+## C3 Sleep playback approval
+
+The owner gave the go-ahead for version-4 Sleep playback. [PR #196](https://github.com/ImanolGo/endless-lofi/pull/196) merged as `0a24bfd`. Astra passed the final audition and heard smooth joins and skips. The short excerpts left stereo presentation and sustained fatigue for longer listening. C4 Relax follows.
+
 ## 20 December 2026 — C3 Sleep wind-down
 
 The owner approved the warm pad and gradual darkening from the

@@ -33,12 +33,12 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [x] Move the approved score into the core and verify the audition renders.
   - [x] Merge the approved [opt-in Focus playback](FOCUS4.md#playback-candidate) with seed replay compatibility.
   - [ ] Decide whether to make the new form the default after the listening work in D.
-- [ ] C3 — beatless Sleep and gradual wind-down (F2)
+- [x] C3 — beatless Sleep and gradual wind-down (F2)
   - [x] Prepare the [beatless pad and wind-down audition](SLEEP4.md) and freeze ten holdout seeds.
   - [x] Carry the approved warm pad and gradual darkening into the long form.
   - [x] Audition and approve the [sixteen-minute Sleep form](SLEEP4.md#sixteen-minute-form).
   - [x] Build the [version-4 Sleep playback candidate](SLEEP4.md#opt-in-playback) with seed replay compatibility.
-  - [ ] Approve the candidate after listening to complete tracks, joins and skips.
+  - [x] Approve and merge opt-in playback in #196.
 - [ ] C4 — Balearic Relax
 - [ ] C5 — modal Energize and controlled microtonal comparison
 - [ ] Compare three arrangements per station in blind pairs and measure perceived variety. Trial a new oscillator only against an identified gap.
