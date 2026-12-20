@@ -88,10 +88,9 @@ fn frame_at(seconds: u32, sr: f32) -> u64 {
     (f64::from(seconds) * f64::from(sr)).round() as u64
 }
 
-/// Plays one sixteen-minute score, with at most two voices per layer.
-pub struct SleepRenderer {
+/// The live voices and filter for one score, without owning the plate.
+struct SleepTrack {
     layers: [LayerPlayer; 3],
-    plate: Plate,
     filter: MovingLowpass,
     sr: f32,
     moving: bool,
@@ -99,18 +98,15 @@ pub struct SleepRenderer {
     frames: u64,
 }
 
-impl SleepRenderer {
-    pub fn new(sr: f32, seed: u64, score: &SleepScore, moving: bool) -> Self {
+impl SleepTrack {
+    fn new(sr: f32, seed: u64, score: &SleepScore, moving: bool) -> Self {
         let [first, second, third] = score.layers;
-        let mut plate = Plate::new(sr);
-        plate.set_decay(4.5);
         Self {
             layers: [
                 LayerPlayer::new(first, Inst::JunoPad, seed ^ 72),
                 LayerPlayer::new(second, Inst::JunoPad, seed ^ 87),
                 LayerPlayer::new(third, Inst::WarmPad, seed ^ 98),
             ],
-            plate,
             filter: MovingLowpass::new(sr, CUTOFF_HZ.0),
             sr,
             moving,
@@ -118,12 +114,8 @@ impl SleepRenderer {
             frames: frame_at(DURATION_S, sr),
         }
     }
-}
 
-impl Iterator for SleepRenderer {
-    type Item = [f32; 2];
-
-    fn next(&mut self) -> Option<Self::Item> {
+    fn render(&mut self, plate: &mut Plate) -> Option<[f32; 2]> {
         if self.position >= self.frames {
             return None;
         }
@@ -137,7 +129,7 @@ impl Iterator for SleepRenderer {
         let mut upper = [0.0; 2];
         third.mix(frame, sr, self.moving, &mut upper);
         let dry = [bed[0] + upper[0], bed[1] + upper[1]];
-        let wet = self.plate.process(dry);
+        let wet = plate.process(dry);
         if self.moving && frame % 256 == 0 {
             let (start, end) = WIND_DOWN_S;
             let fraction = smooth((t - start) / (end - start));
@@ -151,9 +143,34 @@ impl Iterator for SleepRenderer {
         self.position += 1;
         Some(sample.map(|x| x * fade))
     }
+}
+
+/// Renders one sixteen-minute score using a dedicated plate.
+pub struct SleepRenderer {
+    track: SleepTrack,
+    plate: Plate,
+}
+
+impl SleepRenderer {
+    pub fn new(sr: f32, seed: u64, score: &SleepScore, moving: bool) -> Self {
+        let mut plate = Plate::new(sr);
+        plate.set_decay(4.5);
+        Self {
+            track: SleepTrack::new(sr, seed, score, moving),
+            plate,
+        }
+    }
+}
+
+impl Iterator for SleepRenderer {
+    type Item = [f32; 2];
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.track.render(&mut self.plate)
+    }
 
     fn size_hint(&self) -> (usize, Option<usize>) {
-        let frames = (self.frames - self.position) as usize;
+        let frames = (self.track.frames - self.track.position) as usize;
         (frames, Some(frames))
     }
 }
