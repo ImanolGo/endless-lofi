@@ -151,6 +151,28 @@ const L: u8 = Layers::LEAD;
 const C: u8 = Layers::COUNTER;
 
 impl Song {
+    /// The six Focus spans share the loop, with a fade during the last span.
+    pub(crate) fn focus() -> Self {
+        let mut song = Self::empty();
+        song.len = crate::focus::SPANS;
+        song.bars = crate::focus::BARS as u32;
+        for (i, section) in song.sections[..song.len].iter_mut().enumerate() {
+            *section = Section {
+                part: if i == crate::focus::SPANS - 1 {
+                    Part::Outro
+                } else {
+                    Part::Groove
+                },
+                start: (i * crate::focus::SPAN_BARS) as u32,
+                bars: crate::focus::SPAN_BARS as u32,
+                layers: Layers(K | BS | DR | P),
+                hook_octave: false,
+                device: Device::None,
+            };
+        }
+        song
+    }
+
     /// Add space before the existing outro in the longer Work form.
     /// Every added section contains whole passes of the existing harmony.
     pub(crate) fn add_work_reprise(&mut self, target: u32, loop_bars: u32) {

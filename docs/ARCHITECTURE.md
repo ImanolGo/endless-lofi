@@ -104,6 +104,11 @@ Version 2 adds the Work reprise before the outro and is used for new
 seeds. The two versions use the same arrangement rules in the other
 stations.
 
+An explicit version-3 link opts into the Focus playback candidate.
+Version 3 keeps the version-2 Work arrangement and leaves the other
+three stations on their existing forms. New sessions still start in
+version 2.
+
 ## Real-time rules
 
 - `Engine::render` must never allocate, lock, block or do I/O.

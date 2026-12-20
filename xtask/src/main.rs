@@ -18,8 +18,8 @@
 //! - `cargo xtask web [out]`: build the web app into `out` (target/site);
 //!   `cargo xtask web serve [port]` builds it and serves it on localhost.
 
-use endless_lofi_core::Mood;
-use xtask::audit::{audit, checks, Audit};
+use endless_lofi_core::{Mood, ReplayVersion};
+use xtask::audit::{audit_versioned, checks, Audit};
 use xtask::{measure, target, CEILING_DBTP, TOLERANCE_LU};
 
 /// Counts each thread's heap, for the soak's memory check.
@@ -27,7 +27,7 @@ use xtask::{measure, target, CEILING_DBTP, TOLERANCE_LU};
 static ALLOC: xtask::soak::Counting = xtask::soak::Counting;
 
 const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
-       cargo xtask audit    [seconds = 600] [seed = 1]
+       cargo xtask audit    [seconds = 600] [seed = 1] [replay-version]
        cargo xtask loopcost [seconds = 600] [seeds = 4] [variation ...]
        cargo xtask bench    [seconds = 60] [seeds = 5] [--check]
        cargo xtask variety  [minutes = 90] [seed = 1]
@@ -58,7 +58,18 @@ fn main() {
     let seed = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(1);
     match args.first().map(String::as_str) {
         Some("loudness") => loudness(seconds, seed),
-        Some("audit") => audit_all(seconds, seed),
+        Some("audit") => {
+            let version = args.get(3).map_or(ReplayVersion::CURRENT, |raw| {
+                raw.parse()
+                    .ok()
+                    .and_then(ReplayVersion::from_number)
+                    .unwrap_or_else(|| {
+                        eprintln!("unknown replay version {raw}");
+                        std::process::exit(1);
+                    })
+            });
+            audit_all(seconds, seed, version);
+        }
         Some("loopcost") => loopcost(
             seconds,
             args.get(2).and_then(|s| s.parse().ok()).unwrap_or(4),
@@ -585,15 +596,20 @@ fn bench(seconds: f64, seeds: u64, check: bool) {
 }
 
 /// Measure every mood in parallel and print one row each.
-fn audit_all(seconds: f32, seed: u64) {
+fn audit_all(seconds: f32, seed: u64, version: ReplayVersion) {
     let results: Vec<(Mood, Audit)> = std::thread::scope(|s| {
         let handles: Vec<_> = Mood::ALL
             .iter()
-            .map(|&mood| s.spawn(move || (mood, audit(mood, seed, seconds, 44_100))))
+            .map(|&mood| {
+                s.spawn(move || (mood, audit_versioned(mood, seed, seconds, 44_100, version)))
+            })
             .collect();
         handles.into_iter().map(|h| h.join().unwrap()).collect()
     });
-    println!("{seconds} s per mood, seed {seed}, 44.1 kHz. Columns as in docs/RESEARCH.md.");
+    println!(
+        "{seconds} s per mood, seed {seed}, replay version {}, 44.1 kHz. Columns as in docs/RESEARCH.md.",
+        version as u32
+    );
     println!(
         "mood        LUFS  dBTP  drums/music  crest  env p95/p50  level std  side/mid<200  roll-off 99%  centroid  loop corr"
     );

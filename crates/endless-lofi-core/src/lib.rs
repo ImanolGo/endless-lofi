@@ -18,7 +18,6 @@ pub mod control;
 pub mod drums;
 pub mod engine;
 pub mod fft;
-#[cfg(feature = "listening")]
 pub mod focus;
 pub mod fx;
 pub mod groove;

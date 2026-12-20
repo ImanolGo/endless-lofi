@@ -143,6 +143,10 @@ mod tests {
         };
         assert_eq!(latest.fragment(), "#mood=work&seed=2&v=2&track=7");
         assert_eq!(Link::parse(&latest.fragment()), latest);
+        let opt_in = Link::parse("#mood=focus&seed=1704262489&v=3&track=2");
+        assert_eq!(opt_in.version, ReplayVersion::V3);
+        assert_eq!(Link::parse(&opt_in.fragment()), opt_in);
+        assert_eq!(Link::default().version, ReplayVersion::V2);
         assert_eq!(
             Link::parse("#mood=work&seed=2&v=999").version,
             ReplayVersion::V1

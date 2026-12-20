@@ -77,7 +77,23 @@ pub const OCTAVES: [f64; 10] = [
 
 /// Render `seconds` of `mood` from `seed` at `sr` and measure it.
 pub fn audit(mood: Mood, seed: u64, seconds: f32, sr: u32) -> Audit {
-    let mut engine = crate::engine(sr as f32, seed, mood);
+    audit_versioned(
+        mood,
+        seed,
+        seconds,
+        sr,
+        endless_lofi_core::ReplayVersion::CURRENT,
+    )
+}
+
+pub fn audit_versioned(
+    mood: Mood,
+    seed: u64,
+    seconds: f32,
+    sr: u32,
+    version: endless_lofi_core::ReplayVersion,
+) -> Audit {
+    let mut engine = crate::engine_versioned(sr as f32, seed, mood, version);
     let mut meter = EbuR128::new(2, sr, Mode::I | Mode::TRUE_PEAK).expect("ebur128 meter");
     let frames = (seconds * sr as f32) as usize;
     // Rendered a pump hop at a time, so the beat clock can be read after

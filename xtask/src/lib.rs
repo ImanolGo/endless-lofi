@@ -23,7 +23,7 @@ pub mod work_rhythm;
 pub mod work_score;
 
 use ebur128::{EbuR128, Mode};
-use endless_lofi_core::{Engine, Mood};
+use endless_lofi_core::{Engine, Mood, ReplayVersion};
 
 /// Loudness targets for background listening (docs/SOUND.md).
 pub const TARGET_LUFS: f64 = -16.0;
@@ -53,7 +53,11 @@ pub struct Loudness {
 /// An engine as the app runs it: with the embedded drum kits and
 /// instruments loaded.
 pub fn engine(sr: f32, seed: u64, mood: Mood) -> Engine {
-    let mut e = Engine::new(sr, seed, mood);
+    engine_versioned(sr, seed, mood, ReplayVersion::CURRENT)
+}
+
+pub fn engine_versioned(sr: f32, seed: u64, mood: Mood, version: ReplayVersion) -> Engine {
+    let mut e = Engine::new_versioned(sr, seed, mood, version);
     e.load_samples(endless_lofi_assets::bank());
     e
 }

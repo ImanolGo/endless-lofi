@@ -131,3 +131,26 @@ and tapes keep their arrangement. New Work seeds still need the
 version-2 Work form when the new replay version becomes current.
 Compare the engine render with both the approved form and the stock
 Focus station before selecting a default.
+
+## Playback candidate
+
+Replay version 3 selects the six-span plan in the regular Focus player.
+The conductor schedules the short offbeat ladder bass, Wurli stabs,
+Juno pad and quiet four-on-the-floor kit at the device rate. The
+study's light plate and eight-bar fade carry forward with the player's
+limiter, transport and manual ambience. A one-bar entrance fade softens
+the return of the kick between tracks. The candidate uses the
+synthesized voices, so instrument downloads leave its mix stable.
+
+An explicit Focus link such as
+`#mood=focus&seed=1704262489&v=3` selects the candidate on a player built
+from this branch. Existing links and tapes keep their arrangements.
+Version 3 also carries forward the Work reprise from version 2. Version
+2 remains the default while the playback candidate is in audition.
+
+```fish
+set root /mnt/data/scratch/endless-lofi/plan4-c2/runtime
+mkdir -p $root
+env ENDLESS_LOFI_REPLAY_VERSION=3 cargo run --release --example render_wav -- focus 440 $root/focus-1704262489.wav 1704262489
+cargo xtask audit 600 1 3
+```
