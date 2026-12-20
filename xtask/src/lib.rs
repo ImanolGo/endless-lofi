@@ -86,3 +86,5 @@ pub fn measure(mood: Mood, seed: u64, seconds: f32, sr: u32) -> Loudness {
         true_peak: 20.0 * peak.max(1e-9).log10(),
     }
 }
+
+pub mod relax_study;

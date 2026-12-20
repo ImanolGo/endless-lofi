@@ -35,6 +35,7 @@ const USAGE: &str = "usage: cargo xtask loudness [seconds = 600] [seed = 1]
        cargo xtask pitch-bench OUT [options]
        cargo xtask score-join OUT
        cargo xtask focus-study OUT
+       cargo xtask relax-study SEED OUT
        cargo xtask focus-form SEED OUT [--steady]
        cargo xtask sleep-study OUT
        cargo xtask sleep-form SEED OUT [--steady]
@@ -117,6 +118,12 @@ fn main() {
         }
         Some("focus-study") => {
             if let Err(e) = xtask::focus_study::run(&args[1..]) {
+                eprintln!("{e}");
+                std::process::exit(1);
+            }
+        }
+        Some("relax-study") => {
+            if let Err(e) = xtask::relax_study::run(&args[1..]) {
                 eprintln!("{e}");
                 std::process::exit(1);
             }
