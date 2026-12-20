@@ -121,7 +121,8 @@ version 2.
 
 The Sleep schedule runs in seconds on the engine's sample clock. The
 warm upper layer and the two low swells share a plate, then pass
-through the wind-down filter and the player's limiter. A fixed gain
+through the wind-down filter. The player narrows the stereo side below
+235 Hz before the limiter so the two low swells stay centred. A fixed gain
 matches the median of the ten offline renders. Manual textures remain
 available. The form completes its thirty-second fade before the next
 common tone swells in. Skip and mood changes use the player's shorter

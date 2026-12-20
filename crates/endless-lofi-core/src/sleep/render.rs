@@ -1,7 +1,7 @@
 //! Framewise renderer for the beatless score.
 
 use super::{smooth, Layer, SleepScore, CUTOFF_HZ, DURATION_S, EXIT_S, OVERLAP_S, WIND_DOWN_S};
-use crate::fx::{MovingLowpass, Plate};
+use crate::fx::{Biquad, MovingLowpass, Plate};
 use crate::rng::Rng;
 use crate::synth::{Bus, Inst, Kind, Voice};
 use crate::theory::midi_to_hz;
@@ -105,6 +105,7 @@ fn frame_at(seconds: u32, sr: f32) -> u64 {
 pub(crate) struct SleepTrack {
     layers: [LayerPlayer; 3],
     filter: MovingLowpass,
+    side_hp: [Biquad; 2],
     sr: f32,
     moving: bool,
     frames: u64,
@@ -120,6 +121,9 @@ impl SleepTrack {
                 LayerPlayer::new(third, Inst::WarmPad, seed ^ 98, sr),
             ],
             filter: MovingLowpass::new(sr, CUTOFF_HZ.0),
+            // Two stages keep the overlapping low pads centred while
+            // leaving the upper pad and plate spread across the image.
+            side_hp: [Biquad::highpass(sr, 235.0, 0.707); 2],
             sr,
             moving,
             frames: frame_at(DURATION_S, sr),
@@ -135,6 +139,13 @@ impl SleepTrack {
 
     pub(crate) fn frames(&self) -> u64 {
         self.frames
+    }
+
+    pub(crate) fn narrow_bass(&mut self, [l, r]: [f32; 2]) -> [f32; 2] {
+        let mid = 0.5 * (l + r);
+        let side = self.side_hp[0].process(0.5 * (l - r));
+        let side = self.side_hp[1].process(side);
+        [mid + side, mid - side]
     }
 
     pub(crate) fn render(&mut self, frame: u64, plate: &mut Plate) -> [f32; 2] {

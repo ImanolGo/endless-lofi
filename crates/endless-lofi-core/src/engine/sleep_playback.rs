@@ -41,6 +41,7 @@ impl Engine {
             return ([0.0; 2], Stems::SILENT);
         };
         let music = track.render(self.track_frames, &mut self.reverb);
+        let music = track.narrow_bass(music);
         let bed = self.ambience.process(self.sr).map(|x| x * 0.35);
         #[cfg(feature = "listening")]
         let bed = if self.mute_listening_bed {
