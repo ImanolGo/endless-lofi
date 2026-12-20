@@ -32,3 +32,11 @@ cargo xtask relax-study 17 listening/plan4/c4/form-17 --long
 
 Check whether the reply stays audible at low volume and whether the
 phrase spacing holds up across a complete stereo listen.
+
+## Playback preparation
+
+The owner selected the 6:24 Wurlitzer arrangement with its quieter
+reply. The shared score defines the chord voicings, bass roots, phrase
+and breaks used by the offline render. The player implementation will
+use that score for an explicit replay version. Check saved tracks and
+the skip and natural boundaries before the playback audition.
