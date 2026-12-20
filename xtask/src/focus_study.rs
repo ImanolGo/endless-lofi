@@ -23,9 +23,9 @@ const SR: f32 = RATE as f32;
 const HELD_GATE: f64 = 0.62;
 
 #[derive(Clone, Copy)]
-struct Pulse {
-    bpm: f64,
-    bars: usize,
+pub(crate) struct Pulse {
+    pub(crate) bpm: f64,
+    pub(crate) bars: usize,
 }
 
 const STUDY: Pulse = Pulse {
@@ -34,7 +34,7 @@ const STUDY: Pulse = Pulse {
 };
 
 impl Pulse {
-    fn frame(self, beat: f64) -> usize {
+    pub(crate) fn frame(self, beat: f64) -> usize {
         (beat * 60.0 / self.bpm * f64::from(RATE)).round() as usize
     }
 
@@ -42,12 +42,18 @@ impl Pulse {
         self.bars * 4
     }
 
-    fn frames(self) -> usize {
+    pub(crate) fn frames(self) -> usize {
         self.frame(self.beats() as f64)
     }
 }
 
-fn add_voice(output: &mut [Stereo], start: usize, mut voice: Voice, gain: f32, pan: f32) {
+pub(crate) fn add_voice(
+    output: &mut [Stereo],
+    start: usize,
+    mut voice: Voice,
+    gain: f32,
+    pan: f32,
+) {
     for [left, right] in &mut output[start..] {
         let x = voice.tick(SR) * gain;
         *left += x * (1.0 - pan);
@@ -58,18 +64,18 @@ fn add_voice(output: &mut [Stereo], start: usize, mut voice: Voice, gain: f32, p
     }
 }
 
-struct Note {
-    instrument: Inst,
-    midi: f32,
-    beat: f64,
-    gate: f64,
-    gain: f32,
-    pan: f32,
-    cutoff: f32,
+pub(crate) struct Note {
+    pub(crate) instrument: Inst,
+    pub(crate) midi: f32,
+    pub(crate) beat: f64,
+    pub(crate) gate: f64,
+    pub(crate) gain: f32,
+    pub(crate) pan: f32,
+    pub(crate) cutoff: f32,
 }
 
 impl Note {
-    fn play(self, output: &mut [Stereo], bus: Bus, seed: u64, pulse: Pulse) {
+    pub(crate) fn play(self, output: &mut [Stereo], bus: Bus, seed: u64, pulse: Pulse) {
         let start = pulse.frame(self.beat);
         let patch = self.instrument.preset();
         let kind = Kind::from_patch(&patch, &mut Rng::new(seed));
