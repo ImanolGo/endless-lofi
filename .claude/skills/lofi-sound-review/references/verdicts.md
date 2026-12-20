@@ -37,6 +37,7 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Listened to and merged
 
+- **2026-12-20, #193:** rain only as a brief shower (Focus 35% of tracks, Sleep 40%; 30–60 s from just before the breakdown, 8 s fades) and all rain 12 dB quieter, near the hiss; none automatic in Work, Energize or Relax → merged. The owner wants rain optional or brief and subtle, like the hiss or crackle: don't bring back whole-track rain or the old level.
 - **2026-12-20, #192:** the vinyl scratches removed. They came round once a rotation (every 1–2 s) and the owner heard them as a constant click in every track; the crackle keeps its random dust and pops → merged. Don't bring back crackle locked to the rotation.
 - **2026-12-20, #188 (PLAN4 C2):** the owner approved the six-span Focus form with its one-bar entrance as opt-in version 3. Version 2 stays the default.
 - **2026-12-19, #182 (PLAN4 C1 fatigue follow-up):** the owner approved listening fatigue for the released Work form and asked to carry on to Focus. The release-wide listening trials remain in D.
