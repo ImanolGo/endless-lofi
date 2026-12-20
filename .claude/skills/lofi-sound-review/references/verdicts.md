@@ -12,6 +12,8 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Decisions
 
+- **2026-12-20, #190 (PLAN4 C3):** the owner chose the warm pad and gradual darkening for the long-form Sleep audition.
+
 - **2026-12-19, #186 (PLAN4 C2):** the owner found the six-span Focus form had enough gradual changes. Use this score as the reference for an engine playback candidate.
 
 - **2026-12-19, #185 (PLAN4 C2):** the owner agreed with the tie on the Focus bass gates and the mixed result on thinning and restoring hats. Carry the shorter gate into the longer audition for its measured kick–bass separation. Keep steady hats for that audition.

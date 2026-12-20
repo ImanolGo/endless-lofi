@@ -54,6 +54,33 @@ the late window. The rising note around 95–98 s still drew attention.
 It heard all four short pairs in 24 kHz mono. Full-envelope repetition,
 stereo and sustained fatigue remain open.
 
+The owner selected the warm pad and gradual darkening for the next
+study.
+
+## Sixteen-minute form
+
+The longer audition keeps the overlapping 37-, 53- and 71-second
+swells. The seed transposes the pitch set and staggers the non-drone
+entrances. Low notes continue to overlap as the upper color changes.
+From minute 4 to minute 14, the cutoff eases from 1.7 kHz to 600 Hz and
+the gap between entrances gradually grows by up to 18 seconds. Each
+note keeps its 18-second overlap with the next. The ending fades over
+30 seconds. The steady control keeps the initial filter and entrance
+rates, with the same starting score, texture and ending.
+
+```fish
+set root /mnt/data/scratch/endless-lofi/plan4-c3/form
+mkdir -p $root
+cargo xtask sleep-form 2093803890 $root/sleep-2093803890
+cargo xtask sleep-form 2093803890 $root/steady-2093803890 --steady
+```
+
+The command records the actual entrance times in `form.json`. The two
+changes in the wind-down can shift the notes heard in time-aligned late
+excerpts. For whether the longer evolution suits Sleep, listen to the
+complete form at a quiet level. The local index is
+`listening/plan4/c3/long-form/review.md`.
+
 ## Frozen seeds
 
 Save these ten seed IDs for the later long-form comparison:
