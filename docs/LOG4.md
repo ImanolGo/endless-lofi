@@ -1,5 +1,21 @@
 # Round 4 log
 
+## 20 December 2026 — C2 Focus opt-in playback
+
+The owner approved [#188](https://github.com/ImanolGo/endless-lofi/pull/188),
+merged as `d3dc607`. Explicit version-3 Focus links play the six-span
+house form. Version 2 stays the default.
+
+GPT-6.3 Astra tied the player with the approved offline score on both
+matched seeds and preferred the new groove to stock Focus on seed 1.
+A fresh review preferred a one-bar entrance fade at both track changes.
+Both reviews used short mono excerpts. The candidate kept safe peaks
+and measured −15.7 LUFS across 600 s on seed 1. It is darker and more
+kick-forward than stock Focus. Four other stations stayed byte-identical.
+Sustained stereo listening and default selection remain open in D.
+
+C3 Sleep is next for development.
+
 ## 19 December 2026 — Work fatigue approval
 
 The owner approved listening fatigue for the released Work form and
