@@ -2019,18 +2019,16 @@ pub struct Vinyl {
     res: [[f32; 2]; 2],
     res_f: f32,
     pub level: f32,
-    /// Three layers (M4): dense dust (tiny clicks that skip the
-    /// resonator), the pops above, and scratches at fixed places on the
-    /// record that come round once a rotation.
+    /// Two layers (M4): dense dust (tiny clicks that skip the resonator)
+    /// and the pops above, both at random. There are no scratches at
+    /// fixed places on the record: one coming round every rotation ticked
+    /// like a clock and was heard as a fault.
     dust: f32,
     pub pops_hz: f32,
-    pub scratches: [Option<f32>; 2],
-    last_rotation: f32,
-    scratch: f32,
     /// A needle drop: a swell of crackle at the start of a track.
     swell: f32,
     /// The coefficients below, from the sample rate.
-    k: Memo<5>,
+    k: Memo<4>,
 }
 
 impl Vinyl {
@@ -2052,9 +2050,6 @@ impl Vinyl {
             level: 0.5,
             dust: 0.0,
             pops_hz: 6.0,
-            scratches: [None; 2],
-            last_rotation: 0.0,
-            scratch: 0.0,
             swell: 0.0,
             k: Memo::new(),
         }
@@ -2068,15 +2063,13 @@ impl Vinyl {
         self.res_f = 0.2;
     }
 
-    /// One sample of crackle; `rotation` is the record's phase (0..1), for
-    /// the scratches.
-    pub fn process(&mut self, sr: f32, rotation: f32) -> [f32; 2] {
-        // Hiss one-pole, swell, scratch, pop and dust decays.
-        let [a_hiss, swell_k, scratch_k, pop_k, dust_k] = self.k.get(sr, |sr| {
+    /// One sample of crackle.
+    pub fn process(&mut self, sr: f32) -> [f32; 2] {
+        // Hiss one-pole, swell, pop and dust decays.
+        let [a_hiss, swell_k, pop_k, dust_k] = self.k.get(sr, |sr| {
             [
                 1.0 - (-TAU * 2500.0 / sr).exp(),
                 (-1.0 / (0.5 * sr)).exp(),
-                (-1.0 / (0.012 * sr)).exp(),
                 (-PI * 2000.0 / sr).exp(),
                 (-PI * 6000.0 / sr).exp(),
             ]
@@ -2095,22 +2088,6 @@ impl Vinyl {
             let hz = self.rng.range(1000.0, 3000.0);
             self.res_f = 2.0 * (PI * hz.min(sr * 0.2) / sr).sin();
         }
-        // Scratches: where the rotation passes one, a short burst.
-        for &p in self.scratches.iter().flatten() {
-            let crossed = if rotation >= self.last_rotation {
-                self.last_rotation < p && p <= rotation
-            } else {
-                self.last_rotation < p || p <= rotation
-            };
-            if crossed {
-                self.scratch = 1.0;
-            }
-        }
-        self.last_rotation = rotation;
-        if self.scratch > 0.01 && self.rng.chance(0.5) {
-            self.pop += self.rng.bipolar() * 0.25 * self.scratch;
-        }
-        self.scratch = flush(self.scratch * scratch_k);
         let pop = self.pop;
         self.pop = flush(self.pop * pop_k);
         // Dust: about 40 tiny clicks a second, straight through.
@@ -2819,12 +2796,10 @@ mod tests {
     fn decays_never_turn_subnormal() {
         let sr = 48_000.0;
         let mut v = Vinyl::new(3);
-        let mut rot = 0.0f32;
         for _ in 0..(sr * 20.0) as usize {
-            rot = (rot + 0.55 / sr).fract();
-            let out = v.process(sr, rot);
+            let out = v.process(sr);
             assert!(out.iter().all(|&x| !subnormal(x)));
-            let states = [v.pop, v.dust, v.scratch, v.swell, v.res[0][0], v.res[0][1]];
+            let states = [v.pop, v.dust, v.swell, v.res[0][0], v.res[0][1]];
             assert!(states.iter().all(|&x| !subnormal(x)), "{states:?}");
         }
         // An impulse, then 60 s of silence through the plate, an FDN, a
@@ -3653,28 +3628,6 @@ mod tests {
             peak = peak.max(t.process(sr, [tone(i), tone(i)])[0].abs());
         }
         assert!(peak > 0.9, "{peak}");
-    }
-
-    /// The scratches come round once a rotation.
-    #[test]
-    fn scratches_return_every_rotation() {
-        let sr = 8_000.0;
-        let mut v = Vinyl::new(3);
-        v.pops_hz = 0.0;
-        v.scratches = [Some(0.25), None];
-        let mut hits = 0;
-        let mut phase = 0.0f32;
-        let mut was = false;
-        for _ in 0..(sr as usize * 4) {
-            phase = (phase + 0.5 / sr).fract();
-            v.process(sr, phase);
-            let now = v.scratch > 0.5;
-            if now && !was {
-                hits += 1;
-            }
-            was = now;
-        }
-        assert_eq!(hits, 2);
     }
 
     /// Energy (dB) of `x` in 50 ms windows.
