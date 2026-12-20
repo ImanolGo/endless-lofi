@@ -35,6 +35,10 @@ pub mod sampler;
 #[cfg(feature = "listening")]
 pub mod score_trace;
 pub mod sine;
+#[cfg(feature = "listening")]
+pub mod sleep;
+#[cfg(not(feature = "listening"))]
+mod sleep;
 pub mod song;
 pub mod synth;
 pub mod theory;

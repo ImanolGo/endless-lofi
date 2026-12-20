@@ -71,7 +71,7 @@ Several exposed pitches sound unsteady against their backing. These clips cannot
 
 ## C — Give each station its own musical rules
 
-Proposed audition ranges and durations. Keep old presets as blind controls. Build in order Work, Focus, Sleep, Relax, Energize. Publish a track only after its sparse version works. The [C1 Work holdout](WORK-HOLDOUT4.md) freezes ten seeds and captures complete stock tracks for matched comparisons. The owner approved alternate hook rests for Work playback. The owner also approved the [five-minute Work playback form](WORK-HOLDOUT4.md#long-work-form) after listening, and Astra preferred it in both matched comparisons. New Work seeds use the longer form. Existing seed links and saved tapes keep the shorter form. The owner approved Work fatigue for C1. The release-wide listening trials in D remain open. C2 is next.
+Proposed audition ranges and durations. Keep old presets as blind controls. Build in order Work, Focus, Sleep, Relax, Energize. Publish a track only after its sparse version works. The [C1 Work holdout](WORK-HOLDOUT4.md) freezes ten seeds and captures complete stock tracks for matched comparisons. The owner approved alternate hook rests for Work playback. The owner also approved the [five-minute Work playback form](WORK-HOLDOUT4.md#long-work-form) after listening, and Astra preferred it in both matched comparisons. New Work seeds use the longer form. Existing seed links and saved tapes keep the shorter form. The owner approved Work fatigue for C1. The release-wide listening trials in D remain open.
 
 | Station | Repeating identity | What changes slowly | Failure to listen for |
 |---|---|---|---|
@@ -84,7 +84,12 @@ Proposed audition ranges and durations. Keep old presets as blind controls. Buil
 For C2 the owner found the [six-span Focus form](FOCUS4.md#six-span-form)
 had enough gradual movement and approved the [opt-in playback](FOCUS4.md#playback-candidate).
 Version 2 remains the default. D still covers sustained listening before
-default selection. C3 Sleep is next for development.
+default selection. For C3 the owner approved the [sixteen-minute Sleep
+wind-down](SLEEP4.md#sixteen-minute-form) for an opt-in playback
+candidate. Version 4 selects the [playback candidate](SLEEP4.md#opt-in-playback).
+Existing Sleep links retain their arrangements. The candidate needs
+listening approval for full tracks, joins and skips. Default selection
+still follows the sustained listening in D.
 
 For Energize take the rhythmic interplay of Angine de Poitrine and King Gizzard as a brief. Try D Dorian against a D pedal first. Separately try D Phrygian dominant (D E♭ F♯ G A B♭ C), with E♭ resolving down. For a third version lower a designated passing degree by 50 cents on one monophonic reply. Encode degree offsets explicitly, share the map with samples, disable random detuning and avoid simultaneous conflicting thirds. Blind-test groove and intentionality against equal temperament. These experiments make no claim to reproduce a particular maqam. For Sleep take the gradual harmonic movement of Eno and the physical grain of Ben Frost, keeping the dynamics gentle.
 

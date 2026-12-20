@@ -105,9 +105,10 @@ seeds. The two versions use the same arrangement rules in the other
 stations.
 
 An explicit version-3 link opts into the Focus playback candidate.
-Version 3 keeps the version-2 Work arrangement and leaves the other
-three stations on their existing forms. New sessions still start in
-version 2.
+Version 3 keeps the version-2 Work arrangement. Version 4 adds
+[Sleep in free time](SLEEP4.md#opt-in-playback), bypassing the
+step clock and scheduling its swells on the track's sample clock.
+New sessions start in version 2.
 
 ## Real-time rules
 
