@@ -15,6 +15,7 @@ pub mod pitch;
 mod score;
 pub mod score_join;
 pub mod sf2;
+pub mod sleep_study;
 pub mod soak;
 pub mod textures;
 pub mod variety;

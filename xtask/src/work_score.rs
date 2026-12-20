@@ -339,11 +339,19 @@ pub(crate) fn write_matched(
     out: &Path,
     clips: &mut [(&str, Vec<f32>)],
 ) -> Result<(f64, Vec<serde_json::Value>)> {
+    write_matched_at(out, clips, TARGET_LUFS)
+}
+
+pub(crate) fn write_matched_at(
+    out: &Path,
+    clips: &mut [(&str, Vec<f32>)],
+    target_lufs: f64,
+) -> Result<(f64, Vec<serde_json::Value>)> {
     let measurements = clips
         .iter()
         .map(|(_, samples)| levels(samples))
         .collect::<Result<Vec<_>>>()?;
-    let target = measurements.iter().fold(TARGET_LUFS, |target, &(lu, tp)| {
+    let target = measurements.iter().fold(target_lufs, |target, &(lu, tp)| {
         // Leave 0.1 dB for meter and float-rounding differences.
         target.min(lu - tp + crate::CEILING_DBTP - 0.1)
     });

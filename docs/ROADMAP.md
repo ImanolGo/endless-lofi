@@ -34,6 +34,8 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [x] Merge the approved [opt-in Focus playback](FOCUS4.md#playback-candidate) with seed replay compatibility.
   - [ ] Decide whether to make the new form the default after the listening work in D.
 - [ ] C3 — beatless Sleep and gradual wind-down (F2)
+  - [x] Prepare the [beatless pad and wind-down audition](SLEEP4.md) and freeze ten holdout seeds.
+  - [ ] Choose the upper texture and wind-down to carry into the long form.
 - [ ] C4 — Balearic Relax
 - [ ] C5 — modal Energize and controlled microtonal comparison
 - [ ] Compare three arrangements per station in blind pairs and measure perceived variety. Trial a new oscillator only against an identified gap.
