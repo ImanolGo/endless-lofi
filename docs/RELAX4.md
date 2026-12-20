@@ -12,3 +12,23 @@ cargo xtask relax-study 17 listening/plan4/c4/study-17
 ```
 
 The WAVs share a measured loudness target. The manifest records the seed, transposition, tempo, and measured loudness and peaks. Listen for chord continuity, space between foreground phrases, and whether the reply retains enough depth without pulling attention. Use the stock six-minute captures as context for the later extended form.
+
+## Listening result and longer form
+
+Astra preferred the quiet reply over the repeated nylon phrase on both
+seeds. It preferred the Wurlitzer over nylon on both seeds for the
+softer attack. On seed 17 the low reply nearly blended into the backing
+at 0:09–0:11. Astra heard the complete short pairs in mono.
+
+The 6:24 version carries the spaced Wurlitzer and quiet reply forward.
+The backing opens alone and returns to the foreground twice. The
+shaker thins during the first break. The final two cycles leave room
+for the backing and a twelve-second fade.
+
+```sh
+cargo xtask relax-study 1 listening/plan4/c4/form-1 --long
+cargo xtask relax-study 17 listening/plan4/c4/form-17 --long
+```
+
+Check whether the reply stays audible at low volume and whether the
+phrase spacing holds up across a complete stereo listen.
