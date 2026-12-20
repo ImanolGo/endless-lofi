@@ -9,6 +9,7 @@ use crate::arrange::{self, Comp, Layers, Pick, COMPS};
 use crate::bassline::{self, Approach, Lock, Touch, WalkUp, WALK_NOTES};
 use crate::control::{Command, ReplayVersion, PAUSE_FADE_S};
 use crate::drums::{self, Feel, Lane, FILLS, PATTERNS, PERCUSSION};
+use crate::focus::FocusPlan;
 use crate::fx::{
     drive, one_sided, Ambience, AutoPan, Azimuth, BassHarmonics, Biquad, Chorus, Crunch, Delay,
     Ducker, Fdn, Freeze, Glue, Limiter, Lowpass, MovingLowpass, Place, Plate, Restore, Tape,
@@ -25,6 +26,8 @@ use crate::song::{self as form, Device, Part, Section, Song};
 use crate::synth::{self, Bus, DrumKit, Inst, Kind, Patch, Voice};
 use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
+
+mod focus_playback;
 
 #[cfg(feature = "listening")]
 use crate::movement::{DelayObservation, Movement, PitchSource};
@@ -552,6 +555,7 @@ struct Track {
     key: i32,
     bpm: f32,
     swing: f32,
+    focus: Option<FocusPlan>,
     /// The loop's chords, and the B section's contrasting ones.
     harmony: [Harmony; 2],
     reharm: Reharm,
@@ -1347,6 +1351,7 @@ impl Engine {
                 key: 0,
                 bpm: 80.0,
                 swing: 0.56,
+                focus: None,
                 harmony: [Harmony::empty(); 2],
                 reharm: Reharm::default(),
                 song: Song::empty(),
@@ -1815,6 +1820,9 @@ impl Engine {
 
     /// The sampled instrument that plays `role` on this track, if any.
     fn sampled(&self, role: Role) -> Option<usize> {
+        if self.track.focus.is_some() {
+            return None;
+        }
         let (roll, share) = if role == Role::Bass {
             (self.track.bass_roll, self.track.bass_share)
         } else if self.track.inst[role as usize] == RARE_LEAD {
@@ -1840,6 +1848,9 @@ impl Engine {
         let Some(&r) = Role::ALL.get(role) else {
             return "";
         };
+        if self.track.focus.is_some() && matches!(r, Role::Lead | Role::Counter) {
+            return "none";
+        }
         match self.sampled(r) {
             Some(i) => &self.bank.instrument(i).name,
             None => self.track.inst[role].name(),
@@ -1848,6 +1859,9 @@ impl Engine {
 
     /// The sampled kit the current track plays, if any.
     fn sample_kit(&self) -> Option<usize> {
+        if self.track.focus.is_some() {
+            return None;
+        }
         let n = self.bank.kit_count();
         if let Some(k) = self.kit_force.filter(|&k| k < n) {
             return Some(k);
@@ -1894,25 +1908,47 @@ impl Engine {
     }
 
     pub fn status(&self) -> Status {
+        let focus = self.track.focus;
+        let mut instruments = self.track.inst.map(Inst::name);
+        if focus.is_some() {
+            instruments[Role::Lead as usize] = "none";
+            instruments[Role::Counter as usize] = "none";
+        }
         Status {
             mood: self.mood,
             bpm: self.track.bpm,
             key: KEY_NAMES[self.track.key.rem_euclid(12) as usize],
             progression: self.progression().name,
             harmonic_rhythm: self.track.harmony[0].rate,
-            arrangement: self.section().part.name(),
-            comping: COMPS[self.comp_index()].name,
-            drums: if self.params.drums {
+            arrangement: focus
+                .and_then(|plan| plan.spans().nth(self.track.song.index(self.bar)))
+                .map_or_else(|| self.section().part.name(), |(_, label)| label),
+            comping: if focus.is_some() {
+                "house stabs"
+            } else {
+                COMPS[self.comp_index()].name
+            },
+            drums: if focus.is_some() {
+                "four-on-the-floor"
+            } else if self.params.drums {
                 PATTERNS[self.groove()].name
             } else {
                 "none"
             },
-            voicing: self.track.voicing.name(),
-            bass: match self.bass_lock {
-                Lock::Kick => "with the kick",
-                Lock::Gaps => "in the kick's gaps",
-                Lock::Pattern if self.bass_riff.is_some() && !self.section().is_b() => "riff",
-                Lock::Pattern => bassline::PATTERNS[self.bass_pattern()].name,
+            voicing: if focus.is_some() {
+                "fixed"
+            } else {
+                self.track.voicing.name()
+            },
+            bass: if focus.is_some() {
+                "offbeat"
+            } else {
+                match self.bass_lock {
+                    Lock::Kick => "with the kick",
+                    Lock::Gaps => "in the kick's gaps",
+                    Lock::Pattern if self.bass_riff.is_some() && !self.section().is_b() => "riff",
+                    Lock::Pattern => bassline::PATTERNS[self.bass_pattern()].name,
+                }
             },
             kick_hz: self.track.kit.kick_hz,
             crunch: self.crunch.amount,
@@ -1927,8 +1963,12 @@ impl Engine {
             snare_ms: self.track.feel.snare_ms,
             bass_ms: self.track.feel.bass_ms,
             sample_kit: self.sample_kit(),
-            melody: FORMS[self.track.hook.form].name,
-            instruments: self.track.inst.map(Inst::name),
+            melody: if focus.is_some() {
+                "none"
+            } else {
+                FORMS[self.track.hook.form].name
+            },
+            instruments,
             sampled: Role::ALL.map(|r| self.sampled(r)),
             textures: Texture::ALL.map(|t| self.ambience.target(t)),
             user_textures: Texture::ALL.map(|t| self.ambience.user(t)),
@@ -2164,7 +2204,11 @@ impl Engine {
         let fired = (self.step + STEPS_PER_BAR - 1) % 4;
         let into = 1.0 - self.samples_to_step / step_len;
         let beat = (fired as f64 + into) / 4.0;
-        let latency_s = (LOOKAHEAD_MS + WowFlutter::CENTRE_MS) as f64 * 0.001;
+        let latency_s = if self.track.focus.is_some() {
+            self.limiter.latency() as f64 / f64::from(self.sr)
+        } else {
+            (LOOKAHEAD_MS + WowFlutter::CENTRE_MS) as f64 * 0.001
+        };
         let behind = latency_s * (self.track.bpm * self.perf.tempo) as f64 / 60.0;
         let p = (beat - behind).rem_euclid(1.0) as f32;
         // Rounding to f32 can land on 1.0.
@@ -2629,7 +2673,7 @@ impl Engine {
             );
         }
         self.memory.forms.push(song.form);
-        if self.replay_version == ReplayVersion::V2 && self.mood == Mood::Work {
+        if self.replay_version != ReplayVersion::V1 && self.mood == Mood::Work {
             let target = (crate::mood::WORK_LONG_FORM_SECONDS * bpm / 240.0).ceil() as u32;
             song.add_work_reprise(target, harmony[0].bars());
         }
@@ -2649,6 +2693,7 @@ impl Engine {
             key: key.rem_euclid(12),
             bpm,
             swing,
+            focus: None,
             harmony,
             reharm,
             song,
@@ -2788,6 +2833,9 @@ impl Engine {
         self.ambience.new_track(p.textures);
         if self.is_off(OFF_TEXTURES) && self.track_count > 0 {
             self.ambience.set_auto_levels(levels);
+        }
+        if self.replay_version == ReplayVersion::V3 && self.mood == Mood::Focus {
+            self.configure_focus_track();
         }
         self.track_count += 1;
         self.bar = 0;
@@ -3772,6 +3820,7 @@ impl Engine {
         let mut bass = [0.0f32; 2];
         let mut drums = [0.0f32; 2];
         let mut snare = 0.0f32;
+        let focus = self.track.focus;
         #[cfg(feature = "profile")]
         let timing = self.prof.on();
         #[cfg(feature = "profile")]
@@ -3798,7 +3847,11 @@ impl Engine {
             if timing {
                 t = self.prof.voice(v, t);
             }
-            let [gl, gr] = v.pan_gains();
+            let [gl, gr] = if focus.is_some() {
+                [1.0 - v.pan, 1.0 + v.pan]
+            } else {
+                v.pan_gains()
+            };
             #[cfg(feature = "listening")]
             if LISTEN {
                 if let Some(score) = &mut self.score {
@@ -3845,6 +3898,13 @@ impl Engine {
             self.update_filter();
         }
         lap!(2);
+
+        if let Some(plan) = focus {
+            let result = self.mix_focus::<LISTEN>(plan, parts, bass, drums);
+            #[cfg(feature = "profile")]
+            self.prof.lap(7, t);
+            return result;
+        }
 
         // Each part through its own low-pass: dark keys, bright drums.
         for (part, f) in parts.iter_mut().zip(&mut self.tone) {
@@ -4119,14 +4179,22 @@ impl Engine {
     fn on_step(&mut self) {
         if self.step == 0 {
             self.on_bar();
-            self.perf.bar();
-            self.plan_bass_bar();
+            if self.track.focus.is_none() {
+                self.perf.bar();
+                self.plan_bass_bar();
+            }
         }
         let s = self.step;
         #[cfg(feature = "listening")]
         if s % (STEPS_PER_BAR / 2) == 0 && self.score.as_ref().is_some_and(|score| score.capturing)
         {
             self.trace_chord(s);
+        }
+
+        if let Some(plan) = self.track.focus {
+            self.play_focus_step(plan);
+            self.finish_step();
+            return;
         }
 
         if s % 2 == 0 {
@@ -4198,6 +4266,10 @@ impl Engine {
             }
         }
 
+        self.finish_step();
+    }
+
+    fn finish_step(&mut self) {
         self.step += 1;
         if self.step == STEPS_PER_BAR {
             self.step = 0;
@@ -4245,6 +4317,9 @@ impl Engine {
         }
         self.mark = Mark::None;
         self.walk = None;
+        if self.track.focus.is_some() {
+            return;
+        }
         if self.bar == self.last_bar() && !self.tape_stop.is_stopping() {
             if let Some(s) = self.track.tape_stop_s {
                 self.tape_stop.stop(self.sr, s);

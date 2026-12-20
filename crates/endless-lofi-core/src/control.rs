@@ -19,6 +19,7 @@ pub const PAUSE_FADE_S: f32 = 0.3;
 pub enum ReplayVersion {
     V1 = 1,
     V2 = 2,
+    V3 = 3,
 }
 
 impl ReplayVersion {
@@ -28,6 +29,7 @@ impl ReplayVersion {
         match value {
             1 => Some(Self::V1),
             2 => Some(Self::V2),
+            3 => Some(Self::V3),
             _ => None,
         }
     }
@@ -218,7 +220,7 @@ mod tests {
             Command::SetReplay {
                 seed: u64::MAX,
                 track: u32::MAX as u64,
-                version: ReplayVersion::V2,
+                version: ReplayVersion::V3,
             },
         ];
         all.extend(Place::ALL.map(|p| Command::SetPlace(Some(p))));

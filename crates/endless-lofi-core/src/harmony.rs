@@ -48,6 +48,27 @@ pub struct Reharm {
 }
 
 impl Harmony {
+    /// Two bars each of ii9 and V13, as voiced by the Focus score.
+    pub(crate) fn focus() -> Self {
+        let mut harmony = Self::empty();
+        let ii = Chord {
+            root: 2,
+            quality: Quality::Min9,
+        };
+        let v = Chord {
+            root: 7,
+            quality: Quality::Dom13,
+        };
+        harmony.chords[..4].fill(ii);
+        harmony.chords[4..8].fill(v);
+        harmony.onsets = 0b0001_0001;
+        harmony.progression = PROGRESSIONS
+            .iter()
+            .position(|p| p.name == "ii9-V13 vamp")
+            .unwrap_or(0);
+        harmony
+    }
+
     pub fn empty() -> Self {
         Harmony {
             chords: [Chord {

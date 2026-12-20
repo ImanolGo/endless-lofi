@@ -6,7 +6,7 @@ use endless_lofi_core::drums::Lane;
 use endless_lofi_core::fx::Texture;
 use endless_lofi_core::sampler::to_pcm;
 use endless_lofi_core::synth::Inst;
-use endless_lofi_core::{Command, Engine, Mood, SampleBank};
+use endless_lofi_core::{Command, Engine, Mood, ReplayVersion, SampleBank};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 
@@ -24,7 +24,15 @@ fn main() -> std::io::Result<()> {
     let seed: u64 = args.get(4).and_then(|s| s.parse().ok()).unwrap_or(1);
 
     let sr = 44_100u32;
-    let mut engine = Engine::new(sr as f32, seed, mood);
+    let version = match std::env::var("ENDLESS_LOFI_REPLAY_VERSION") {
+        Ok(raw) => raw
+            .parse()
+            .ok()
+            .and_then(ReplayVersion::from_number)
+            .expect("ENDLESS_LOFI_REPLAY_VERSION: known version"),
+        Err(_) => ReplayVersion::CURRENT,
+    };
+    let mut engine = Engine::new_versioned(sr as f32, seed, mood, version);
     // The embedded drum kits and instruments. Set ENDLESS_LOFI_808=1 to
     // hear the synthesized voices instead (no samples at all), and
     // ENDLESS_LOFI_KEYS to force the e-piano one way on every track: synth,
