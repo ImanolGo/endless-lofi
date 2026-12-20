@@ -40,7 +40,7 @@ def measure(path, window="anull"):
     return loudness, peak
 
 
-def make_pair(sources, out, start, frames):
+def make_pair(sources, out, start, frames, target_lufs=-18.0):
     rates, lengths = zip(*(stream(source) for source in sources))
     if rates[0] != rates[1]:
         raise ValueError("the sources must have the same sample rate")
@@ -54,7 +54,9 @@ def make_pair(sources, out, start, frames):
     measurements = [measure(path, window) for path in sources]
     # Use one target and static gain only. Give the louder peak 0.1 dB
     # clearance from the verification threshold to allow meter rounding.
-    target = min(-18.0, *(lufs - peak - 1.1 for lufs, peak in measurements))
+    if not math.isfinite(target_lufs) or target_lufs > 0.0:
+        raise ValueError("target loudness must be a finite nonpositive value")
+    target = min(target_lufs, *(lufs - peak - 1.1 for lufs, peak in measurements))
     order = [0, 1]
     if secrets.randbelow(2):
         order.reverse()
@@ -97,9 +99,10 @@ def main():
     parser.add_argument("out", type=Path, help="new directory under listening/")
     parser.add_argument("--start", type=int, default=0, help="start frame within both WAVs")
     parser.add_argument("--frames", type=int, help="number of frames to keep")
+    parser.add_argument("--target-lufs", type=float, default=-18.0, help="maximum listening level")
     args = parser.parse_args()
     try:
-        make_pair((args.first, args.second), args.out, args.start, args.frames)
+        make_pair((args.first, args.second), args.out, args.start, args.frames, args.target_lufs)
     except subprocess.CalledProcessError as error:
         parser.exit(1, f"{error}\n{error.stderr}")
     except (OSError, ValueError) as error:
