@@ -211,10 +211,11 @@ mod tests {
         let mut playing = Engine::new_versioned(rate, seed, Mood::Focus, ReplayVersion::V3);
         assert_eq!(playing.status().bpm, 109.0);
         assert_eq!(playing.status().bars, 192);
-        let mut mix = vec![0.0; 16_000];
+        let mut mix = vec![0.0; 48_000];
         playing.render(&mut mix);
         assert!(mix.iter().all(|x| x.is_finite() && x.abs() <= 1.0));
-        assert!(mix.iter().any(|x| x.abs() > 0.10));
+        assert!(mix[..2000].iter().all(|x| x.abs() < 0.05));
+        assert!(mix[40_000..].iter().any(|x| x.abs() > 0.10));
         while playing.status().track == 1 {
             playing.advance(64);
         }
