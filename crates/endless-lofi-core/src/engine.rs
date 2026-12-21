@@ -6633,16 +6633,16 @@ mod tests {
 
     #[test]
     fn variations_switch_off_by_name() {
-        assert!(Engine::new_without(44100.0, 7, Mood::Focus, &["nope"]).is_err());
+        assert!(Engine::new_without(44100.0, 7, Mood::Work, &["nope"]).is_err());
         let render = |e: &mut Engine| {
             let mut buf = vec![0.0f32; 44100 * 2 * 4];
             e.render(&mut buf);
             buf
         };
-        let plain = render(&mut Engine::new(44100.0, 7, Mood::Focus));
-        let none = render(&mut Engine::new_without(44100.0, 7, Mood::Focus, &[]).unwrap());
+        let plain = render(&mut Engine::new(44100.0, 7, Mood::Work));
+        let none = render(&mut Engine::new_without(44100.0, 7, Mood::Work, &[]).unwrap());
         assert_eq!(plain, none);
-        let all = render(&mut Engine::new_without(44100.0, 7, Mood::Focus, &VARIATIONS).unwrap());
+        let all = render(&mut Engine::new_without(44100.0, 7, Mood::Work, &VARIATIONS).unwrap());
         assert!(all.iter().all(|x| x.is_finite()));
         assert_ne!(plain, all);
     }
@@ -7079,7 +7079,7 @@ mod tests {
         seed: u64,
         groove: Option<bool>,
     ) -> (Engine, Vec<LoggedHit>) {
-        let mut e = Engine::new(22_050.0, seed, mood);
+        let mut e = Engine::new_versioned(22_050.0, seed, mood, ReplayVersion::V2);
         e.force_groove(groove);
         let mut buf = vec![0.0; 128];
         loop {
@@ -8315,7 +8315,9 @@ mod tests {
     #[test]
     fn the_groove_loops_and_the_breakdown_drops_it() {
         for (mood, seed) in [(Mood::Focus, 2), (Mood::Work, 4), (Mood::Energize, 6)] {
-            let song = Engine::new(22_050.0, seed, mood).track.song;
+            let song = Engine::new_versioned(22_050.0, seed, mood, ReplayVersion::V2)
+                .track
+                .song;
             let (_, hits) = first_track_hits(mood, seed);
             let bar_hits = |bar: u32| -> Vec<(Lane, u32)> {
                 hits.iter()
