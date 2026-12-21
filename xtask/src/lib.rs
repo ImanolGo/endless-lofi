@@ -19,6 +19,7 @@ pub mod sf2;
 pub mod sleep_study;
 pub mod soak;
 pub mod textures;
+pub mod transitions;
 pub mod variety;
 pub mod web;
 pub mod work_rhythm;
