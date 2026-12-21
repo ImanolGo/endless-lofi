@@ -1,5 +1,9 @@
 # Round 4 log
 
+## C4 Relax playback approval
+
+The owner listened to and approved the [version-5 Relax arrangement](https://github.com/ImanolGo/endless-lofi/pull/199) as an opt-in. Astra preferred the candidate over stock Relax and tied it with the approved study. C5 Energize follows.
+
 ## C3 Sleep playback approval
 
 The owner gave the go-ahead for version-4 Sleep playback. [PR #196](https://github.com/ImanolGo/endless-lofi/pull/196) merged as `0a24bfd`. Astra passed the final audition and heard smooth joins and skips. The short excerpts left stereo presentation and sustained fatigue for longer listening. C4 Relax follows.

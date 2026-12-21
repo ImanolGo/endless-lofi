@@ -12,6 +12,8 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Decisions
 
+- **PLAN4 C4, #199.** The owner listened to and approved version-5 Relax playback as an opt-in.
+
 - **PLAN4 C3, #196.** The owner gave the go-ahead to merge the sixteen-minute Sleep playback as an opt-in.
 
 - **2026-12-20, PLAN4 C3 long form:** the owner chose to keep the sixteen-minute Sleep wind-down. Use it as the reference for an opt-in playback candidate.
