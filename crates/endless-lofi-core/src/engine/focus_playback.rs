@@ -239,6 +239,24 @@ mod tests {
     }
 
     #[test]
+    fn current_version_selects_only_the_new_focus_form() {
+        for mood in Mood::ALL {
+            let reference = if mood == Mood::Focus {
+                ReplayVersion::V3
+            } else {
+                ReplayVersion::V2
+            };
+            let mut reference = Engine::new_versioned(8_000.0, 17, mood, reference);
+            let mut current = Engine::new(8_000.0, 17, mood);
+            let mut expected = [0.0; 32_000];
+            let mut actual = [0.0; 32_000];
+            reference.render(&mut expected);
+            current.render(&mut actual);
+            assert_eq!(expected, actual, "{mood:?}");
+        }
+    }
+
+    #[test]
     fn focus_v3_preserves_v2_audio_for_the_other_stations() {
         for mood in Mood::ALL.into_iter().filter(|&m| m != Mood::Focus) {
             let mut v2 = Engine::new_versioned(8_000.0, 9, mood, ReplayVersion::V2);

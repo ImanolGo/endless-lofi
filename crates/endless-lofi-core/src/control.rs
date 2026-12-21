@@ -24,10 +24,11 @@ pub enum ReplayVersion {
     V5 = 5,
     V6 = 6,
     V7 = 7,
+    V8 = 8,
 }
 
 impl ReplayVersion {
-    pub const CURRENT: Self = Self::V2;
+    pub const CURRENT: Self = Self::V8;
 
     pub const fn from_number(value: u32) -> Option<Self> {
         match value {
@@ -38,6 +39,7 @@ impl ReplayVersion {
             5 => Some(Self::V5),
             6 => Some(Self::V6),
             7 => Some(Self::V7),
+            8 => Some(Self::V8),
             _ => None,
         }
     }
