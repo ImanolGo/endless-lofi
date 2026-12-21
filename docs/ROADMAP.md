@@ -59,7 +59,8 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [x] Owner listened to and approved version-7 opt-in playback in #207.
   - [ ] Use sustained listening and E3 timestamps to evaluate track-to-track energy and the V2 session shape.
 - [ ] D — run short comparisons throughout, then E1 and E3 before release
-  - [ ] Run the [Focus sustained-listening pilot](FOCUS-LISTENING4.md) and decide whether to promote the opt-in form after the panel.
+  - [x] Astra preferred the opt-in Focus form on both blind pilot seeds. The owner approved carrying it forward.
+  - [ ] Collect the [sustained Focus results](FOCUS-LISTENING4.md) before the default decision.
 - [ ] In parallel — D1 credits and D4 privacy
   - [x] Show the shared About credits in the graphical apps and expose `--credits` in the terminal player.
   - [ ] Carry the credits into Android store and desktop package metadata when preparing the listings.

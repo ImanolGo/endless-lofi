@@ -36,3 +36,21 @@ promotion. This pilot prepares the comparison.
 
 Eight additional reserved Focus seeds are 4200294133, 4099763455,
 3623088951, 1342022165, 2983267428, 4214975497, 3164488013 and 3708572513.
+
+## Astra pilot verdict
+
+Astra listened blind and chose 01 B and 02 A with high confidence. Both were
+the opt-in six-span form. It tied the identical third pair. The owner
+approved carrying the choice into sustained listening.
+
+In Pair 01, the opt-in mix kept its pulse through the spots where the stock
+beat dropped away. The stock bells stood out at 0:17–0:23 in the short
+excerpt. In Pair 02, the opt-in version left room for the bass. The stock
+pluck and sliding reply competed at 0:17–0:23 and 0:28–0:34. The opt-in
+chord figure and percussion remained recognizable in the late samples,
+making repetition the main question for uninterrupted work sessions.
+
+The review covered all six minute-long clips and the 0:00–0:12,
+17:40–17:52 and 29:46–30:00 windows on each side of both long pairs.
+Astra heard a 24 kHz mono downmix. Stereo, full-session fatigue and the
+human panel's default decision remain open.
