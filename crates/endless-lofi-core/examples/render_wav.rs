@@ -37,6 +37,10 @@ fn main() -> std::io::Result<()> {
     if std::env::var_os("ENDLESS_LOFI_WORK_ARRIVAL_STUDY").is_some() {
         engine.enable_work_arrival_study();
     }
+    #[cfg(feature = "listening")]
+    if std::env::var_os("ENDLESS_LOFI_FOCUS_JOIN_STUDY").is_some() {
+        engine.enable_focus_join_study();
+    }
     // The embedded drum kits and instruments. Set ENDLESS_LOFI_808=1 to
     // hear the synthesized voices instead (no samples at all), and
     // ENDLESS_LOFI_KEYS to force the e-piano one way on every track: synth,

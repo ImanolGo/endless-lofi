@@ -166,6 +166,7 @@ impl Engine {
         parts: [[f32; 2]; 4],
         bass: [f32; 2],
         drums: [f32; 2],
+        #[cfg(feature = "listening")] kick: f32,
     ) -> ([f32; 2], Stems) {
         let [keys, pad, _, _] = parts;
         let chords = [keys[0] + pad[0], keys[1] + pad[1]];
@@ -195,6 +196,24 @@ impl Engine {
             ((music[i] + drums[i]) * 1.1).tanh() * entrance * exit * self.switch_gain * LEVEL
                 + bed[i]
         });
+        #[cfg(feature = "listening")]
+        let mix = if self.focus_join_study && self.switching.is_none() {
+            // Keep an existing quarter-note kick through the outro fade.
+            // On a natural arrival the ordinary entrance takes over once
+            // it reaches the same level. Chords and other drums still fade.
+            let floor = 0.24;
+            let lift = if exit < floor {
+                floor - exit
+            } else if self.focus_join_arrival {
+                (floor - entrance).max(0.0)
+            } else {
+                0.0
+            };
+            let pulse = (kick * 1.1).tanh() * lift * self.switch_gain * LEVEL;
+            mix.map(|sample| sample + pulse)
+        } else {
+            mix
+        };
         (self.limiter.process(mix), Stems { music, drums })
     }
 }

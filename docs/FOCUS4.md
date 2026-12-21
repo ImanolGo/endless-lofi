@@ -156,3 +156,37 @@ mkdir -p $root
 env ENDLESS_LOFI_REPLAY_VERSION=3 cargo run --release --example render_wav -- focus 440 $root/focus-1704262489.wav 1704262489
 cargo xtask audit 600 1 3
 ```
+
+## Natural join audition
+
+The default candidate review found the six-span form's natural track joins
+could sound like playback stopping and restarting. The offline join study
+keeps the existing quarter-note kick at 24% of its normal mix level
+near the end of the fade and at the start of the next Focus track. The
+ordinary entrance takes over as it rises. Chords, bass and the rest of the
+kit follow the existing fade. The opt-in controls use the existing mix.
+
+Build with
+`cargo build --release -p endless-lofi-core --example render_wav --features listening`.
+For each row, use replay version 7 with and without
+`ENDLESS_LOFI_FOCUS_JOIN_STUDY=1` in
+`target/release/examples/render_wav focus SECONDS OUT.wav SEED`.
+Compare the 39-second window starting 15 seconds before the listed join at
+the renderer's playback level.
+
+| Seed | Render length | First natural join |
+| --- | ---: | --- |
+| 2 | 424 seconds | 6:40 |
+| 3 | 435 seconds | 6:51 |
+
+The study matched the previous Focus playback byte for byte up to
+12 seconds before each join and from four seconds after each join. In the six seconds around the two
+joins, the longest span below −45 dBFS went from 460 and 500 ms to zero
+using 20 ms RMS windows. True peaks held at −5.5 and −5.6 dBTP.
+
+Astra preferred the kick-floor version on both seeds with moderate
+confidence. The exposed hits were soft and kept time through the gap.
+The return of the full mix at roughly 0:16–0:18 in the clips was still
+noticeable. Astra recommended carrying this level forward. It heard all
+four 39-second clips in overlapping mono windows and replayed the joins
+with stereo input. Stereo perception and long-session fatigue remain open.
