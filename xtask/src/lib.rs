@@ -5,6 +5,7 @@ pub mod audit;
 pub mod bench;
 pub mod budgets;
 pub mod determinism;
+pub mod energize_study;
 pub mod flute;
 pub mod focus_study;
 pub mod groove;
