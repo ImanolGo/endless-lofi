@@ -1,5 +1,9 @@
 # Round 4 log
 
+## C6 Work arrival playback approval
+
+The owner listened and approved [version-7 opt-in playback](https://github.com/ImanolGo/endless-lofi/pull/207). Astra passed the localized review and preferred version 7 on all three beat-station switches into Work. The sustained Focus pilot prepares the next D listening round and gives the V2 session-shape work a way to collect timestamps.
+
 ## C6 Work arrival audition approval
 
 The owner listened and approved the Work arrival study in [#206](https://github.com/ImanolGo/endless-lofi/pull/206). Astra preferred the quiet shaker on all three beat-station switches into Work. Version 7 is the opt-in playback candidate.
