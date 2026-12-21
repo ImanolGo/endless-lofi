@@ -3,13 +3,11 @@
 use crate::focus_study::{add_voice, Note, Pulse};
 use crate::work_rhythm::RATE;
 use crate::work_score::write_matched;
+use endless_lofi_core::energize::{self, BASS, BPM, DORIAN, FORM_BARS, PHRYGIAN_DOMINANT};
 use endless_lofi_core::synth::{kick, shaker, snare, Bus, DrumKit, Inst, Voice};
 use std::path::Path;
 
-const PULSE: Pulse = Pulse {
-    bpm: 112.0,
-    bars: 16,
-};
+const PULSE: Pulse = Pulse { bpm: BPM, bars: 16 };
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let (seed, out, long) = match args {
@@ -18,7 +16,10 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         _ => return Err("usage: cargo xtask energize-study SEED OUT [--long]".into()),
     };
     let pulse = if long {
-        Pulse { bars: 128, ..PULSE }
+        Pulse {
+            bars: FORM_BARS,
+            ..PULSE
+        }
     } else {
         PULSE
     };
@@ -27,19 +28,16 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir(out)?;
     let bed = backing(seed, pulse);
     let mut clips = vec![
-        (
-            "dorian",
-            riff(&bed, seed, [62.0, 65.0, 64.0, 71.0], false, pulse),
-        ),
+        ("dorian", riff(&bed, seed, DORIAN, false, pulse)),
         (
             "phrygian-dominant",
-            riff(&bed, seed, [62.0, 66.0, 63.0, 70.0], false, pulse),
+            riff(&bed, seed, PHRYGIAN_DOMINANT, false, pulse),
         ),
     ];
     if !long {
         clips.push((
             "dorian-lowered-reply",
-            riff(&bed, seed, [62.0, 65.0, 64.0, 71.0], true, pulse),
+            riff(&bed, seed, DORIAN, true, pulse),
         ));
     }
     let (target, levels) = write_matched(out, &mut clips)?;
@@ -63,8 +61,8 @@ fn backing(seed: u64, pulse: Pulse) -> Vec<[f32; 2]> {
     };
     for bar in 0..pulse.bars {
         let start = (bar * 4) as f64;
-        let shaker_level = if pulse.bars > PULSE.bars && (32..48).contains(&bar) {
-            0.4
+        let shaker_level = if pulse.bars > PULSE.bars {
+            energize::shaker_level(bar)
         } else {
             1.0
         };
@@ -93,7 +91,7 @@ fn backing(seed: u64, pulse: Pulse) -> Vec<[f32; 2]> {
             add_voice(&mut output, pulse.frame(start + offset), voice, gain, 0.0);
         }
         // Bass answers in the guitar's gaps. Its pedal works in both modes.
-        for (offset, midi, gate) in [(0.51, 38.0, 0.74), (2.03, 45.0, 0.72), (3.53, 38.0, 0.38)] {
+        for (offset, midi, gate) in BASS {
             Note {
                 instrument: Inst::FingerBass,
                 midi,
@@ -117,50 +115,25 @@ fn riff(
     pulse: Pulse,
 ) -> Vec<f32> {
     let mut mix = bed.to_vec();
-    let [tonic, third, passing, colour] = pitches;
     let long = pulse.bars > PULSE.bars;
     for bar in 0..pulse.bars {
-        // A drum and bass opening, two sparsely answered passages and an outro.
-        if long
-            && (!(4..124).contains(&bar)
-                || ((32..48).contains(&bar) && bar % 2 == 0)
-                || ((64..80).contains(&bar) && bar % 4 != 3))
-        {
+        if long && !energize::guitar_active(bar) {
             continue;
         }
         let start = (bar * 4) as f64;
-        let reply = bar % 4 == 3;
-        let passing = passing - if lower_reply && reply { 0.5 } else { 0.0 };
-        let phrase = if reply {
-            [
-                (0.0, colour, 0.36, 0.13),
-                (1.5, passing, 0.22, 0.10),
-                (3.0, tonic, 0.34, 0.12),
-            ]
-        } else {
-            [
-                (0.0, tonic, 0.38, 0.15),
-                (1.5, third, 0.32, 0.12),
-                (3.0, tonic, 0.30, 0.14),
-            ]
-        };
-        for (i, (beat, midi, gate, gain)) in phrase.into_iter().enumerate() {
+        for (i, (beat, midi, gate, gain)) in energize::guitar_phrase(bar, pitches, lower_reply)
+            .into_iter()
+            .enumerate()
+        {
+            let (gain, cutoff) = energize::guitar_attack(bar, i, gain, long);
             Note {
                 instrument: Inst::MutedGuitar,
                 midi,
                 beat: start + beat,
                 gate,
-                gain: if long && reply && i == 0 {
-                    gain * 0.82
-                } else {
-                    gain
-                },
+                gain,
                 pan: -0.16,
-                cutoff: if long && reply && i == 0 {
-                    2100.0
-                } else {
-                    2600.0
-                },
+                cutoff,
             }
             .play(
                 &mut mix,

@@ -199,6 +199,32 @@ impl Song {
         song
     }
 
+    pub(crate) fn energize() -> Self {
+        let mut song = Self::empty();
+        song.bars = crate::energize::FORM_BARS as u32;
+        let spans = [
+            (0, 4, Part::Intro, BS | DR),
+            (4, 28, Part::Groove, BS | DR | L),
+            (32, 16, Part::Breakdown, BS | DR | L),
+            (48, 16, Part::Return, BS | DR | L),
+            (64, 16, Part::Breakdown, BS | DR | L),
+            (80, 44, Part::Return, BS | DR | L),
+            (124, 4, Part::Outro, BS | DR),
+        ];
+        song.len = spans.len();
+        for (slot, (start, bars, part, layers)) in song.sections.iter_mut().zip(spans) {
+            *slot = Section {
+                part,
+                start,
+                bars,
+                layers: Layers(layers),
+                hook_octave: false,
+                device: Device::None,
+            };
+        }
+        song
+    }
+
     /// Add space before the existing outro in the longer Work form.
     /// Every added section contains whole passes of the existing harmony.
     pub(crate) fn add_work_reprise(&mut self, target: u32, loop_bars: u32) {
