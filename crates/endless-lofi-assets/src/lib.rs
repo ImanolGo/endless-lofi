@@ -13,6 +13,7 @@
 
 use std::fmt;
 
+pub mod credits;
 mod instruments;
 pub mod qoa;
 #[cfg(feature = "engine")]

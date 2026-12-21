@@ -61,6 +61,8 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 - [ ] D — run short comparisons throughout, then E1 and E3 before release
   - [ ] Run the [Focus sustained-listening pilot](FOCUS-LISTENING4.md) and decide whether to promote the opt-in form after the panel.
 - [ ] In parallel — D1 credits and D4 privacy
+  - [x] Show the shared About credits in the graphical apps and expose `--credits` in the terminal player.
+  - [ ] Carry the credits into Android store and desktop package metadata when preparing the listings.
 - [ ] Release — D3 device and distribution checks, then X1 review
 
 Model experiments are optional after B. See PLAN4's final section for deferred and retired items. Follow AGENTS.md sound review and PR rules. Update this list with evidence at each merge.
@@ -119,8 +121,8 @@ Loop-likeness regressed in round 2 ([PLAN3.md section 5, K](PLAN3.md#k-keep-the-
 - [ ] F2 sleep that winds down
 
 **Distribution:**
-- [ ] D1 credits everywhere: an About screen from `CREDITS.md`, a test for missing credits
-- [ ] D1 credits in the terminal player: `--credits` prints the table, and a start-up line names the CC BY instruments in use
+- [x] D1 in-app credits: a shared About panel from `CREDITS.md` and an embedded-asset coverage test
+- [x] D1 credits in the terminal player: `--credits` prints the table, and a start-up line names the CC BY instruments in use
 - [ ] D2 seeds that travel: save this track (done, #94), a share card from the cassette label, a daily seed
 - [ ] D2 favourites: saved seed and track links on the device (no account, no server); open, remove, export as a list of links
 - [ ] D3 release builds and phone tests: web on Android Chrome and iOS Safari, Android on two phones and a signed APK (then F-Droid), desktop packages, versioned links

@@ -257,7 +257,7 @@ button:disabled { cursor: default; opacity: 0.45; }
 .text { color: var(--accent); padding: 4px 6px; text-decoration: underline; text-underline-offset: 3px; }
 .notice { font-size: 13px; color: var(--accent); }
 
-.drawer summary {
+.drawer > summary {
   align-self: flex-start;
   display: inline-block;
   padding: 4px 12px;
@@ -267,9 +267,9 @@ button:disabled { cursor: default; opacity: 0.45; }
   cursor: pointer;
   list-style: none;
 }
-.drawer summary::-webkit-details-marker { display: none; }
-.drawer summary::after { content: " ▾"; color: var(--dim); }
-.drawer[open] summary::after { content: " ▴"; }
+.drawer > summary::-webkit-details-marker { display: none; }
+.drawer > summary::after { content: " ▾"; color: var(--dim); }
+.drawer[open] > summary::after { content: " ▴"; }
 .drawer[open] { display: flex; flex-direction: column; gap: 10px; }
 .slider { display: grid; grid-template-columns: 84px 1fr auto; align-items: center; gap: 10px; }
 .slider .name { font-size: 13px; color: var(--dim); }
@@ -278,6 +278,9 @@ input[type="range"].auto { opacity: 0.55; }
 .keys { margin: 4px 0 0; }
 @media (hover: none) { .keys { display: none; } }
 .credits { margin: 6px 0 0; font-size: 0.75rem; line-height: 1.4; }
+.credits summary { cursor: pointer; }
+.credits ul { padding-inline-start: 1.25rem; }
+.credits li + li { margin-top: 0.6em; }
 .credits a { color: inherit; }
 
 /* ---- The scene --------------------------------------------------------- */

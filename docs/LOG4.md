@@ -1,5 +1,9 @@
 # Round 4 log
 
+## D1 in-app credits
+
+The shared Sound drawer now has an About and credits panel sourced from `CREDITS.md`. The terminal player exposes the same text through `--credits` and shows CC BY sample attribution in its interactive startup. The asset-bank coverage test checks shipped kit, instrument, texture and one-shot attribution. Store and package copy remains open.
+
 ## C6 Work arrival playback approval
 
 The owner listened and approved [version-7 opt-in playback](https://github.com/ImanolGo/endless-lofi/pull/207). Astra passed the localized review and preferred version 7 on all three beat-station switches into Work. The sustained Focus pilot prepares the next D listening round and gives the V2 session-shape work a way to collect timestamps.
