@@ -52,6 +52,8 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 - [ ] Compare three arrangements per station in blind pairs and measure perceived variety. Trial a new oscillator only against an identified gap.
 - [ ] C6 — longer forms, transitions, replay compatibility and V2
   - [x] Add [replay versions to seed links and saved tapes](ARCHITECTURE.md#seed-replay-versions) before enabling the longer Work generator.
+  - [x] Build the [transition capture and measurement tool](TRANSITIONS4.md).
+  - [ ] Review the natural joins, skips and mood switches before changing transition behavior.
 - [ ] D — run short comparisons throughout, then E1 and E3 before release
   - [ ] Decide whether to make the opt-in Focus form the default after sustained listening.
 - [ ] In parallel — D1 credits and D4 privacy
