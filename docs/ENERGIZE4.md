@@ -46,3 +46,15 @@ breaks for whether the groove holds.
 cargo xtask energize-study 1 listening/plan4/c5/form-1 --long
 cargo xtask energize-study 17 listening/plan4/c5/form-17 --long
 ```
+
+## Opt-in playback
+
+The owner reviewed and approved the longer modal trial. The playback
+candidate carries the Phrygian dominant score forward. An explicit link
+such as `#mood=energize&seed=17&v=6` selects the 4:34 form. It runs on
+the conductor's 112 BPM clock with the standard replay and transport
+controls. The first bar fades in and the last four bars fade out.
+
+```sh
+ENDLESS_LOFI_REPLAY_VERSION=6 cargo run --release -p endless-lofi-core --example render_wav -- energize 290 energize.wav 17
+```

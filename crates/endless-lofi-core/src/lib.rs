@@ -16,6 +16,7 @@ pub mod arrange;
 pub mod bassline;
 pub mod control;
 pub mod drums;
+pub mod energize;
 pub mod engine;
 pub mod fft;
 pub mod focus;
