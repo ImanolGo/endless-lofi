@@ -112,6 +112,7 @@ Version 5 adds [the C4 Relax form](RELAX4.md#opt-in-playback) on the
 conductor's 80 BPM clock and carries forward the prior opt-in arrangements.
 Version 6 adds [the C5 Energize form](ENERGIZE4.md#opt-in-playback) on the
 conductor's 112 BPM clock. Version 7 adds the [Work arrival pulse](TRANSITIONS4.md#opt-in-playback) on mood switches from Focus, Relax and Energize.
+Version 9 carries version 7 forward and adds the [Focus natural handoff](FOCUS4.md#opt-in-handoff-playback).
 New sessions start in version 2.
 
 ## Real-time rules
