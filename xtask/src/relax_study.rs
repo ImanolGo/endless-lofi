@@ -4,20 +4,13 @@ use crate::focus_study::{add_voice, Note, Pulse};
 use crate::work_rhythm::RATE;
 use crate::work_score::write_matched;
 use endless_lofi_core::fx::Plate;
-use endless_lofi_core::rng::Rng;
+use endless_lofi_core::relax::{
+    lead_active, shaker_level, transpose, BASS_ROOTS, BPM, CHORDS, FORM_BARS, PHRASE,
+};
 use endless_lofi_core::synth::{kick, shaker, Bus, DrumKit, Inst, Voice};
 use std::path::Path;
 
-const PULSE: Pulse = Pulse {
-    bpm: 80.0,
-    bars: 16,
-};
-const CHORDS: [[f32; 4]; 4] = [
-    [55.0, 59.0, 60.0, 64.0],
-    [55.0, 57.0, 60.0, 64.0],
-    [53.0, 57.0, 60.0, 64.0],
-    [55.0, 57.0, 59.0, 62.0],
-];
+const PULSE: Pulse = Pulse { bpm: BPM, bars: 16 };
 
 pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let (seed, out, long) = match args {
@@ -26,14 +19,17 @@ pub fn run(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         _ => return Err("usage: cargo xtask relax-study SEED OUT [--long]".into()),
     };
     let pulse = if long {
-        Pulse { bars: 128, ..PULSE }
+        Pulse {
+            bars: FORM_BARS,
+            ..PULSE
+        }
     } else {
         PULSE
     };
     let seed: u64 = seed.parse()?;
     let out = Path::new(out);
     std::fs::create_dir(out)?;
-    let transpose = *Rng::new(seed).pick(&[-2.0, 0.0, 2.0]);
+    let transpose = transpose(seed);
     let backing = backing(seed, transpose, pulse);
     let mut mixes = if long {
         vec![(
@@ -91,7 +87,7 @@ fn backing(seed: u64, transpose: f32, pulse: Pulse) -> Vec<[f32; 2]> {
         for offset in [0.12, 2.55] {
             Note {
                 instrument: Inst::LadderBass,
-                midi: [36.0, 33.0, 41.0, 43.0][bar % 4] + transpose,
+                midi: BASS_ROOTS[bar % 4] + transpose,
                 beat: start + offset,
                 gate: 1.2,
                 gain: 0.18,
@@ -100,11 +96,7 @@ fn backing(seed: u64, transpose: f32, pulse: Pulse) -> Vec<[f32; 2]> {
             }
             .play(&mut backing, Bus::Bass, salt.wrapping_add(5), pulse);
         }
-        let shaker_gain = if pulse.bars > PULSE.bars && (48..64).contains(&bar) {
-            0.4
-        } else {
-            1.0
-        };
+        let shaker_gain = shaker_level(bar, pulse.bars == FORM_BARS);
         for (i, (kind, offset, gain, pan)) in [
             (kick(&kit), 0.0, 0.17, 0.0),
             (kick(&kit), 2.0, 0.11, 0.0),
@@ -140,19 +132,13 @@ fn mix(
     pulse: Pulse,
 ) -> Vec<f32> {
     let mut lead = vec![[0.0; 2]; backing.len()];
-    let phrase = [
-        (0.55, 67.0, 1.15),
-        (2.3, 64.0, 1.15),
-        (4.4, 60.0, 1.8),
-        (6.7, 64.0, 1.0),
-    ];
-    let long = pulse.bars > PULSE.bars;
+    let long = pulse.bars == FORM_BARS;
     for cycle in 0..pulse.bars / 4 {
-        if long && matches!(cycle, 0 | 1 | 12 | 13 | 20 | 21 | 30 | 31) {
+        if long && !lead_active(cycle) {
             continue;
         }
         let start = cycle as f64 * 16.0;
-        for (i, (beat, midi, gate)) in phrase.into_iter().enumerate() {
+        for (i, (beat, midi, gate)) in PHRASE.into_iter().enumerate() {
             let salt = seed.wrapping_add((cycle * 16) as u64 + i as u64);
             for (offset, gain, pan, cutoff) in if spaced {
                 [(0.0, 0.11, -0.10, 1900.0), (8.35, 0.035, 0.56, 1150.0)]

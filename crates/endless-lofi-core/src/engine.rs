@@ -28,6 +28,7 @@ use crate::theory::{self, midi_to_hz, Progression, PROGRESSIONS};
 use crate::voicing::{self, Style, Voicing, PAD_REGISTER};
 
 mod focus_playback;
+mod relax_playback;
 mod sleep_playback;
 
 use crate::sleep::SleepTrack;
@@ -559,6 +560,7 @@ struct Track {
     bpm: f32,
     swing: f32,
     focus: Option<FocusPlan>,
+    relax: Option<(u64, f32)>,
     /// The loop's chords, and the B section's contrasting ones.
     harmony: [Harmony; 2],
     reharm: Reharm,
@@ -1356,6 +1358,7 @@ impl Engine {
                 bpm: 80.0,
                 swing: 0.56,
                 focus: None,
+                relax: None,
                 harmony: [Harmony::empty(); 2],
                 reharm: Reharm::default(),
                 song: Song::empty(),
@@ -1828,7 +1831,7 @@ impl Engine {
 
     /// The sampled instrument that plays `role` on this track, if any.
     fn sampled(&self, role: Role) -> Option<usize> {
-        if self.track.focus.is_some() || self.sleep_track.is_some() {
+        if self.track.focus.is_some() || self.track.relax.is_some() || self.sleep_track.is_some() {
             return None;
         }
         let (roll, share) = if role == Role::Bass {
@@ -1859,6 +1862,9 @@ impl Engine {
         if self.sleep_track.is_some() {
             return Self::sleep_instrument(r);
         }
+        if self.track.relax.is_some() && matches!(r, Role::Pad | Role::Counter) {
+            return "none";
+        }
         if self.track.focus.is_some() && matches!(r, Role::Lead | Role::Counter) {
             return "none";
         }
@@ -1870,7 +1876,7 @@ impl Engine {
 
     /// The sampled kit the current track plays, if any.
     fn sample_kit(&self) -> Option<usize> {
-        if self.track.focus.is_some() || self.sleep_track.is_some() {
+        if self.track.focus.is_some() || self.track.relax.is_some() || self.sleep_track.is_some() {
             return None;
         }
         let n = self.bank.kit_count();
@@ -1884,7 +1890,7 @@ impl Engine {
     /// texture figure's length and instrument ("" without one), the
     /// ostinato cell's length (0 without one), and the chop effect.
     pub fn texture_layers(&self) -> (&'static str, &'static str, usize, &'static str) {
-        if self.sleep_track.is_some() {
+        if self.sleep_track.is_some() || self.track.relax.is_some() {
             return ("", "", 0, "none");
         }
         let (len, inst) = match self.track.figure {
@@ -2001,6 +2007,9 @@ impl Engine {
         };
         if self.sleep_track.is_some() {
             self.sleep_status(&mut status);
+        }
+        if self.track.relax.is_some() {
+            self.relax_status(&mut status);
         }
         status
     }
@@ -2225,7 +2234,7 @@ impl Engine {
         let fired = (self.step + STEPS_PER_BAR - 1) % 4;
         let into = 1.0 - self.samples_to_step / step_len;
         let beat = (fired as f64 + into) / 4.0;
-        let latency_s = if self.track.focus.is_some() {
+        let latency_s = if self.track.focus.is_some() || self.track.relax.is_some() {
             self.limiter.latency() as f64 / f64::from(self.sr)
         } else {
             (LOOKAHEAD_MS + WowFlutter::CENTRE_MS) as f64 * 0.001
@@ -2742,6 +2751,7 @@ impl Engine {
             bpm,
             swing,
             focus: None,
+            relax: None,
             harmony,
             reharm,
             song,
@@ -2885,8 +2895,11 @@ impl Engine {
         self.roll_shower();
         self.sleep_track = None;
         match (self.replay_version, self.mood) {
-            (ReplayVersion::V3 | ReplayVersion::V4, Mood::Focus) => self.configure_focus_track(),
-            (ReplayVersion::V4, Mood::Sleep) => self.configure_sleep_track(),
+            (ReplayVersion::V3 | ReplayVersion::V4 | ReplayVersion::V5, Mood::Focus) => {
+                self.configure_focus_track()
+            }
+            (ReplayVersion::V4 | ReplayVersion::V5, Mood::Sleep) => self.configure_sleep_track(),
+            (ReplayVersion::V5, Mood::Relax) => self.configure_relax_track(),
             _ => {}
         }
         self.track_count += 1;
@@ -3948,7 +3961,7 @@ impl Engine {
             if timing {
                 t = self.prof.voice(v, t);
             }
-            let [gl, gr] = if focus.is_some() {
+            let [gl, gr] = if focus.is_some() || self.track.relax.is_some() {
                 [1.0 - v.pan, 1.0 + v.pan]
             } else {
                 v.pan_gains()
@@ -4002,6 +4015,13 @@ impl Engine {
 
         if let Some(plan) = focus {
             let result = self.mix_focus::<LISTEN>(plan, parts, bass, drums);
+            #[cfg(feature = "profile")]
+            self.prof.lap(7, t);
+            return result;
+        }
+
+        if self.track.relax.is_some() {
+            let result = self.mix_relax::<LISTEN>(parts, bass, drums);
             #[cfg(feature = "profile")]
             self.prof.lap(7, t);
             return result;
@@ -4284,7 +4304,7 @@ impl Engine {
             if self.sleep_track.is_some() {
                 return;
             }
-            if self.track.focus.is_none() {
+            if self.track.focus.is_none() && self.track.relax.is_none() {
                 self.perf.bar();
                 self.plan_bass_bar();
             }
@@ -4294,6 +4314,14 @@ impl Engine {
         if s % (STEPS_PER_BAR / 2) == 0 && self.score.as_ref().is_some_and(|score| score.capturing)
         {
             self.trace_chord(s);
+        }
+
+        if let Some((seed, transpose)) = self.track.relax {
+            if s == 0 {
+                self.play_relax_bar(seed, transpose);
+            }
+            self.finish_step();
+            return;
         }
 
         if let Some(plan) = self.track.focus {
@@ -4422,7 +4450,7 @@ impl Engine {
         }
         self.mark = Mark::None;
         self.walk = None;
-        if self.track.focus.is_some() || self.sleep_track.is_some() {
+        if self.track.focus.is_some() || self.track.relax.is_some() || self.sleep_track.is_some() {
             return;
         }
         if self.bar == self.last_bar() && !self.tape_stop.is_stopping() {

@@ -21,6 +21,7 @@ pub enum ReplayVersion {
     V2 = 2,
     V3 = 3,
     V4 = 4,
+    V5 = 5,
 }
 
 impl ReplayVersion {
@@ -32,6 +33,7 @@ impl ReplayVersion {
             2 => Some(Self::V2),
             3 => Some(Self::V3),
             4 => Some(Self::V4),
+            5 => Some(Self::V5),
             _ => None,
         }
     }

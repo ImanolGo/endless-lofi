@@ -173,6 +173,32 @@ impl Song {
         song
     }
 
+    pub(crate) fn relax() -> Self {
+        let mut song = Self::empty();
+        song.bars = crate::relax::FORM_BARS as u32;
+        let spans = [
+            (0, 8, Part::Intro),
+            (8, 40, Part::Groove),
+            (48, 8, Part::Breakdown),
+            (56, 24, Part::Groove),
+            (80, 8, Part::Breakdown),
+            (88, 32, Part::Return),
+            (120, 8, Part::Outro),
+        ];
+        song.len = spans.len();
+        for (slot, (start, bars, part)) in song.sections.iter_mut().zip(spans) {
+            *slot = Section {
+                part,
+                start,
+                bars,
+                layers: Layers(K | BS | DR | L),
+                hook_octave: false,
+                device: Device::None,
+            };
+        }
+        song
+    }
+
     /// Add space before the existing outro in the longer Work form.
     /// Every added section contains whole passes of the existing harmony.
     pub(crate) fn add_work_reprise(&mut self, target: u32, loop_bars: u32) {
