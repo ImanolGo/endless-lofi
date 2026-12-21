@@ -316,7 +316,7 @@ pub fn build(root: &Path) -> Result<(), String> {
         let cuts: Vec<String> = spec.cuts.iter().map(|c| format!("{}", c[0])).collect();
         println!(
             "| `crates/endless-lofi-assets/data/keys.lofikit`, one-shot \"{}\" | {} | {} | {} | {} | cut at {} s of the high-quality preview, mono, resampled to {} Hz, faded, peak-normalized |",
-            spec.kind, s.title, s.author, s.url, s.license, cuts.join(", "), spec.rate
+            spec.name, s.title, s.author, s.url, s.license, cuts.join(", "), spec.rate
         );
     }
     Ok(())
@@ -610,6 +610,54 @@ fn lowpass(y: &mut [f64], sr: f64, hz: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_assets_have_app_and_terminal_credits() {
+        let manifest: Manifest =
+            toml::from_str(include_str!("../../assets/manifest.toml")).unwrap();
+        let credits: Vec<_> = endless_lofi_assets::credits::rows().collect();
+        let find_credit = |kind: &str, name: &str, source: &str| {
+            let source = manifest.source.iter().find(|s| s.id == source).unwrap();
+            let asset = format!("{kind} \"{name}\"");
+            assert!(
+                credits.iter().any(|row| row.asset.contains(&asset)
+                    && row.author == source.author
+                    && row.source == source.url
+                    && row.license == source.license
+                    && !row.title.is_empty()
+                    && !row.changes.is_empty()),
+                "missing or incomplete credit for {asset}"
+            );
+        };
+
+        for kit in endless_lofi_assets::default_drums() {
+            let spec = manifest
+                .kit
+                .iter()
+                .find(|spec| spec.name == kit.name)
+                .unwrap();
+            find_credit("kit", &spec.name, &spec.source);
+        }
+        for instrument in endless_lofi_assets::default_instruments() {
+            let name = instrument.name.as_str();
+            if let Some(spec) = manifest.instrument.iter().find(|spec| spec.name == name) {
+                find_credit("instrument", &spec.name, &spec.source);
+            } else if let Some(spec) = manifest.texture.iter().find(|spec| spec.name == name) {
+                find_credit("texture", &spec.name, &spec.source);
+            } else if let Some(spec) = manifest
+                .oneshot
+                .iter()
+                .find(|spec| name.strip_prefix("shot-") == Some(spec.name.as_str()))
+            {
+                find_credit("one-shot", &spec.name, &spec.source);
+            } else {
+                panic!("uncredited embedded asset: {name}");
+            }
+        }
+        assert!(credits.iter().any(|row| row.title == "Groove MIDI Dataset"
+            && row.license == "CC-BY-4.0"
+            && !row.changes.is_empty()));
+    }
 
     #[test]
     fn resampling_keeps_a_tone_and_its_level() {

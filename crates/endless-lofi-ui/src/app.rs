@@ -849,13 +849,30 @@ pub fn App(host: HostRef) -> Element {
                     p { class: "keys dim",
                         "Keys: Space play/pause · N next · 1–5 moods · R rain · H hiss · T room · S scene · C clock · F full screen · Z zen"
                     }
-                    p { class: "credits dim",
-                        "Drums: Karoryfer Samples, Versilian Studios (CC0). Wurlitzer: Greg Sullivan, SFZ by kinwie (CC BY 3.0). Upright piano: VCSL, Simon Dalzell (CC0). Upright bass: Karoryfer Samples (CC0). Vibraphone: VCSL (CC0). Nylon guitar: FreePats (CC0). Jazz guitar: FreePats (CC0). Tenor sax: VCSL (CC0). "
+                    details { class: "credits dim",
+                        summary { onkeydown: own_click_keys, "About and credits" }
+                        p { "endless-lofi contributors · MIT OR Apache-2.0" }
+                        ul {
+                            for credit in endless_lofi_assets::credits::rows() {
+                                li { key: "{credit.asset}",
+                                    a { href: credit.source, target: "_blank", rel: "noopener",
+                                        strong { "{credit.title}" }
+                                    }
+                                    " · {credit.author} · "
+                                    match credit.license {
+                                        "CC-BY-3.0" => rsx! { a { href: "https://creativecommons.org/licenses/by/3.0/", target: "_blank", rel: "noopener", "CC BY 3.0" } },
+                                        "CC-BY-4.0" => rsx! { a { href: "https://creativecommons.org/licenses/by/4.0/", target: "_blank", rel: "noopener", "CC BY 4.0" } },
+                                        license => rsx! { "{license}" },
+                                    }
+                                    div { "{credit.changes}" }
+                                }
+                            }
+                        }
                         a {
                             href: "https://github.com/ImanolGo/endless-lofi/blob/main/CREDITS.md",
                             target: "_blank",
                             rel: "noopener",
-                            "Credits"
+                            "Full credits and references"
                         }
                     }
                 }

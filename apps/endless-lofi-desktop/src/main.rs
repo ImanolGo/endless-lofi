@@ -204,6 +204,7 @@ usage: endless-lofi [MOOD] [options]
                        when stdin closes
   --status-every S     with --json, a status line every S seconds (default
                        1; 0 for only on the `status` command)
+  --credits            print asset credits and exit
   -h, --help           this help
 
 Commands (typed, or one per line on stdin): a mood name or 1-5 (a bare
@@ -232,6 +233,7 @@ struct Options {
     sleep: Option<f32>,
     paused: bool,
     json: bool,
+    credits: bool,
     /// Seconds between status lines with `--json`; 0 for none.
     status_every: f32,
 }
@@ -246,6 +248,7 @@ impl Default for Options {
             sleep: None,
             paused: false,
             json: false,
+            credits: false,
             status_every: 1.0,
         }
     }
@@ -260,6 +263,7 @@ fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Option<Options>,
         match arg.as_str() {
             "-h" | "--help" => return Ok(None),
             "--json" => o.json = true,
+            "--credits" => o.credits = true,
             "--paused" => o.paused = true,
             "--seed" => {
                 let v = value("--seed")?;
@@ -446,6 +450,10 @@ fn main() {
             std::process::exit(2);
         }
     };
+    if o.credits {
+        print!("{}", endless_lofi_assets::credits::MARKDOWN);
+        return;
+    }
     if let Err(e) = run(o) {
         eprintln!("endless-lofi: {e}");
         std::process::exit(1);
@@ -564,6 +572,24 @@ fn run(o: Options) -> Result<(), String> {
             sample_rate,
             seed
         );
+        let attribution: Vec<_> = endless_lofi_assets::credits::rows()
+            .filter(|credit| credit.license.starts_with("CC-BY-"))
+            .filter_map(|credit| {
+                let (_, asset) = credit.asset.split_once(", instrument \"")?;
+                let (name, _) = asset.split_once('"')?;
+                player
+                    .instruments
+                    .iter()
+                    .any(|loaded| loaded == name)
+                    .then(|| format!("{} · {} ({})", credit.title, credit.author, credit.license))
+            })
+            .collect();
+        if !attribution.is_empty() {
+            println!(
+                "Sample credits: {} (--credits for details)",
+                attribution.join(" · ")
+            );
+        }
         println!("moods: 1 focus · 2 work · 3 energize · 4 relax · 5 sleep · q quit");
         println!("textures: rain|hiss|room <0–1.5 | + | - | off | auto> · t to show");
         println!(
@@ -696,11 +722,13 @@ mod tests {
                 sleep: Some(30.0),
                 paused: true,
                 json: true,
+                credits: false,
                 status_every: 0.5,
             }
         );
         assert_eq!(args("--mood sleep").unwrap().unwrap().mood, Mood::Sleep);
         assert_eq!(args("--help").unwrap(), None);
+        assert!(args("--credits").unwrap().unwrap().credits);
         for bad in [
             "--seed x",
             "--volume 120",

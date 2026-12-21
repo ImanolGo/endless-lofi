@@ -9,6 +9,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+endless-lofi-assets = { path = "../endless-lofi-assets" }
 endless-lofi-core = { path = "../endless-lofi-core" }
 dioxus = { version = "0.7.2", default-features = false, features = ["macro", "html", "signals", "hooks"] }
 serde = { version = "1", features = ["derive"] }
