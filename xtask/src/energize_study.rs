@@ -122,8 +122,7 @@ fn riff(
     for bar in 0..pulse.bars {
         // A drum and bass opening, two sparsely answered passages and an outro.
         if long
-            && (bar < 4
-                || bar >= 124
+            && (!(4..124).contains(&bar)
                 || ((32..48).contains(&bar) && bar % 2 == 0)
                 || ((64..80).contains(&bar) && bar % 4 != 3))
         {
