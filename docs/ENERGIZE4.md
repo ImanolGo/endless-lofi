@@ -25,3 +25,24 @@ including the first two riff returns. Listen for guitar and bass taking
 turns, enough space for the backbeat, and a passing note that sounds
 intentional against the pedal. The next comparison can carry the
 preferred score into a longer form.
+
+## Longer modal trial
+
+The owner chose Astra's recommendation to carry Phrygian dominant
+into the longer trial with equal-tempered Dorian as the control.
+
+The 128-bar form runs about 4:34 at 112 BPM. The first four bars
+introduce the bass and backbeat. Bars 33–48 thin the shaker and
+leave alternate bars to the backing. In bars 65–80 the guitar plays
+only the reply. The main riff returns at bar 81. A four-bar fade
+leaves the bass and drums to close the form.
+
+Both versions use the same structure, levels, riff timing, and softer
+first attack on each high reply. The modes change only the pitches.
+Check the repeated reply in stereo and listen through the backing
+breaks for whether the groove holds.
+
+```sh
+cargo xtask energize-study 1 listening/plan4/c5/form-1 --long
+cargo xtask energize-study 17 listening/plan4/c5/form-17 --long
+```
