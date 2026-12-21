@@ -2517,10 +2517,11 @@ impl Engine {
     }
 
     fn new_track(&mut self) {
-        let pulse = self.pending_replay_version.unwrap_or(self.replay_version) == ReplayVersion::V7;
+        let pulse = self.replay_version == ReplayVersion::V7;
         #[cfg(feature = "listening")]
         let pulse = pulse || self.work_arrival_study;
         self.work_arrival_active = pulse
+            && self.pending_seed.is_none()
             && self.pending_mood == Some(Mood::Work)
             && matches!(self.mood, Mood::Focus | Mood::Relax | Mood::Energize);
         if let Some(m) = self.pending_mood.take() {
@@ -8412,6 +8413,47 @@ mod tests {
         e.apply(Command::Play);
         assert!(peak(&mut e, 4.0) > 0.01);
         assert!(e.status().playing && e.status().elapsed_s > st.elapsed_s);
+    }
+
+    #[test]
+    fn v7_adds_a_pulse_to_work_mood_arrivals() {
+        let render = |version, mood, commands: &[Command]| {
+            let mut engine = Engine::new_versioned(8000.0, 17, mood, version);
+            let mut intro = [0.0; 16_000];
+            engine.render(&mut intro);
+            for &command in commands {
+                engine.apply(command);
+            }
+            let mut mix = vec![0.0; 4 * intro.len()];
+            engine.render(&mut mix);
+            mix
+        };
+        let switch = Command::SetMood(Mood::Work);
+        let before = render(ReplayVersion::V6, Mood::Relax, &[switch]);
+        let after = render(ReplayVersion::V7, Mood::Relax, &[switch]);
+        assert!(after
+            .iter()
+            .all(|sample| sample.is_finite() && sample.abs() <= 1.0));
+        assert_ne!(before, after);
+        assert_eq!(
+            render(ReplayVersion::V6, Mood::Work, &[Command::Skip]),
+            render(ReplayVersion::V7, Mood::Work, &[Command::Skip])
+        );
+        let restore = |version| {
+            render(
+                version,
+                Mood::Relax,
+                &[
+                    switch,
+                    Command::SetReplay {
+                        seed: 1,
+                        track: 1,
+                        version,
+                    },
+                ],
+            )
+        };
+        assert_eq!(restore(ReplayVersion::V6), restore(ReplayVersion::V7));
     }
 
     #[test]
