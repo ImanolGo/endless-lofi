@@ -1083,6 +1083,10 @@ pub struct Engine {
     work_arrival_study: bool,
     work_arrival_active: bool,
     #[cfg(feature = "listening")]
+    focus_join_study: bool,
+    #[cfg(feature = "listening")]
+    focus_join_arrival: bool,
+    #[cfg(feature = "listening")]
     mute_listening_bed: bool,
     #[cfg(feature = "listening")]
     sparse_work_hook: Option<bool>,
@@ -1357,6 +1361,10 @@ impl Engine {
             #[cfg(feature = "listening")]
             work_arrival_study: false,
             work_arrival_active: false,
+            #[cfg(feature = "listening")]
+            focus_join_study: false,
+            #[cfg(feature = "listening")]
+            focus_join_arrival: false,
             #[cfg(feature = "listening")]
             mute_listening_bed: false,
             #[cfg(feature = "listening")]
@@ -2132,6 +2140,12 @@ impl Engine {
         }
     }
 
+    /// Audition a quiet kick through a natural Focus track join.
+    #[cfg(feature = "listening")]
+    pub fn enable_focus_join_study(&mut self) {
+        self.focus_join_study = true;
+    }
+
     /// Audition a soft shaker on mood changes from a beat station into Work.
     #[cfg(feature = "listening")]
     pub fn enable_work_arrival_study(&mut self) {
@@ -2517,6 +2531,14 @@ impl Engine {
     }
 
     fn new_track(&mut self) {
+        #[cfg(feature = "listening")]
+        {
+            self.focus_join_arrival = self.focus_join_study
+                && self.track.focus.is_some()
+                && self.pending_mood.is_none()
+                && self.pending_seed.is_none()
+                && !self.skip;
+        }
         let pulse = self.replay_version == ReplayVersion::V7;
         #[cfg(feature = "listening")]
         let pulse = pulse || self.work_arrival_study;
@@ -3988,6 +4010,8 @@ impl Engine {
         let mut bass = [0.0f32; 2];
         let mut drums = [0.0f32; 2];
         let mut snare = 0.0f32;
+        #[cfg(feature = "listening")]
+        let mut focus_kick = 0.0;
         let focus = self.track.focus;
         #[cfg(feature = "profile")]
         let timing = self.prof.on();
@@ -4048,6 +4072,11 @@ impl Engine {
             };
             bus[0] += s * gl;
             bus[1] += s * gr;
+            #[cfg(feature = "listening")]
+            if self.focus_join_study && focus.is_some() && matches!(v.kind, Kind::Kick { .. }) {
+                // In the Focus form the kick is centered.
+                focus_kick += s;
+            }
         }
         #[cfg(feature = "listening")]
         if LISTEN {
@@ -4069,7 +4098,14 @@ impl Engine {
         lap!(2);
 
         if let Some(plan) = focus {
-            let result = self.mix_focus::<LISTEN>(plan, parts, bass, drums);
+            let result = self.mix_focus::<LISTEN>(
+                plan,
+                parts,
+                bass,
+                drums,
+                #[cfg(feature = "listening")]
+                focus_kick,
+            );
             #[cfg(feature = "profile")]
             self.prof.lap(7, t);
             return result;
