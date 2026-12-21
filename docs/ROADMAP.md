@@ -44,6 +44,8 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [x] Build the [version-5 Relax playback candidate](RELAX4.md#opt-in-playback).
   - [ ] Approve the playback audition, including stereo and transitions.
 - [ ] C5 — modal Energize and controlled microtonal comparison
+  - [x] Prepare the [matched modal and tuning audition](ENERGIZE4.md).
+  - [ ] Select the riff and tuning for the longer form.
 - [ ] Compare three arrangements per station in blind pairs and measure perceived variety. Trial a new oscillator only against an identified gap.
 - [ ] C6 — longer forms, transitions, replay compatibility and V2
   - [x] Add [replay versions to seed links and saved tapes](ARCHITECTURE.md#seed-replay-versions) before enabling the longer Work generator.
