@@ -1080,6 +1080,10 @@ pub struct Engine {
     #[cfg(feature = "listening")]
     flute_study: Option<FluteStudy>,
     #[cfg(feature = "listening")]
+    work_arrival_study: bool,
+    #[cfg(feature = "listening")]
+    work_arrival_active: bool,
+    #[cfg(feature = "listening")]
     mute_listening_bed: bool,
     #[cfg(feature = "listening")]
     sparse_work_hook: Option<bool>,
@@ -1351,6 +1355,10 @@ impl Engine {
             movement: Movement::Stock,
             #[cfg(feature = "listening")]
             flute_study: None,
+            #[cfg(feature = "listening")]
+            work_arrival_study: false,
+            #[cfg(feature = "listening")]
+            work_arrival_active: false,
             #[cfg(feature = "listening")]
             mute_listening_bed: false,
             #[cfg(feature = "listening")]
@@ -2126,6 +2134,12 @@ impl Engine {
         }
     }
 
+    /// Audition a soft shaker on mood changes from a beat station into Work.
+    #[cfg(feature = "listening")]
+    pub fn enable_work_arrival_study(&mut self) {
+        self.work_arrival_study = true;
+    }
+
     /// Initialize score tracing before an offline listening render.
     #[cfg(feature = "listening")]
     pub fn start_score_trace(&mut self) {
@@ -2505,6 +2519,12 @@ impl Engine {
     }
 
     fn new_track(&mut self) {
+        #[cfg(feature = "listening")]
+        {
+            self.work_arrival_active = self.work_arrival_study
+                && self.pending_mood == Some(Mood::Work)
+                && matches!(self.mood, Mood::Focus | Mood::Relax | Mood::Energize);
+        }
         if let Some(m) = self.pending_mood.take() {
             self.mood = m;
             self.params = m.params();
@@ -4442,6 +4462,16 @@ impl Engine {
             if self.track.chop == Chop::Swell {
                 self.swell(s);
             }
+        }
+
+        #[cfg(feature = "listening")]
+        if self.work_arrival_active && sec.part == Part::Intro && !dropped && s % 4 == 2 {
+            // Reduce the first bar's pulse, then let the existing kit take over.
+            let velocity = if self.bar == sec.start { 0.16 } else { 0.25 };
+            let voice_seed = self.voice_seed;
+            self.voice_seed ^= 0xD36B_259C ^ u64::from(self.bar * 16 + s);
+            self.hit(Bus::Drums, synth::shaker(), 1.0, velocity, 0, 0.1, 0.0);
+            self.voice_seed = voice_seed;
         }
 
         self.finish_step();

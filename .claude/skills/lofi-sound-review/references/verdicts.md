@@ -1,5 +1,7 @@
 # The owner's verdicts
 
+- **C6 transition baseline:** Owner confirmed Astra’s recommendation to audition a quiet pulse on arrivals into Work and keep the natural Sleep fade. See [the transition study](../../../../docs/TRANSITIONS4.md#work-arrival-audition).
+
 What the owner has heard and decided about the sound, newest first. Read it before a sound change: don't reopen these decisions or repeat a rejected change without new evidence. **Append; never rewrite an old entry.** If a decision is reversed, add a new entry that says so.
 
 Entry format:

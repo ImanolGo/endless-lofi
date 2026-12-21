@@ -41,3 +41,40 @@ threshold for seeds 1 and 17 respectively. The measurement window limits
 the latter result. Review Sleep against its gradual wind-down brief and use
 the Work switches to evaluate continuity between beat stations. The boundary
 falls near 0:07 in each short clip.
+
+## Work arrival audition
+
+Astra heard the beat fall away on Relax, Focus and Energize switches into Work,
+with the sharpest contrast when drums and bass returned in the longer
+captures. The owner confirmed that listening result and agreed to audition a
+quiet rhythmic part. Astra preferred the natural Sleep dissolve as heard.
+
+Build the offline renderer with
+`cargo build --release -p endless-lofi-core --example render_wav --features listening`.
+For each row, render both with and without `ENDLESS_LOFI_WORK_ARRIVAL_STUDY=1`,
+using `ENDLESS_LOFI_REPLAY_VERSION=6 ENDLESS_LOFI_AT=20:work` and
+`target/release/examples/render_wav MOOD 39 OUT.wav SEED`.
+
+| Source mood | Seed | Work band entrance |
+| --- | ---: | --- |
+| Relax | 17 | 0:30 |
+| Focus | 1 | 0:31 |
+| Energize | 17 | 0:31 |
+
+The study adds one soft offbeat shaker voice to the four-bar Work intro after
+a mood switch from a beat station. The first bar is softer. Listen from
+0:20 through 0:33 for whether the pulse carries the intro and whether the
+existing downbeat still feels abrupt. The study is available in the offline
+renderer through an explicit switch.
+
+Astra preferred the shaker in all three pairs on the second pass. The pulse
+made the entrance easier to anticipate, especially through the Focus flute
+rest. Relax and Energize still gained substantial weight at the downbeat.
+Astra recommended keeping the current shaker level, citing the exposed final
+hit in Focus. The review covered 0:19–0:34.5 at 24 kHz with two channels
+supplied. Stereo image and long-session fatigue remain unverified.
+
+The switch and section timestamps matched within each pair. The highest
+measured true peak was −1.5 dBTP on both sides of Energize → Work. Focus,
+Work and Sleep without mood switches were byte-identical with the study
+enabled and disabled.

@@ -1,5 +1,9 @@
 # Round 4 log
 
+## C6 transition baseline
+
+[PR #205](https://github.com/ImanolGo/endless-lofi/pull/205) captured 90 joins, skips and mood switches. Astra heard the beat drop away on three switches into Work and preferred the natural Sleep dissolve. The owner confirmed both findings. The [Work arrival audition](TRANSITIONS4.md#work-arrival-audition) tests a soft shaker under the intro after those mood switches.
+
 ## C5 Energize playback approval
 
 The owner listened to and approved the [version-6 Energize form](https://github.com/ImanolGo/endless-lofi/pull/203) as an opt-in. Astra preferred its clearer groove over stock Energize and heard clean restarts in the short join and skip excerpts. C6 transition checks follow.
