@@ -45,7 +45,8 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [ ] Approve the playback audition, including stereo and transitions.
 - [ ] C5 — modal Energize and controlled microtonal comparison
   - [x] Prepare the [matched modal and tuning audition](ENERGIZE4.md).
-  - [ ] Select the riff and tuning for the longer form.
+  - [x] Carry Phrygian dominant and the Dorian control into the longer form.
+  - [ ] Select the arrangement for playback after the full-form audition.
 - [ ] Compare three arrangements per station in blind pairs and measure perceived variety. Trial a new oscillator only against an identified gap.
 - [ ] C6 — longer forms, transitions, replay compatibility and V2
   - [x] Add [replay versions to seed links and saved tapes](ARCHITECTURE.md#seed-replay-versions) before enabling the longer Work generator.
