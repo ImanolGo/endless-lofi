@@ -66,3 +66,15 @@ a mood switch from a beat station. The first bar is softer. Listen from
 0:20 through 0:33 for whether the pulse carries the intro and whether the
 existing downbeat still feels abrupt. The study is available in the offline
 renderer through an explicit switch.
+
+Astra preferred the shaker in all three pairs on the second pass. The pulse
+made the entrance easier to anticipate, especially through the Focus flute
+rest. Relax and Energize still gained substantial weight at the downbeat.
+Astra recommended keeping the current shaker level, citing the exposed final
+hit in Focus. The review covered 0:19–0:34.5 at 24 kHz with two channels
+supplied. Stereo image and long-session fatigue remain unverified.
+
+The switch and section timestamps matched within each pair. The highest
+measured true peak was −1.5 dBTP on both sides of Energize → Work. Focus,
+Work and Sleep without mood switches were byte-identical with the study
+enabled and disabled.
