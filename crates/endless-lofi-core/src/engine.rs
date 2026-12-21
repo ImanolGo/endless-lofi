@@ -2941,7 +2941,8 @@ impl Engine {
                 | ReplayVersion::V4
                 | ReplayVersion::V5
                 | ReplayVersion::V6
-                | ReplayVersion::V7,
+                | ReplayVersion::V7
+                | ReplayVersion::V8,
                 Mood::Focus,
             ) => self.configure_focus_track(),
             (
@@ -6632,16 +6633,16 @@ mod tests {
 
     #[test]
     fn variations_switch_off_by_name() {
-        assert!(Engine::new_without(44100.0, 7, Mood::Focus, &["nope"]).is_err());
+        assert!(Engine::new_without(44100.0, 7, Mood::Work, &["nope"]).is_err());
         let render = |e: &mut Engine| {
             let mut buf = vec![0.0f32; 44100 * 2 * 4];
             e.render(&mut buf);
             buf
         };
-        let plain = render(&mut Engine::new(44100.0, 7, Mood::Focus));
-        let none = render(&mut Engine::new_without(44100.0, 7, Mood::Focus, &[]).unwrap());
+        let plain = render(&mut Engine::new(44100.0, 7, Mood::Work));
+        let none = render(&mut Engine::new_without(44100.0, 7, Mood::Work, &[]).unwrap());
         assert_eq!(plain, none);
-        let all = render(&mut Engine::new_without(44100.0, 7, Mood::Focus, &VARIATIONS).unwrap());
+        let all = render(&mut Engine::new_without(44100.0, 7, Mood::Work, &VARIATIONS).unwrap());
         assert!(all.iter().all(|x| x.is_finite()));
         assert_ne!(plain, all);
     }
@@ -6653,8 +6654,8 @@ mod tests {
             let mut played = Engine::new(sr, 3, mood);
             let mut composed = Engine::new(sr, 3, mood);
             let mut buf = vec![0.0f32; 2 * 1000];
-            // Over 400 s: about three tracks.
-            for _ in 0..1600 {
+            // Compare every block through the start of track three.
+            for _ in 0..4000 {
                 played.render(&mut buf);
                 composed.advance(1000);
                 let (p, c) = (played.status(), composed.status());
@@ -6667,6 +6668,9 @@ mod tests {
                     (c.instruments, c.melody, c.drums)
                 );
                 assert_eq!(played.beat_phase(), composed.beat_phase());
+                if p.track >= 3 {
+                    break;
+                }
             }
             assert!(played.status().track >= 3);
             // The random stream is in the same place.
@@ -6676,12 +6680,12 @@ mod tests {
 
     #[test]
     fn a_saved_track_is_reached_as_if_played() {
-        let sr = 4_000.0;
-        for (mood, late, version) in [
-            (Mood::Focus, false, ReplayVersion::CURRENT),
-            (Mood::Sleep, true, ReplayVersion::CURRENT),
-            (Mood::Work, false, ReplayVersion::V1),
-            (Mood::Work, false, ReplayVersion::V2),
+        for (mood, late, version, sr) in [
+            (Mood::Focus, false, ReplayVersion::V2, 4_000.0),
+            (Mood::Focus, false, ReplayVersion::CURRENT, 8_000.0),
+            (Mood::Sleep, true, ReplayVersion::CURRENT, 4_000.0),
+            (Mood::Work, false, ReplayVersion::V1, 4_000.0),
+            (Mood::Work, false, ReplayVersion::V2, 4_000.0),
         ] {
             // Played: one frame at a time, to the start of track 4.
             let mut played = Engine::new_versioned(sr, 3, mood, version);
@@ -6690,7 +6694,7 @@ mod tests {
             }
             // Saved: another seed playing, then `SetTrack` to seed 3's
             // fourth track, which it reaches in well under a second.
-            let mut saved = Engine::new(sr, 77, mood);
+            let mut saved = Engine::new_versioned(sr, 77, mood, version);
             // Sent as the music starts, or 30 s into it.
             let mut buf = vec![0.0f32; 2 * if late { 120_000 } else { 100 }];
             saved.render(&mut buf);
@@ -6875,7 +6879,7 @@ mod tests {
     #[cfg(feature = "listening")]
     #[test]
     fn work_bed_is_silent_until_a_listener_enables_a_texture() {
-        let mut engine = Engine::new(8_000.0, 1, Mood::Work);
+        let mut engine = Engine::new_versioned(8_000.0, 1, Mood::Work, ReplayVersion::V2);
         engine.ambience.set_auto_levels([1.0; 3]);
         assert_eq!(engine.status().textures, [0.0; 3]);
         for _ in 0..400 {
@@ -7075,7 +7079,7 @@ mod tests {
         seed: u64,
         groove: Option<bool>,
     ) -> (Engine, Vec<LoggedHit>) {
-        let mut e = Engine::new(22_050.0, seed, mood);
+        let mut e = Engine::new_versioned(22_050.0, seed, mood, ReplayVersion::V2);
         e.force_groove(groove);
         let mut buf = vec![0.0; 128];
         loop {
@@ -7098,7 +7102,9 @@ mod tests {
             (Mood::Energize, 2),
         ] {
             // The feel the first track rolled.
-            let feel = Engine::new(22_050.0, seed, mood).track.feel;
+            let feel = Engine::new_versioned(22_050.0, seed, mood, ReplayVersion::V2)
+                .track
+                .feel;
             let (_, hits) = first_track_hits(mood, seed);
             let ms = |d: i64| d as f32 / 22.05 - LOOKAHEAD_MS;
             assert!(feel.groove.is_some(), "{mood:?}: no drummer's template");
@@ -7153,7 +7159,7 @@ mod tests {
                 .find(|(_, hits)| hits.iter().filter(|h| h.0 == Lane::Hat).count() > 20)
                 .expect("a track with hats");
             // The feel that track rolled (the engine has moved on).
-            let first = Engine::new(22_050.0, seed, mood);
+            let first = Engine::new_versioned(22_050.0, seed, mood, ReplayVersion::V2);
             assert!(first.drummer().is_some());
             let feel = first.track.feel;
             let hats: Vec<&LoggedHit> = hits.iter().filter(|h| h.0 == Lane::Hat).collect();
@@ -7214,7 +7220,7 @@ mod tests {
         let (mut long, mut developed) = (0, 0);
         for mood in Mood::ALL {
             for seed in 1..30 {
-                let e = Engine::new(11_025.0, seed, mood);
+                let e = Engine::new_versioned(11_025.0, seed, mood, ReplayVersion::V2);
                 let hook = &e.track.hook;
                 let song = &e.track.song;
                 let passes = (song.bars as usize).div_ceil(4).min(MAX_PASSES);
@@ -7329,7 +7335,7 @@ mod tests {
     fn harmony_colour_resolves_and_fits_the_hook() {
         let (mut events, mut reharms, mut slips) = (0, 0, 0);
         for seed in 1..80 {
-            let e = Engine::new(8_000.0, seed, Mood::Focus);
+            let e = Engine::new_versioned(8_000.0, seed, Mood::Focus, ReplayVersion::V2);
             let t = &e.track;
             for (pass, ev) in t.events.iter().enumerate() {
                 let Some(c) = *ev else { continue };
@@ -7381,7 +7387,7 @@ mod tests {
         );
         // Sleep stays plain.
         for seed in 1..20 {
-            let e = Engine::new(8_000.0, seed, Mood::Sleep);
+            let e = Engine::new_versioned(8_000.0, seed, Mood::Sleep, ReplayVersion::V2);
             assert!(e.track.events.iter().all(Option::is_none));
             assert!(e.track.pass_reharm.is_none());
         }
@@ -7482,7 +7488,7 @@ mod tests {
     fn bass_lines_follow_their_plan() {
         let mut seen = [false; 3];
         for seed in 1..60 {
-            let e = Engine::new(8_000.0, seed, Mood::Work);
+            let e = Engine::new_versioned(8_000.0, seed, Mood::Work, ReplayVersion::V2);
             let lock = e.bass_lock;
             let k = match lock {
                 Lock::Kick => 0,
@@ -7546,7 +7552,7 @@ mod tests {
         let (mut onsets, mut together) = (0, 0);
         for mood in [Mood::Focus, Mood::Work, Mood::Relax, Mood::Energize] {
             for seed in 1..60 {
-                let e = Engine::new(8_000.0, seed, mood);
+                let e = Engine::new_versioned(8_000.0, seed, mood, ReplayVersion::V2);
                 let hook = &e.track.hook;
                 if hook.second != Second::Guide {
                     continue;
@@ -7592,7 +7598,7 @@ mod tests {
         // the seed (74% to 91% over seeds 1 to 8), so pool three.
         let (mut chords, mut led) = (0, 0);
         for seed in 2..5 {
-            let mut e = Engine::new(44_100.0, seed, Mood::Focus);
+            let mut e = Engine::new_versioned(44_100.0, seed, Mood::Focus, ReplayVersion::V2);
             let mut buf = vec![0.0f32; 2 * 4096];
             for _ in 0..200 {
                 e.render(&mut buf);
@@ -7678,8 +7684,8 @@ mod tests {
     #[test]
     fn a_loaded_kit_plays_and_the_music_stays_the_same() {
         let sr = 11_025.0;
-        let mut plain = Engine::new(sr, 6, Mood::Focus);
-        let mut sampled = Engine::new(sr, 6, Mood::Focus);
+        let mut plain = Engine::new_versioned(sr, 6, Mood::Focus, ReplayVersion::V2);
+        let mut sampled = Engine::new_versioned(sr, 6, Mood::Focus, ReplayVersion::V2);
         sampled.load_samples(test_bank());
         assert_eq!(plain.drum_kit(), "808");
         assert_eq!(sampled.drum_kit(), "test kit");
@@ -7740,11 +7746,14 @@ mod tests {
         // A seed whose first track has the e-piano on keys.
         let seed = (1..200)
             .find(|&s| {
-                Engine::new(sr, s, Mood::Focus).track.inst[Role::Keys as usize] == Inst::EPiano
+                Engine::new_versioned(sr, s, Mood::Focus, ReplayVersion::V2)
+                    .track
+                    .inst[Role::Keys as usize]
+                    == Inst::EPiano
             })
             .expect("some seed plays the e-piano");
-        let mut plain = Engine::new(sr, seed, Mood::Focus);
-        let mut sampled = Engine::new(sr, seed, Mood::Focus);
+        let mut plain = Engine::new_versioned(sr, seed, Mood::Focus, ReplayVersion::V2);
+        let mut sampled = Engine::new_versioned(sr, seed, Mood::Focus, ReplayVersion::V2);
         let mut bank = SampleBank::new();
         test_keys(&mut bank, 8000.0);
         sampled.load_samples(bank);
@@ -7787,11 +7796,14 @@ mod tests {
         let sr = 11_025.0;
         let seed = (1..200)
             .find(|&s| {
-                Engine::new(sr, s, Mood::Focus).track.inst[Role::Keys as usize] == Inst::EPiano
+                Engine::new_versioned(sr, s, Mood::Focus, ReplayVersion::V2)
+                    .track
+                    .inst[Role::Keys as usize]
+                    == Inst::EPiano
             })
             .expect("some seed plays the e-piano");
         let mut engines = [0u8, 4].map(|up| {
-            let mut e = Engine::new(sr, seed, Mood::Focus);
+            let mut e = Engine::new_versioned(sr, seed, Mood::Focus, ReplayVersion::V2);
             let mut bank = SampleBank::new();
             test_keys(&mut bank, 8000.0);
             e.load_samples(bank);
@@ -7838,7 +7850,11 @@ mod tests {
         assert_eq!(format!("{:?}", plain.rng), format!("{:?}", resampled.rng));
         // The mood's share rolls it on some tracks, not all.
         let rolled: Vec<u8> = (1..200)
-            .map(|s| Engine::new(sr, s, Mood::Sleep).track.resample)
+            .map(|s| {
+                Engine::new_versioned(sr, s, Mood::Sleep, ReplayVersion::V2)
+                    .track
+                    .resample
+            })
             .collect();
         assert!(rolled.iter().all(|&u| u == 0 || (2..=5).contains(&u)));
         let share = rolled.iter().filter(|&&u| u > 0).count() as f32 / rolled.len() as f32;
@@ -7862,7 +7878,7 @@ mod tests {
             let n = 300;
             let plays = (1..=n)
                 .filter(|&seed| {
-                    let mut e = Engine::new(11_025.0, seed, mood);
+                    let mut e = Engine::new_versioned(11_025.0, seed, mood, ReplayVersion::V2);
                     e.load_samples(sax());
                     [Role::Lead, Role::Counter]
                         .iter()
@@ -7886,7 +7902,11 @@ mod tests {
         for mood in Mood::ALL {
             let n = 200;
             let plays = (1..=n)
-                .filter(|&seed| !Engine::new(11_025.0, seed, mood).percussion().is_empty())
+                .filter(|&seed| {
+                    !Engine::new_versioned(11_025.0, seed, mood, ReplayVersion::V2)
+                        .percussion()
+                        .is_empty()
+                })
                 .count();
             let share = plays as f32 / n as f32;
             let want = mood.params().percussion;
@@ -7897,12 +7917,12 @@ mod tests {
         }
         let seed = (1..200)
             .find(|&s| {
-                let e = Engine::new(22_050.0, s, Mood::Work);
+                let e = Engine::new_versioned(22_050.0, s, Mood::Work, ReplayVersion::V2);
                 !e.percussion().is_empty() && !e.track.perc_b_only
             })
             .expect("some work track has percussion from the start");
         let (_, with) = first_track_hits(Mood::Work, seed);
-        let mut e = Engine::new(22_050.0, seed, Mood::Work);
+        let mut e = Engine::new_versioned(22_050.0, seed, Mood::Work, ReplayVersion::V2);
         assert!(e.force_percussion(Some("off")));
         assert!(!e.force_percussion(Some("no such part")));
         assert_eq!(e.percussion(), "");
@@ -7947,11 +7967,14 @@ mod tests {
         let sr = 11_025.0;
         let seed = (1..200)
             .find(|&s| {
-                Engine::new(sr, s, Mood::Focus).track.inst[Role::Bass as usize] == Inst::RoundBass
+                Engine::new_versioned(sr, s, Mood::Focus, ReplayVersion::V2)
+                    .track
+                    .inst[Role::Bass as usize]
+                    == Inst::RoundBass
             })
             .expect("some seed plays the round bass");
-        let mut plain = Engine::new(sr, seed, Mood::Focus);
-        let mut sampled = Engine::new(sr, seed, Mood::Focus);
+        let mut plain = Engine::new_versioned(sr, seed, Mood::Focus, ReplayVersion::V2);
+        let mut sampled = Engine::new_versioned(sr, seed, Mood::Focus, ReplayVersion::V2);
         let mut bank = SampleBank::new();
         let i = bank.add_instrument("test bass", Inst::RoundBass, &[0.0], 0.05);
         for root in [28u8, 40, 52] {
@@ -8020,7 +8043,7 @@ mod tests {
         // an e-piano.
         let seed = (1..200)
             .find(|&s| {
-                let mut e = Engine::new(sr, s, Mood::Focus);
+                let mut e = Engine::new_versioned(sr, s, Mood::Focus, ReplayVersion::V2);
                 let inst = e.track.inst;
                 if inst[Role::Keys as usize] != Inst::EPiano
                     || inst.iter().filter(|&&i| i == Inst::EPiano).count() != 1
@@ -8042,12 +8065,12 @@ mod tests {
             })
             .unwrap();
         // At once: drums and keys together.
-        let mut at_once = Engine::new(sr, seed, Mood::Focus);
+        let mut at_once = Engine::new_versioned(sr, seed, Mood::Focus, ReplayVersion::V2);
         let mut all = test_bank();
         test_keys(&mut all, 8000.0);
         at_once.load_samples(all);
         // Later: drums first, keys added after a second of music.
-        let mut later = Engine::new(sr, seed, Mood::Focus);
+        let mut later = Engine::new_versioned(sr, seed, Mood::Focus, ReplayVersion::V2);
         later.load_samples(test_bank());
         let mut keys = SampleBank::new();
         test_keys(&mut keys, 8000.0);
@@ -8236,7 +8259,7 @@ mod tests {
     fn a_revealing_intro_adds_a_note_every_two_bars() {
         let mut seen = 0;
         for seed in 1..60 {
-            let first = Engine::new(8_000.0, seed, Mood::Focus);
+            let first = Engine::new_versioned(8_000.0, seed, Mood::Focus, ReplayVersion::V2);
             let (song, hook) = (first.track.song, first.track.hook);
             let intro = song.sections()[0];
             if intro.part != Part::Intro || intro.layers.has(Layers::LEAD) || !hook.reveal {
@@ -8244,7 +8267,7 @@ mod tests {
             }
             // Only the intro of the first track (the next track's bars
             // count from 0 again).
-            let mut e = Engine::new(8_000.0, seed, Mood::Focus);
+            let mut e = Engine::new_versioned(8_000.0, seed, Mood::Focus, ReplayVersion::V2);
             let mut buf = vec![0.0; 256];
             while e.bar < intro.end().min(4) && e.status().track == 1 {
                 e.render(&mut buf);
@@ -8292,7 +8315,9 @@ mod tests {
     #[test]
     fn the_groove_loops_and_the_breakdown_drops_it() {
         for (mood, seed) in [(Mood::Focus, 2), (Mood::Work, 4), (Mood::Energize, 6)] {
-            let song = Engine::new(22_050.0, seed, mood).track.song;
+            let song = Engine::new_versioned(22_050.0, seed, mood, ReplayVersion::V2)
+                .track
+                .song;
             let (_, hits) = first_track_hits(mood, seed);
             let bar_hits = |bar: u32| -> Vec<(Lane, u32)> {
                 hits.iter()
@@ -8326,7 +8351,7 @@ mod tests {
     fn drums_can_come_back_on_the_kick_alone() {
         let mut seen = 0;
         for seed in 1..40 {
-            let first = Engine::new(8_000.0, seed, Mood::Work);
+            let first = Engine::new_versioned(8_000.0, seed, Mood::Work, ReplayVersion::V2);
             let Some(sec) = first
                 .track
                 .song

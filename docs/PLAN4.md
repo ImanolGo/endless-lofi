@@ -83,8 +83,10 @@ Proposed audition ranges and durations. Keep old presets as blind controls. Buil
 
 For C2 the owner found the [six-span Focus form](FOCUS4.md#six-span-form)
 had enough gradual movement and approved the [opt-in playback](FOCUS4.md#playback-candidate).
-Version 2 remains the default. D still covers sustained listening before
-default selection. For C3 the owner approved the [sixteen-minute Sleep
+Astra recommended preparing a Focus-only default candidate after the blind
+pilot and join review. Version 8 is the candidate for fresh sessions and
+carries the six-span Focus form. The other stations use version-2 rules.
+The full release listening and fatigue trials remain open. For C3 the owner approved the [sixteen-minute Sleep
 wind-down](SLEEP4.md#sixteen-minute-form) for an opt-in playback
 candidate. Version 4 selects the [playback candidate](SLEEP4.md#opt-in-playback).
 Existing Sleep links retain their arrangements. The owner approved opt-in playback and PR #196 merged. Default selection

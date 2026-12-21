@@ -158,7 +158,10 @@ mod tests {
         let arrival = Link::parse("#mood=relax&seed=17&v=7");
         assert_eq!(arrival.version, ReplayVersion::V7);
         assert_eq!(Link::parse(&arrival.fragment()), arrival);
-        assert_eq!(Link::default().version, ReplayVersion::V2);
+        let default_focus = Link::parse("#mood=focus&seed=17&v=8");
+        assert_eq!(default_focus.version, ReplayVersion::V8);
+        assert_eq!(Link::parse(&default_focus.fragment()), default_focus);
+        assert_eq!(Link::default().version, ReplayVersion::V8);
         assert_eq!(
             Link::parse("#mood=work&seed=2&v=999").version,
             ReplayVersion::V1

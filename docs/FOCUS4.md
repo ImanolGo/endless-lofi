@@ -156,3 +156,14 @@ mkdir -p $root
 env ENDLESS_LOFI_REPLAY_VERSION=3 cargo run --release --example render_wav -- focus 440 $root/focus-1704262489.wav 1704262489
 cargo xtask audit 600 1 3
 ```
+
+## Default candidate
+
+Astra picked the opt-in form in both blind pilot comparisons and confirmed
+that four sampled track joins favored the opt-in form for continuity of feel.
+The opt-in fade down and restart remained noticeable. The owner delegated
+the candidate decision to Astra, which recommended preparing a Focus-only
+default candidate. Sustained fatigue remains unverified.
+
+Replay version 8 uses the six-span Focus form with version-2 arrangements
+in the other stations. Versions 1–7 retain their playback rules.
