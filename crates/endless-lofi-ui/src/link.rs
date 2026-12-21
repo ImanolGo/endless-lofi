@@ -155,6 +155,9 @@ mod tests {
         let energize = Link::parse("#mood=energize&seed=17&v=6&track=2");
         assert_eq!(energize.version, ReplayVersion::V6);
         assert_eq!(Link::parse(&energize.fragment()), energize);
+        let arrival = Link::parse("#mood=relax&seed=17&v=7");
+        assert_eq!(arrival.version, ReplayVersion::V7);
+        assert_eq!(Link::parse(&arrival.fragment()), arrival);
         assert_eq!(Link::default().version, ReplayVersion::V2);
         assert_eq!(
             Link::parse("#mood=work&seed=2&v=999").version,

@@ -78,3 +78,22 @@ The switch and section timestamps matched within each pair. The highest
 measured true peak was −1.5 dBTP on both sides of Energize → Work. Focus,
 Work and Sleep without mood switches were byte-identical with the study
 enabled and disabled.
+
+## Opt-in playback
+
+Replay version 7 carries the approved shaker into playback. Open
+`#mood=relax&seed=17&v=7`, then switch to Work during the opening
+Relax track to hear it. The shaker plays only during the intro on a
+mood switch into Work from Focus, Relax or Energize. Compare with
+`v=6` at the same seed and switch time. The replay version selects
+the rule. A directly opened Work link starts its track without the
+preceding mood switch.
+
+A fresh Astra review preferred version 7 on all three Work arrivals and tied
+the five steady station controls. It heard no new clicks in the 14-second mono
+excerpts. The level dip after Energize remained audible, and the shaker made the
+full-band entrance easier to anticipate. Stereo and long-session fatigue remain
+open. Version 7 matches the approved offline audition on all three routes.
+The 180-second steady renders match version 6 byte for byte, and the seed-1
+600-second audits report identical measurements. A render test covers a
+Work mood switch, a Work skip and a saved-tape recall.

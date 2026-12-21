@@ -1,5 +1,9 @@
 # Round 4 log
 
+## C6 Work arrival audition approval
+
+The owner listened and approved the Work arrival study in [#206](https://github.com/ImanolGo/endless-lofi/pull/206). Astra preferred the quiet shaker on all three beat-station switches into Work. Version 7 is the opt-in playback candidate.
+
 ## C6 transition baseline
 
 [PR #205](https://github.com/ImanolGo/endless-lofi/pull/205) captured 90 joins, skips and mood switches. Astra heard the beat drop away on three switches into Work and preferred the natural Sleep dissolve. The owner confirmed both findings. The [Work arrival audition](TRANSITIONS4.md#work-arrival-audition) tests a soft shaker under the intro after those mood switches.
