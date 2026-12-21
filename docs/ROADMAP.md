@@ -38,11 +38,11 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [x] Audition and approve the [sixteen-minute Sleep form](SLEEP4.md#sixteen-minute-form).
   - [x] Build the [version-4 Sleep playback candidate](SLEEP4.md#opt-in-playback) with seed replay compatibility.
   - [x] Approve and merge opt-in playback in #196.
-- [ ] C4 — Balearic Relax
+- [x] C4 — Balearic Relax
   - [x] Prepare the [matched arrangement audition](RELAX4.md).
   - [x] Select the spaced Wurlitzer and quiet reply for the 6:24 form.
   - [x] Build the [version-5 Relax playback candidate](RELAX4.md#opt-in-playback).
-  - [ ] Approve the playback audition, including stereo and transitions.
+  - [x] Approve and merge opt-in playback in #199.
 - [ ] C5 — modal Energize and controlled microtonal comparison
   - [x] Prepare the [matched modal and tuning audition](ENERGIZE4.md).
   - [x] Carry Phrygian dominant and the Dorian control into the longer form.
