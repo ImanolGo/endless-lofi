@@ -6879,7 +6879,7 @@ mod tests {
     #[cfg(feature = "listening")]
     #[test]
     fn work_bed_is_silent_until_a_listener_enables_a_texture() {
-        let mut engine = Engine::new(8_000.0, 1, Mood::Work);
+        let mut engine = Engine::new_versioned(8_000.0, 1, Mood::Work, ReplayVersion::V2);
         engine.ambience.set_auto_levels([1.0; 3]);
         assert_eq!(engine.status().textures, [0.0; 3]);
         for _ in 0..400 {
