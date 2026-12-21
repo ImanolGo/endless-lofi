@@ -183,3 +183,10 @@ The study matched the previous Focus playback byte for byte up to
 12 seconds before each join and from four seconds after each join. In the six seconds around the two
 joins, the longest span below −45 dBFS went from 460 and 500 ms to zero
 using 20 ms RMS windows. True peaks held at −5.5 and −5.6 dBTP.
+
+Astra preferred the kick-floor version on both seeds with moderate
+confidence. The exposed hits were soft and kept time through the gap.
+The return of the full mix at roughly 0:16–0:18 in the clips was still
+noticeable. Astra recommended carrying this level forward. It heard all
+four 39-second clips in overlapping mono windows and replayed the joins
+with stereo input. Stereo perception and long-session fatigue remain open.
