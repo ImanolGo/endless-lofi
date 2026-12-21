@@ -66,6 +66,7 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
 - [ ] In parallel — D1 credits and D4 privacy
   - [x] Show the shared About credits in the graphical apps and expose `--credits` in the terminal player.
   - [ ] Carry the credits into Android store and desktop package metadata when preparing the listings.
+  - [x] D4 privacy and offline behavior documented and exercised in desktop Chromium.
 - [ ] Release — D3 device and distribution checks, then X1 review
 
 Model experiments are optional after B. See PLAN4's final section for deferred and retired items. Follow AGENTS.md sound review and PR rules. Update this list with evidence at each merge.

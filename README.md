@@ -25,7 +25,7 @@ endless-lofi composes and plays never-ending lo-fi hip hop for focus, work, ener
 - **Five moods:** `focus`, `work`, `energize`, `relax` and `sleep`, each with its own tempo, harmony, density, instruments and colours ([details](docs/MOODS.md)).
 - **Always changing:** each track repeats and develops its own loop, the way the genre does; the next one changes key, tempo, progression, instruments and drummer.
 - **Textures:** rain, tape hiss and room tone, each on its own slider.
-- **Offline, no account:** the music is made where it plays. The web app works offline once loaded.
+- **Offline, no account:** music is generated on your device. endless-lofi requires no account and includes no analytics. The web app can reload and play offline after its first successful load and cache setup. Online, it downloads app updates, sampled instruments and recorded room sounds. If those sounds are unavailable offline, it uses synthesized voices and room tone.
 - **Same seed, same music:** every track comes from a seed, so a link brings back the same music.
 - **Controls:** play, pause, next track, a sleep timer that fades out, volume, and a share link.
 - **Lo-fi sound:** e-piano, vibraphone, harp, bells, upright and synth basses, drum kits from CC0 samples and the timing of real drummers, swing, tape saturation, wow and flutter, vinyl crackle, reverb and sidechain.
