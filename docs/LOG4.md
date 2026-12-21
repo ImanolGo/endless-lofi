@@ -1,5 +1,9 @@
 # Round 4 log
 
+## C5 Energize playback approval
+
+The owner listened to and approved the [version-6 Energize form](https://github.com/ImanolGo/endless-lofi/pull/203) as an opt-in. Astra preferred its clearer groove over stock Energize and heard clean restarts in the short join and skip excerpts. C6 transition checks follow.
+
 ## C4 Relax playback approval
 
 The owner listened to and approved the [version-5 Relax arrangement](https://github.com/ImanolGo/endless-lofi/pull/199) as an opt-in. Astra preferred the candidate over stock Relax and tied it with the approved study. C5 Energize follows.

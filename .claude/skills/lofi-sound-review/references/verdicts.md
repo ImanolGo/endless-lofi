@@ -12,6 +12,8 @@ This file was started on 2026-12-16 from what the docs and commit messages recor
 
 ## Decisions
 
+- **PLAN4 C5, #203.** The owner listened to and approved version-6 Energize playback as an opt-in.
+
 - **PLAN4 C4, #199.** The owner listened to and approved version-5 Relax playback as an opt-in.
 
 - **PLAN4 C3, #196.** The owner gave the go-ahead to merge the sixteen-minute Sleep playback as an opt-in.
