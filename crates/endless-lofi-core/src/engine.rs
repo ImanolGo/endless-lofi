@@ -1081,7 +1081,6 @@ pub struct Engine {
     flute_study: Option<FluteStudy>,
     #[cfg(feature = "listening")]
     work_arrival_study: bool,
-    #[cfg(feature = "listening")]
     work_arrival_active: bool,
     #[cfg(feature = "listening")]
     mute_listening_bed: bool,
@@ -1357,7 +1356,6 @@ impl Engine {
             flute_study: None,
             #[cfg(feature = "listening")]
             work_arrival_study: false,
-            #[cfg(feature = "listening")]
             work_arrival_active: false,
             #[cfg(feature = "listening")]
             mute_listening_bed: false,
@@ -2519,12 +2517,12 @@ impl Engine {
     }
 
     fn new_track(&mut self) {
+        let pulse = self.pending_replay_version.unwrap_or(self.replay_version) == ReplayVersion::V7;
         #[cfg(feature = "listening")]
-        {
-            self.work_arrival_active = self.work_arrival_study
-                && self.pending_mood == Some(Mood::Work)
-                && matches!(self.mood, Mood::Focus | Mood::Relax | Mood::Energize);
-        }
+        let pulse = pulse || self.work_arrival_study;
+        self.work_arrival_active = pulse
+            && self.pending_mood == Some(Mood::Work)
+            && matches!(self.mood, Mood::Focus | Mood::Relax | Mood::Energize);
         if let Some(m) = self.pending_mood.take() {
             self.mood = m;
             self.params = m.params();
@@ -2938,14 +2936,23 @@ impl Engine {
         self.sleep_track = None;
         match (self.replay_version, self.mood) {
             (
-                ReplayVersion::V3 | ReplayVersion::V4 | ReplayVersion::V5 | ReplayVersion::V6,
+                ReplayVersion::V3
+                | ReplayVersion::V4
+                | ReplayVersion::V5
+                | ReplayVersion::V6
+                | ReplayVersion::V7,
                 Mood::Focus,
             ) => self.configure_focus_track(),
-            (ReplayVersion::V4 | ReplayVersion::V5 | ReplayVersion::V6, Mood::Sleep) => {
-                self.configure_sleep_track()
+            (
+                ReplayVersion::V4 | ReplayVersion::V5 | ReplayVersion::V6 | ReplayVersion::V7,
+                Mood::Sleep,
+            ) => self.configure_sleep_track(),
+            (ReplayVersion::V5 | ReplayVersion::V6 | ReplayVersion::V7, Mood::Relax) => {
+                self.configure_relax_track()
             }
-            (ReplayVersion::V5 | ReplayVersion::V6, Mood::Relax) => self.configure_relax_track(),
-            (ReplayVersion::V6, Mood::Energize) => self.configure_energize_track(),
+            (ReplayVersion::V6 | ReplayVersion::V7, Mood::Energize) => {
+                self.configure_energize_track()
+            }
             _ => {}
         }
         self.track_count += 1;
@@ -4464,7 +4471,6 @@ impl Engine {
             }
         }
 
-        #[cfg(feature = "listening")]
         if self.work_arrival_active && sec.part == Part::Intro && !dropped && s % 4 == 2 {
             // Reduce the first bar's pulse, then let the existing kit take over.
             let velocity = if self.bar == sec.start { 0.16 } else { 0.25 };

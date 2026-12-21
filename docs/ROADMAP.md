@@ -54,7 +54,9 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [x] Add [replay versions to seed links and saved tapes](ARCHITECTURE.md#seed-replay-versions) before enabling the longer Work generator.
   - [x] Build the [transition capture and measurement tool](TRANSITIONS4.md).
   - [x] Review the baseline joins, skips and mood switches. The owner confirmed Astra’s Work arrival finding and the natural Sleep fade.
-  - [ ] Choose whether to carry forward the [Work arrival audition](TRANSITIONS4.md#work-arrival-audition).
+  - [x] Owner approved the [Work arrival audition](TRANSITIONS4.md#work-arrival-audition).
+  - [x] Build the [version-7 playback candidate](TRANSITIONS4.md#opt-in-playback).
+  - [ ] Listen to and approve version-7 opt-in playback.
 - [ ] D — run short comparisons throughout, then E1 and E3 before release
   - [ ] Decide whether to make the opt-in Focus form the default after sustained listening.
 - [ ] In parallel — D1 credits and D4 privacy
