@@ -7,6 +7,7 @@ What the owner has heard and decided about the sound, newest first. Read it befo
 Entry format:
 
 ```markdown
+- **2026-12-22, #213 (Focus handoff):** Owner listened and followed Astra’s recommendation to keep the quiet kick at natural joins → approve opt-in V9 playback.
 - **2026-12-21, #207 (C6):** Owner listened to and approved the opt-in version-7 Work arrivals after Astra passed the localized review → approve playback.
 - **2026-12-21, #206 (C6):** Owner listened and confirmed the soft shaker study after Astra preferred it for Relax, Focus and Energize switches into Work → carry forward to opt-in playback.
 - **YYYY-MM-DD, #PR (step):** what they listened to → what they heard, in their words where possible → decision.
