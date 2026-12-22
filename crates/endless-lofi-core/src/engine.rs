@@ -8459,11 +8459,7 @@ mod tests {
         };
         let switch = Command::SetMood(Mood::Work);
         let before = render(ReplayVersion::V6, Mood::Relax, &[switch]);
-        let after = render(
-            ReplayVersion::V7 | ReplayVersion::V9,
-            Mood::Relax,
-            &[switch],
-        );
+        let after = render(ReplayVersion::V7, Mood::Relax, &[switch]);
         assert!(after
             .iter()
             .all(|sample| sample.is_finite() && sample.abs() <= 1.0));
