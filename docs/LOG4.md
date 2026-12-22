@@ -1,5 +1,9 @@
 # Round 4 log
 
+## D4 privacy and offline check
+
+Reviewed the web fetch paths for the app shell, engine and worklet, instrument bank and recorded room beds. The service worker precaches the app shell and uses cached responses when its same-origin requests fail. With a fresh desktop Chromium profile, loaded the page until the service worker took control, stopped the local server with the sample bank still uncached, then reloaded, played, switched station, skipped and paused. The README and About panel now describe the cached playback and synthesized fallbacks. Mobile background and lock-screen behavior remain with D3.
+
 ## Focus handoff playback approval
 
 The owner listened and approved the [version-9 Focus handoff](https://github.com/ImanolGo/endless-lofi/pull/213). Astra preferred it at both natural joins and tied the five steady controls. Version 9 remains opt-in. The sustained Focus trials and the default crest decision remain open.

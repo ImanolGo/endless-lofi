@@ -852,6 +852,7 @@ pub fn App(host: HostRef) -> Element {
                     details { class: "credits dim",
                         summary { onkeydown: own_click_keys, "About and credits" }
                         p { "endless-lofi contributors · MIT OR Apache-2.0" }
+                        p { "Music is generated on your device. No account or analytics. After the web app finishes loading and caching, it can play offline. Online, it downloads app updates, sampled instruments and recorded room sounds. Synthesized sounds cover uncached recordings offline." }
                         ul {
                             for credit in endless_lofi_assets::credits::rows() {
                                 li { key: "{credit.asset}",
