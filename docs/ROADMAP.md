@@ -60,6 +60,8 @@ For a fresh session, point the agent to [AGENT_PROMPT.md](AGENT_PROMPT.md). [PLA
   - [ ] Use sustained listening and E3 timestamps to evaluate track-to-track energy and the V2 session shape.
 - [ ] D — run short comparisons throughout, then E1 and E3 before release
   - [x] Astra preferred the opt-in Focus form on both blind pilot seeds. The owner approved carrying it forward.
+  - [x] Build the [opt-in Focus handoff playback candidate](FOCUS4.md#opt-in-handoff-playback).
+  - [ ] Listen to and approve opt-in version 9.
   - [ ] Collect the [sustained Focus results](FOCUS-LISTENING4.md) before the default decision.
 - [ ] In parallel — D1 credits and D4 privacy
   - [x] Show the shared About credits in the graphical apps and expose `--credits` in the terminal player.

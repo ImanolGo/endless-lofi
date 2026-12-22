@@ -1,6 +1,6 @@
 //! Play the approved Focus arrangement on the conductor's step clock.
 
-use super::{Engine, Feel, Harmony, Inst, Kind, Reharm, Rng, Role, Song, Stems};
+use super::{Engine, Feel, Harmony, Inst, Kind, Reharm, ReplayVersion, Rng, Role, Song, Stems};
 use crate::focus::{self, FocusPlan};
 use crate::synth::{self, Bus, DrumKit};
 
@@ -8,6 +8,14 @@ const PLATE_WET: f32 = 0.13;
 const LEVEL: f32 = 0.88;
 
 impl Engine {
+    pub(super) fn focus_join_enabled(&self) -> bool {
+        #[cfg(feature = "listening")]
+        if self.focus_join_study {
+            return true;
+        }
+        self.replay_version == ReplayVersion::V9
+    }
+
     pub(super) fn configure_focus_track(&mut self) {
         let seed = self.seed ^ self.track_count.wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let plan = FocusPlan::new(seed, true);
@@ -166,7 +174,7 @@ impl Engine {
         parts: [[f32; 2]; 4],
         bass: [f32; 2],
         drums: [f32; 2],
-        #[cfg(feature = "listening")] kick: f32,
+        kick: f32,
     ) -> ([f32; 2], Stems) {
         let [keys, pad, _, _] = parts;
         let chords = [keys[0] + pad[0], keys[1] + pad[1]];
@@ -196,8 +204,7 @@ impl Engine {
             ((music[i] + drums[i]) * 1.1).tanh() * entrance * exit * self.switch_gain * LEVEL
                 + bed[i]
         });
-        #[cfg(feature = "listening")]
-        let mix = if self.focus_join_study && self.switching.is_none() {
+        let mix = if kick != 0.0 && self.switching.is_none() {
             // Keep an existing quarter-note kick through the outro fade.
             // On a natural arrival the ordinary entrance takes over once
             // it reaches the same level. Chords and other drums still fade.
@@ -209,8 +216,12 @@ impl Engine {
             } else {
                 0.0
             };
-            let pulse = (kick * 1.1).tanh() * lift * self.switch_gain * LEVEL;
-            mix.map(|sample| sample + pulse)
+            if lift > 0.0 {
+                let pulse = (kick * 1.1).tanh() * lift * self.switch_gain * LEVEL;
+                mix.map(|sample| sample + pulse)
+            } else {
+                mix
+            }
         } else {
             mix
         };
@@ -221,7 +232,7 @@ impl Engine {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Command, Mood, ReplayVersion};
+    use crate::{Command, Mood};
 
     #[test]
     fn focus_v3_uses_the_approved_score_and_replays_saved_tracks() {

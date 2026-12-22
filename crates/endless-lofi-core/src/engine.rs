@@ -1084,7 +1084,6 @@ pub struct Engine {
     work_arrival_active: bool,
     #[cfg(feature = "listening")]
     focus_join_study: bool,
-    #[cfg(feature = "listening")]
     focus_join_arrival: bool,
     #[cfg(feature = "listening")]
     mute_listening_bed: bool,
@@ -1363,7 +1362,6 @@ impl Engine {
             work_arrival_active: false,
             #[cfg(feature = "listening")]
             focus_join_study: false,
-            #[cfg(feature = "listening")]
             focus_join_arrival: false,
             #[cfg(feature = "listening")]
             mute_listening_bed: false,
@@ -2531,15 +2529,12 @@ impl Engine {
     }
 
     fn new_track(&mut self) {
-        #[cfg(feature = "listening")]
-        {
-            self.focus_join_arrival = self.focus_join_study
-                && self.track.focus.is_some()
-                && self.pending_mood.is_none()
-                && self.pending_seed.is_none()
-                && !self.skip;
-        }
-        let pulse = self.replay_version == ReplayVersion::V7;
+        self.focus_join_arrival = self.focus_join_enabled()
+            && self.track.focus.is_some()
+            && self.pending_mood.is_none()
+            && self.pending_seed.is_none()
+            && !self.skip;
+        let pulse = matches!(self.replay_version, ReplayVersion::V7 | ReplayVersion::V9);
         #[cfg(feature = "listening")]
         let pulse = pulse || self.work_arrival_study;
         self.work_arrival_active = pulse
@@ -2963,17 +2958,23 @@ impl Engine {
                 | ReplayVersion::V4
                 | ReplayVersion::V5
                 | ReplayVersion::V6
-                | ReplayVersion::V7,
+                | ReplayVersion::V7
+                | ReplayVersion::V9,
                 Mood::Focus,
             ) => self.configure_focus_track(),
             (
-                ReplayVersion::V4 | ReplayVersion::V5 | ReplayVersion::V6 | ReplayVersion::V7,
+                ReplayVersion::V4
+                | ReplayVersion::V5
+                | ReplayVersion::V6
+                | ReplayVersion::V7
+                | ReplayVersion::V9,
                 Mood::Sleep,
             ) => self.configure_sleep_track(),
-            (ReplayVersion::V5 | ReplayVersion::V6 | ReplayVersion::V7, Mood::Relax) => {
-                self.configure_relax_track()
-            }
-            (ReplayVersion::V6 | ReplayVersion::V7, Mood::Energize) => {
+            (
+                ReplayVersion::V5 | ReplayVersion::V6 | ReplayVersion::V7 | ReplayVersion::V9,
+                Mood::Relax,
+            ) => self.configure_relax_track(),
+            (ReplayVersion::V6 | ReplayVersion::V7 | ReplayVersion::V9, Mood::Energize) => {
                 self.configure_energize_track()
             }
             _ => {}
@@ -4010,9 +4011,9 @@ impl Engine {
         let mut bass = [0.0f32; 2];
         let mut drums = [0.0f32; 2];
         let mut snare = 0.0f32;
-        #[cfg(feature = "listening")]
         let mut focus_kick = 0.0;
         let focus = self.track.focus;
+        let focus_join = focus.is_some() && self.focus_join_enabled();
         #[cfg(feature = "profile")]
         let timing = self.prof.on();
         #[cfg(feature = "profile")]
@@ -4072,8 +4073,7 @@ impl Engine {
             };
             bus[0] += s * gl;
             bus[1] += s * gr;
-            #[cfg(feature = "listening")]
-            if self.focus_join_study && focus.is_some() && matches!(v.kind, Kind::Kick { .. }) {
+            if focus_join && matches!(v.kind, Kind::Kick { .. }) {
                 // In the Focus form the kick is centered.
                 focus_kick += s;
             }
@@ -4098,14 +4098,7 @@ impl Engine {
         lap!(2);
 
         if let Some(plan) = focus {
-            let result = self.mix_focus::<LISTEN>(
-                plan,
-                parts,
-                bass,
-                drums,
-                #[cfg(feature = "listening")]
-                focus_kick,
-            );
+            let result = self.mix_focus::<LISTEN>(plan, parts, bass, drums, focus_kick);
             #[cfg(feature = "profile")]
             self.prof.lap(7, t);
             return result;
