@@ -199,3 +199,10 @@ natural Focus joins. To audition, open `#mood=focus&seed=2&v=9` and let
 the track finish at 6:40. Seed 3 joins at 6:51. For the original fade,
 play the same seed with `v=7`. The two sides use the same arrangement
 and track length. The default version remains 2.
+
+Both version-9 join renders match the offline audition byte for byte.
+All five 180-second steady controls match version 7. Astra preferred the
+handoff on both seeds and tied all five steady controls, using short mono
+windows. The 600-second seed-1 audit moved only the Focus level standard
+deviation, from 1.7 to 1.4 dB. The Focus crest remains 11.0 dB. The
+default's separate crest and sustained listening decisions remain open.
