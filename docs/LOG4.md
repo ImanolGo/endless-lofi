@@ -1,5 +1,9 @@
 # Round 4 log
 
+## Focus handoff playback approval
+
+The owner listened and approved the [version-9 Focus handoff](https://github.com/ImanolGo/endless-lofi/pull/213). Astra preferred it at both natural joins and tied the five steady controls. Version 9 remains opt-in. The sustained Focus trials and the default crest decision remain open.
+
 ## D1 in-app credits
 
 The shared Sound drawer now has an About and credits panel sourced from `CREDITS.md`. The terminal player exposes the same text through `--credits` and shows CC BY sample attribution in its interactive startup. The asset-bank coverage test checks shipped kit, instrument, texture and one-shot attribution. Store and package copy remains open.

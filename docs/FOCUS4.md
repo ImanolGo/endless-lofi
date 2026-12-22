@@ -206,3 +206,5 @@ handoff on both seeds and tied all five steady controls, using short mono
 windows. The 600-second seed-1 audit moved only the Focus level standard
 deviation, from 1.7 to 1.4 dB. The Focus crest remains 11.0 dB. The
 default's separate crest and sustained listening decisions remain open.
+
+The owner listened and approved opt-in playback in [#213](https://github.com/ImanolGo/endless-lofi/pull/213).
